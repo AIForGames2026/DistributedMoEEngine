@@ -883,15 +883,15 @@ Every task carries one priority label (`must`, `should`, `could`), one area labe
 - **Status**: Backlog (added Nov 20)
 - **Priority**: `could` | **Area**: `code`
 - **Description**: Added Nov 20 (user's decision). Today the dashboard loads a model only if every node holds the identical whole GGUF, though each rank reads only its own experts' byte ranges. Nodes should instead receive only their share.
-  - **Share files:** a node stores its share as a sparse file at the GGUF's own byte offsets, with a record of the ranges it holds, so the loader's read plans work unchanged. On Windows the agent marks the file sparse when it creates it.
+  - **Share files:** a node stores its share as a sparse file at the GGUF's own byte offsets, with a record of the ranges it holds, so the loader's read plans work unchanged. The loader's CRC32C check covers only the ranges in that record, since the rest are holes. On Windows the agent marks the file sparse when it creates it.
   - **Sources (user's decision):** a node fetches its ranges from Hugging Face with HTTP Range requests, or from the dashboard's copy over the authenticated node link. The dashboard's commands name a model and its pieces, never a path, and downloads go only to allowed hosts. Peers are TASK-57.
-  - **Checking (user's idea):** no machine needs the whole file. The dashboard starts a SHA-256 at byte 0, and each node in turn continues it over the bytes it holds, passing on the hash's internal state (its 32 bytes, the byte count, and any partial 64-byte block). The final value must equal the SHA-256 Hugging Face publishes. Every byte of the file (header, padding, non-expert weights) is assigned to some node. On a mismatch, the relay reruns by halves to find the wrong range, which is fetched again. Afterwards each node hashes each of its pieces, and the dashboard keeps that list for later transfers.
+  - **Checking (user's idea):** no machine needs the whole file. The dashboard starts a SHA-256 at byte 0, and each node in turn continues it over the bytes it holds, passing on the hash's internal state (its 32 bytes, the byte count, and any partial 64-byte block). The final value must equal the SHA-256 Hugging Face publishes. Every byte of the file (header, padding, non-expert weights) is assigned to some node, and where several nodes hold the same bytes, the dashboard names one of them to hash that range. A model split over several GGUF files runs one relay per file, against each file's own hash. Hugging Face publishes one hash per file, so a mismatch cannot say which range is wrong: each node then fetches its ranges again from a second source (the dashboard's copy, or Hugging Face if the dashboard was the first source), replaces any piece that differs, and the relay runs again. Afterwards each node hashes each of its pieces, and the dashboard keeps that list for later transfers.
   - **Loading:** the dashboard accepts a load when the shares together cover the file and are verified. Shares follow today's equal split until TASK-56.
   - **Gated models:** a Hugging Face token stays on the dashboard, which fetches gated pieces itself and passes them on.
   - **Out:** serving before a share is complete (user's decision); a node joins a load only once its whole share is on disk and verified.
 - **Acceptance Criteria**:
   - **Shares:** a model none of the nodes holds is loaded across `gx10-02` and the desktop (and WSL2 as a third node) from Hugging Face, each node storing only its share, and passes the TASK-10 and TASK-24 checks; the same with the dashboard's copy as the source.
-  - **Checking:** the relay matches Hugging Face's SHA-256 for that model; a piece corrupted on purpose on one node fails the relay, is found by the rerun, and is fetched again.
+  - **Checking:** the relay matches Hugging Face's SHA-256 for that model and for each file of a model split over two GGUF files; a piece corrupted on purpose on one node fails the relay, is found by the second fetch and replaced, and the relay then matches.
   - **Disk:** each node's share uses about its share of the file's size on disk, on Linux and Windows.
   - **Safety:** a command naming a path outside the models directory or a host not allowed is refused. Results in `bench/serve/`.
 
@@ -900,29 +900,29 @@ Every task carries one priority label (`must`, `should`, `could`), one area labe
 - **Status**: Backlog (added Nov 20)
 - **Priority**: `could` | **Area**: `code`
 - **Description**: Added Nov 20 (user's decision), after TASK-55. Shares should be unequal and balanced: the most-used experts closest and on the fastest storage.
-  - **Tiers:** each node reports what it can give in VRAM, RAM, NVMe and HDD, and the planner fills the fastest tiers first across the cluster.
+  - **Tiers:** each node reports what it can give in VRAM, RAM, NVMe and HDD, and the planner fills the fastest tiers first across the cluster. On a machine with unified memory, such as the Spark, VRAM and RAM count as one tier.
   - **Use:** expert-use counts come from the dashboard's live routing data (TASK-16b), kept per model. The hottest experts go to VRAM and to the router's own machine or the lowest-latency nodes. A first load without counts uses a short calibration run.
   - **Settings (user's decision):** the operator sets the policy (tiered, or equal, latency weight, and caps per node and tier) on the dashboard's Settings page, and each node can declare its own limits, such as VRAM to keep free or no HDD.
   - **Equal split (user's decision):** an option that splits equally by tier: an equal share of what fits in VRAM, then of RAM, and so on.
-  - **Engine:** a rank that holds experts in several tiers keeps some in VRAM, some in RAM, and streams the rest from NVMe or HDD through the expert cache. Whether a discrete GPU's VRAM can hold experts today is checked at the start.
+  - **Engine:** a rank that holds experts in several tiers keeps some in VRAM, some in RAM, and streams the rest from NVMe or HDD through the expert cache. On a rank with a GPU, experts from every tier run on that GPU, so a move between tiers does not change results. Whether a discrete GPU's VRAM can hold experts today is checked at the start.
 - **Acceptance Criteria**:
-  - **Placement:** on `gx10-02` and the desktop, the planner puts more experts in VRAM than RAM and in RAM than on disk, and the hottest experts on the fastest tier, and the dashboard shows each node's share by tier.
+  - **Placement:** on `gx10-02` and the desktop, the planner fills each node's VRAM, then RAM, then disk, within its limits, and puts the hottest experts on the fastest tier, and the dashboard shows each node's share by tier.
   - **Faster:** decode on a model larger than the cluster's fast memory is recorded with tiered placement, today's equal split, and the equal-by-tier option; the tiered placement is the fastest, or the write-up explains why not.
   - **Limits:** a node's declared limits and the operator's caps are never exceeded.
-  - **Same results:** tokens and logits match bit for bit whatever the placement (f32 activations). Results in `bench/serve/`.
+  - **Same results:** tokens and logits match bit for bit whatever the placement while each expert runs on the same kind of device (f32 activations); a placement that moves an expert between a CPU rank and a GPU rank stays within TASK-10's tolerance. Results in `bench/serve/`.
 
 #### [TASK-57] Peer-to-Peer Pieces and Rebalancing
 - **Milestone**: None (after v1)
 - **Status**: Backlog (added Nov 20)
 - **Priority**: `could` | **Area**: `code`
 - **Description**: Added Nov 20 (user's decision), after TASK-55 and TASK-56. Nodes should get pieces from each other, and placement should follow use as it changes.
-  - **Peers:** a node fetches a piece from another node, checked against TASK-55's per-piece SHA-256 list. The dashboard picks each piece's cheapest source: a peer on the LAN, then the dashboard, then Hugging Face.
-  - **Rebalancing:** when the use counts drift, or a node joins or leaves, the planner makes a new placement and only the pieces that move are copied, mostly peer to peer. The running model keeps serving on the old placement until the new one is in place and verified.
+  - **Peers:** a node fetches a piece from another node, checked against TASK-55's per-piece SHA-256 list. The dashboard picks each piece's cheapest source: a peer on the LAN, then the dashboard, then Hugging Face. Today agents link only to the dashboard, so nodes fetch from each other over a new link signed with the node secret, and a node a peer cannot reach (behind NAT, say) gets the piece from the next source.
+  - **Rebalancing:** when the use counts drift, or a node joins or leaves, the planner makes a new placement and only the pieces that move are copied, mostly peer to peer. The running model keeps serving on the old placement until the new one is in place and verified. A moved piece is on disk twice until the switch, so the planner checks each node's free space first and moves in steps where there is not room for both.
   - **Out:** serving a piece before it is verified.
 - **Acceptance Criteria**:
   - **Peers:** a node joining a running cluster gets its share mostly from peers, with the bytes from each source recorded, and every piece checked.
   - **Rebalancing:** after a change in use, only moved pieces are copied, serving continues meanwhile, and tokens and logits match bit for bit before and after the move (f32 activations).
-  - **Failure:** a peer that sends a wrong piece is caught by the check and the piece comes from another source. Results in `bench/serve/`.
+  - **Failure:** a peer that sends a wrong piece is caught by the check and the piece comes from another source; a node that no peer can reach still gets its whole share; a rebalance on a node short of disk moves in steps and never fills it. Results in `bench/serve/`.
 
 ---
 

@@ -5,6 +5,11 @@
 //! under them. Its icon in the notification area opens the dashboard signed in,
 //! copies the admin token, and offers settings, logs, restart and quit. It
 //! also looks for a newer release and installs it when asked (TASK-45).
+//!
+//! Its Preferences: "Run unattended" installs a LocalSystem service, which runs
+//! this same file with `--service` to keep the dashboard or node agent running from
+//! startup whether or not anyone is signed in; the icon then shows and controls that
+//! service. "Run at startup" starts the icon itself at sign-in.
 const std = @import("std");
 const build_options = @import("build_options");
 const update = @import("update.zig");
@@ -14,6 +19,7 @@ const proc = @import("proc.zig");
 const settings_file = @import("settings.zig");
 const tcp = @import("transport/tcp.zig");
 const Child = @import("win_child.zig").Child;
+const ws = @import("win_service.zig");
 
 const W = std.unicode.utf8ToUtf16LeStringLiteral;
 const HWND = *anyopaque;
@@ -111,6 +117,9 @@ extern "kernel32" fn GlobalAlloc(flags: u32, bytes: usize) callconv(.winapi) ?*a
 extern "kernel32" fn GlobalLock(mem: *anyopaque) callconv(.winapi) ?*anyopaque;
 extern "kernel32" fn GlobalUnlock(mem: *anyopaque) callconv(.winapi) BOOL;
 extern "kernel32" fn GlobalFree(mem: *anyopaque) callconv(.winapi) ?*anyopaque;
+extern "kernel32" fn GetCommandLineW() callconv(.winapi) [*:0]const u16;
+extern "kernel32" fn LocalFree(mem: ?*anyopaque) callconv(.winapi) ?*anyopaque;
+extern "shell32" fn CommandLineToArgvW(line: [*:0]const u16, argc: *c_int) callconv(.winapi) ?[*][*:0]u16;
 
 const WM_NULL = 0x0000;
 const WM_DESTROY = 0x0002;
@@ -139,6 +148,7 @@ const MF_STRING = 0x0;
 const MF_GRAYED = 0x1;
 const MF_CHECKED = 0x8;
 const MF_SEPARATOR = 0x800;
+const MF_POPUP = 0x10;
 const TPM_RIGHTBUTTON = 0x2;
 const TPM_RETURNCMD = 0x100;
 const IMAGE_ICON = 1;
@@ -169,6 +179,8 @@ const Cmd = enum(usize) {
     install_update,
     auto_updates,
     node_view,
+    unattended,
+    run_at_startup,
 };
 
 const update_timer = 2;
@@ -206,7 +218,30 @@ const App = struct {
     update_file: []const u8 = "",
     /// What the icon said, for the logs folder; started afresh by each launch.
     log: ?plat.OutFile = null,
+    self_exe: []const u8 = "",
+    /// The settings folder is the usual one, not one named by `--home` or `TFSWARM_HOME`.
+    default_folder: bool = true,
+    /// The unattended service's name, which the Run entry also uses.
+    service_name: [:0]const u16 = W("TFSwarm"),
+    /// The service is installed, so it runs the dashboard or agent and the icon only shows it.
+    attached: bool = false,
 };
+
+/// What this run of the launcher does, from its command line.
+const Args = struct {
+    action: enum { tray, service, supervise, install, uninstall } = .tray,
+    home: ?[]const u8 = null,
+    name: ?[]const u8 = null,
+    user: ?[]const u8 = null,
+    profile: ?[]const u8 = null,
+    /// Already approved as admin, so an uninstall does not ask again.
+    elevated: bool = false,
+};
+
+/// The service's stop event and its status as last reported.
+var service_stop: ?HANDLE = null;
+var service_handle: ?HANDLE = null;
+var service_status: ws.ServiceStatus = .{};
 
 var app: App = .{ .gpa = std.heap.page_allocator };
 
@@ -222,7 +257,26 @@ pub fn main() void
 fn run() !void
 {
     const a = app.gpa;
-    try findFolder(a);
+    const args = parseArgs(a);
+    try findFolder(a, args.home);
+    var exe_buf: [4096]u8 = undefined;
+    app.self_exe = try a.dupe(u8, plat.selfExe("/proc/self/exe", &exe_buf) orelse return error.NoSelfPath);
+    app.engine = try std.fmt.allocPrint(a, "{s}\\tfswarm.exe", .{std.fs.path.dirname(app.self_exe) orelse "."});
+    app.settings_path = try std.fmt.allocPrint(a, "{s}\\settings.json", .{app.folder});
+    const name = if (args.name) |n| n else if (app.default_folder) "TFSwarm" else try std.fmt.allocPrint(a, "TFSwarm-{x:0>8}", .{@as(u32, @truncate(std.hash.Wyhash.hash(0, app.folder)))});
+    app.service_name = try std.unicode.utf8ToUtf16LeAllocZ(a, name);
+    switch (args.action)
+    {
+        .tray => {},
+        .service => return runService(args),
+        .supervise =>
+        {
+            prepareService(args);
+            return supervise(null);
+        },
+        .install => std.process.exit(installService(args)),
+        .uninstall => std.process.exit(uninstallService(args)),
+    }
     // One copy per settings folder; a second double-click opens the dashboard of the first.
     const title = try std.unicode.utf8ToUtf16LeAllocZ(a, try std.fmt.allocPrint(a, "TFSwarm {s}", .{app.folder}));
     const mutex_name = try std.unicode.utf8ToUtf16LeAllocZ(a, try std.fmt.allocPrint(a, "Local\\TFSwarm-{x:0>16}", .{std.hash.Wyhash.hash(0, app.folder)}));
@@ -235,15 +289,11 @@ fn run() !void
         }
         return;
     }
-    var exe_buf: [4096]u8 = undefined;
-    const self = plat.selfExe("/proc/self/exe", &exe_buf) orelse return error.NoSelfPath;
-    app.engine = try std.fmt.allocPrint(a, "{s}\\tfswarm.exe", .{std.fs.path.dirname(self) orelse "."});
     if (plat.regularFileBytes(app.engine) == null)
     {
-        const text = try std.fmt.allocPrint(a, "tfswarm.exe is missing. Keep tfswarm-operator.exe in the same folder as tfswarm.exe ({s}).", .{std.fs.path.dirname(self) orelse "."});
+        const text = try std.fmt.allocPrint(a, "tfswarm.exe is missing. Keep tfswarm-operator.exe in the same folder as tfswarm.exe ({s}).", .{std.fs.path.dirname(app.self_exe) orelse "."});
         return fail(text);
     }
-    app.settings_path = try std.fmt.allocPrint(a, "{s}\\settings.json", .{app.folder});
     // The log keeps the end of the last launch's, which tells how an update went.
     const log_path = try a.dupeSentinel(u8, beside("launcher.log"), 0);
     const earlier = proc.tail(a, log_path, 8 << 10) catch null;
@@ -282,14 +332,20 @@ fn run() !void
     }
 }
 
-/// The settings folder: `%LOCALAPPDATA%\TFSwarm`, or `TFSWARM_HOME` for a second setup or a test.
-fn findFolder(a: std.mem.Allocator) !void
+/// The settings folder: `%LOCALAPPDATA%\TFSwarm`, or `--home` or `TFSWARM_HOME` for a second setup or a test.
+fn findFolder(a: std.mem.Allocator, arg: ?[]const u8) !void
 {
     var env_buf: [1024]u16 = undefined;
     const home = GetEnvironmentVariableW(W("TFSWARM_HOME"), &env_buf, env_buf.len);
-    if (home > 0 and home < env_buf.len)
+    if (arg) |h|
+    {
+        app.folder = std.mem.trimEnd(u8, h, "\\/");
+        app.default_folder = false;
+    }
+    else if (home > 0 and home < env_buf.len)
     {
         app.folder = try std.unicode.utf16LeToUtf8Alloc(a, env_buf[0..home]);
+        app.default_folder = false;
     }
     else
     {
@@ -302,6 +358,305 @@ fn findFolder(a: std.mem.Allocator) !void
         app.folder = try std.fmt.allocPrint(a, "{s}\\TFSwarm", .{local});
     }
     plat.makeDir(try a.dupeSentinel(u8, app.folder, 0));
+}
+
+fn parseArgs(a: std.mem.Allocator) Args
+{
+    var out: Args = .{};
+    var n: c_int = 0;
+    const argv = CommandLineToArgvW(GetCommandLineW(), &n) orelse return out;
+    defer _ = LocalFree(@ptrCast(argv));
+    var list: std.ArrayList([]const u8) = .empty;
+    for (1..@intCast(n)) |i|
+    {
+        list.append(a, std.unicode.utf16LeToUtf8Alloc(a, std.mem.sliceTo(argv[i], 0)) catch continue) catch {};
+    }
+    var i: usize = 0;
+    while (i < list.items.len) : (i += 1)
+    {
+        const arg = list.items[i];
+        const next: ?[]const u8 = if (i + 1 < list.items.len) list.items[i + 1] else null;
+        if (std.mem.eql(u8, arg, "--service"))
+        {
+            out.action = .service;
+        }
+        else if (std.mem.eql(u8, arg, "--supervise"))
+        {
+            out.action = .supervise;
+        }
+        else if (std.mem.eql(u8, arg, "--install-service"))
+        {
+            out.action = .install;
+        }
+        else if (std.mem.eql(u8, arg, "--uninstall-service"))
+        {
+            out.action = .uninstall;
+        }
+        else if (std.mem.eql(u8, arg, "--elevated"))
+        {
+            out.elevated = true;
+        }
+        else if (next != null and std.mem.eql(u8, arg, "--home"))
+        {
+            out.home = next;
+            i += 1;
+        }
+        else if (next != null and std.mem.eql(u8, arg, "--name"))
+        {
+            out.name = next;
+            i += 1;
+        }
+        else if (next != null and std.mem.eql(u8, arg, "--user"))
+        {
+            out.user = next;
+            i += 1;
+        }
+        else if (next != null and std.mem.eql(u8, arg, "--profile"))
+        {
+            out.profile = next;
+            i += 1;
+        }
+    }
+    return out;
+}
+
+/// The service's log keeps the end of the previous run's, like the icon's.
+fn openLog(name: []const u8) void
+{
+    const path = app.gpa.dupeSentinel(u8, beside(name), 0) catch return;
+    const earlier = proc.tail(app.gpa, path, 8 << 10) catch null;
+    app.log = plat.OutFile.create(path);
+    if (earlier) |e|
+    {
+        if (app.log) |f|
+        {
+            _ = f.write(e);
+        }
+    }
+}
+
+fn prepareService(args: Args) void
+{
+    openLog("service.log");
+    // A secret must sit in the user's profile, and the system account has a profile of its own.
+    if (args.profile) |prof|
+    {
+        if (std.unicode.utf8ToUtf16LeAllocZ(app.gpa, prof)) |w|
+        {
+            _ = ws.setEnv(W("USERPROFILE"), w);
+        }
+        else |_| {}
+    }
+    logLine("TFSwarm {s} running unattended, settings in {s}", .{ build_options.version, app.folder });
+}
+
+fn runService(args: Args) void
+{
+    prepareService(args);
+    const table = [_]ws.TableEntry{ .{ .name = app.service_name.ptr, .proc = serviceMain }, .{ .name = null, .proc = null } };
+    if (ws.dispatch(&table) == 0)
+    {
+        logLine("Not started by the service manager (error {d}); use --supervise to run in the foreground", .{win32.GetLastError()});
+    }
+}
+
+fn serviceMain(argc: u32, argv: ?[*]?[*:0]u16) callconv(.winapi) void
+{
+    _ = argc;
+    _ = argv;
+    service_stop = ws.newEvent(null, 1, 0, null);
+    service_handle = ws.registerHandler(app.service_name.ptr, serviceControl, null) orelse return;
+    reportService(ws.SERVICE_RUNNING);
+    supervise(service_stop);
+    reportService(ws.SERVICE_STOPPED);
+}
+
+fn serviceControl(control: u32, event: u32, data: ?*anyopaque, context: ?*anyopaque) callconv(.winapi) u32
+{
+    _ = event;
+    _ = data;
+    _ = context;
+    switch (control)
+    {
+        ws.SERVICE_CONTROL_STOP, ws.SERVICE_CONTROL_SHUTDOWN =>
+        {
+            reportService(ws.SERVICE_STOP_PENDING);
+            if (service_stop) |e|
+            {
+                _ = ws.signal(e);
+            }
+            return 0;
+        },
+        ws.SERVICE_CONTROL_INTERROGATE => return 0,
+        else => return 120,
+    }
+}
+
+fn reportService(state: u32) void
+{
+    const h = service_handle orelse return;
+    service_status.current_state = state;
+    service_status.controls_accepted = if (state == ws.SERVICE_RUNNING) ws.SERVICE_ACCEPT_STOP | ws.SERVICE_ACCEPT_SHUTDOWN else 0;
+    service_status.wait_hint = if (state == ws.SERVICE_STOP_PENDING) 30_000 else 0;
+    service_status.check_point = if (state == ws.SERVICE_STOP_PENDING) service_status.check_point + 1 else 0;
+    _ = ws.setStatus(h, &service_status);
+}
+
+/// True once the service is told to stop; without a stop event (`--supervise`) it only waits.
+fn waitStop(stop: ?HANDLE, ms: u32) bool
+{
+    if (stop) |e|
+    {
+        return ws.wait(e, ms) == 0;
+    }
+    plat.sleepMs(ms);
+    return false;
+}
+
+/// The engine's command line for this PC's role, and the log it writes.
+const RoleRun = struct { argv: []const []const u8, log: []const u8, what: []const u8 };
+
+fn roleRun(a: std.mem.Allocator) ?RoleRun
+{
+    const s = settings_file.load(a, app.settings_path) orelse return null;
+    if (std.mem.eql(u8, s.role, "dashboard"))
+    {
+        return .{ .argv = a.dupe([]const u8, &.{ app.engine, "dashboard", "--settings", app.settings_path }) catch return null, .log = "dashboard.log", .what = "dashboard" };
+    }
+    if (std.mem.eql(u8, s.role, "node"))
+    {
+        return .{ .argv = a.dupe([]const u8, &.{ app.engine, "node", "--settings", app.settings_path }) catch return null, .log = "node.log", .what = "node agent" };
+    }
+    return null;
+}
+
+/// Keeps the dashboard or node agent running until told to stop, starting it again when it exits.
+fn supervise(stop: ?HANDLE) void
+{
+    var backoff_ms: u32 = 5000;
+    while (true)
+    {
+        var arena: std.heap.ArenaAllocator = .init(app.gpa);
+        defer arena.deinit();
+        const r = roleRun(arena.allocator()) orelse
+        {
+            logLine("The settings say neither dashboard nor node yet; run setup from the TFSwarm icon", .{});
+            if (waitStop(stop, 60_000))
+            {
+                return;
+            }
+            continue;
+        };
+        var child = Child.spawn(app.gpa, r.argv, beside(r.log)) catch |err|
+        {
+            logLine("Could not start the {s}: {t}", .{ r.what, err });
+            if (waitStop(stop, backoff_ms))
+            {
+                return;
+            }
+            backoff_ms = @min(backoff_ms * 2, 300_000);
+            continue;
+        };
+        logLine("Started the {s} (pid {d})", .{ r.what, child.pid });
+        const started = plat.monoNs();
+        while (child.alive())
+        {
+            if (waitStop(stop, 1000))
+            {
+                child.stop(0);
+                child.deinit(app.gpa);
+                logLine("Stopped the {s}", .{r.what});
+                return;
+            }
+        }
+        const code = child.exit.?;
+        child.deinit(app.gpa);
+        if (code == settings_file.restart_code)
+        {
+            logLine("The {s} asked to start again", .{r.what});
+            backoff_ms = 5000;
+            continue;
+        }
+        if (plat.monoNs() - started > 10 * 60 * std.time.ns_per_s)
+        {
+            backoff_ms = 5000;
+        }
+        logLine("The {s} exited with {d}; starting it again in {d} s", .{ r.what, code, backoff_ms / 1000 });
+        if (waitStop(stop, backoff_ms))
+        {
+            return;
+        }
+        backoff_ms = @min(backoff_ms * 2, 300_000);
+    }
+}
+
+/// Run as admin from the icon: installs and starts the service.
+fn installService(args: Args) u8
+{
+    openLog("service.log");
+    var arena: std.heap.ArenaAllocator = .init(app.gpa);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const user = args.user orelse
+    {
+        logLine("Install: no --user given", .{});
+        return 2;
+    };
+    const name = std.unicode.utf16LeToUtf8Alloc(a, app.service_name) catch return 1;
+    var cmd: std.ArrayList(u8) = .empty;
+    cmd.print(a, "\"{s}\" --service --name {s} --home \"{s}\"", .{ app.self_exe, name, app.folder }) catch return 1;
+    if (args.profile) |prof|
+    {
+        cmd.print(a, " --profile \"{s}\"", .{std.mem.trimEnd(u8, prof, "\\/")}) catch return 1;
+    }
+    const display = if (app.default_folder or std.mem.eql(u8, name, "TFSwarm")) "TFSwarm" else std.fmt.allocPrint(a, "TFSwarm ({s})", .{app.folder}) catch return 1;
+    const cmd_w = std.unicode.utf8ToUtf16LeAllocZ(a, cmd.items) catch return 1;
+    const display_w = std.unicode.utf8ToUtf16LeAllocZ(a, display) catch return 1;
+    ws.install(a, app.service_name, display_w, cmd_w, user) catch |err|
+    {
+        logLine("Could not install the service {s}: {t}", .{ name, err });
+        return 1;
+    };
+    logLine("Installed and started the service {s}: {s}", .{ name, cmd.items });
+    return 0;
+}
+
+/// Removes the service; asks for admin once if this run is not admin.
+fn uninstallService(args: Args) u8
+{
+    openLog("service.log");
+    ws.uninstall(app.service_name) catch |err|
+    {
+        if (err == error.AccessDenied and !args.elevated)
+        {
+            return elevate("--uninstall-service") catch 1;
+        }
+        logLine("Could not remove the service: {t}", .{err});
+        return 1;
+    };
+    logLine("Removed the service, if it was installed", .{});
+    return 0;
+}
+
+/// Runs this file as admin with `action` and the same folder and service name; its exit code.
+fn elevate(action: []const u8) !u8
+{
+    var arena: std.heap.ArenaAllocator = .init(app.gpa);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const name = try std.unicode.utf16LeToUtf8Alloc(a, app.service_name);
+    var params: std.ArrayList(u8) = .empty;
+    try params.print(a, "{s} --elevated --name {s} --home \"{s}\"", .{ action, name, app.folder });
+    if (std.mem.eql(u8, action, "--install-service"))
+    {
+        try params.print(a, " --user {s}", .{try ws.userSid(a)});
+        if (envUtf8(a, "USERPROFILE")) |prof|
+        {
+            try params.print(a, " --profile \"{s}\"", .{std.mem.trimEnd(u8, prof, "\\/")});
+        }
+    }
+    const code = try ws.runElevated(try std.unicode.utf8ToUtf16LeAllocZ(a, app.self_exe), try std.unicode.utf8ToUtf16LeAllocZ(a, params.items));
+    return @truncate(code);
 }
 
 fn fail(text: []const u8) void
@@ -355,7 +710,7 @@ fn windowProc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) callconv(.wi
         {
             // The menu's commands, also accepted when posted, as scripts and tests do.
             const id = wparam & 0xFFFF;
-            if (id >= @intFromEnum(Cmd.open) and id <= @intFromEnum(Cmd.auto_updates))
+            if (id >= @intFromEnum(Cmd.open) and id <= @intFromEnum(Cmd.run_at_startup))
             {
                 runCommand(@enumFromInt(id));
             }
@@ -504,6 +859,11 @@ fn startFromSettings() void
     var arena: std.heap.ArenaAllocator = .init(app.gpa);
     defer arena.deinit();
     const s = settings_file.load(arena.allocator(), app.settings_path) orelse return startSetup();
+    app.attached = ws.installed(app.service_name);
+    if (app.attached and (std.mem.eql(u8, s.role, "dashboard") or std.mem.eql(u8, s.role, "node")))
+    {
+        return attach(s);
+    }
     if (std.mem.eql(u8, s.role, "dashboard"))
     {
         app.port = s.dashboard.port;
@@ -527,6 +887,58 @@ fn startFromSettings() void
         return;
     }
     startSetup();
+}
+
+/// Shows the unattended service's dashboard or agent instead of starting one, and starts the service if it is stopped.
+fn attach(s: settings_file.Settings) void
+{
+    stopChild();
+    const dashboard = std.mem.eql(u8, s.role, "dashboard");
+    app.mode = if (dashboard) .dashboard else .node;
+    app.port = s.dashboard.port;
+    app.view_port = s.node.view_port;
+    app.open_pending = false;
+    if (ws.state(app.service_name) == ws.SERVICE_STOPPED)
+    {
+        ws.start(app.service_name) catch |err|
+        {
+            var buf: [200]u8 = undefined;
+            notify("The unattended service did not start", std.fmt.bufPrint(&buf, "{t}. See service.log in the logs folder.", .{err}) catch "", true);
+        };
+    }
+    logLine("Showing the unattended service's {s}", .{if (dashboard) "dashboard" else "node agent"});
+}
+
+/// The service's state for the icon; true when it runs.
+fn serviceRunning() bool
+{
+    const st = ws.state(app.service_name) orelse
+    {
+        setStatus("the unattended service was removed; restart this icon", .{});
+        return false;
+    };
+    if (st == ws.SERVICE_RUNNING)
+    {
+        return true;
+    }
+    setStatus("unattended service {s}", .{switch (st)
+    {
+        ws.SERVICE_STOPPED => "stopped",
+        ws.SERVICE_START_PENDING => "starting",
+        ws.SERVICE_STOP_PENDING => "stopping",
+        else => "paused",
+    }});
+    return false;
+}
+
+fn restartService() void
+{
+    ws.stop(app.service_name, 30_000) catch {};
+    ws.start(app.service_name) catch |err|
+    {
+        var buf: [200]u8 = undefined;
+        notify("The unattended service did not start", std.fmt.bufPrint(&buf, "{t}. See service.log in the logs folder.", .{err}) catch "", true);
+    };
 }
 
 fn tick() void
@@ -557,7 +969,14 @@ fn tick() void
         },
         .dashboard =>
         {
-            if (app.open_pending)
+            if (app.attached)
+            {
+                if (serviceRunning())
+                {
+                    setStatus("dashboard on port {d}, unattended", .{app.port});
+                }
+            }
+            else if (app.open_pending)
             {
                 if (openDashboard(false))
                 {
@@ -571,7 +990,13 @@ fn tick() void
                 }
             }
         },
-        .node => nodeStatus(),
+        .node =>
+        {
+            if (!app.attached or serviceRunning())
+            {
+                nodeStatus();
+            }
+        },
         .stopped => {},
     }
 }
@@ -779,7 +1204,7 @@ fn showMenu() void
             item(menu, .settings, "Settings");
             _ = AppendMenuW(menu, MF_SEPARATOR, 0, null);
             item(menu, .logs, "Open the logs folder");
-            item(menu, .restart, "Restart the dashboard");
+            item(menu, .restart, if (app.attached) "Restart the unattended dashboard" else "Restart the dashboard");
             item(menu, .setup, "Run setup again");
             _ = SetMenuDefaultItem(menu, @intFromEnum(Cmd.open), 0);
         },
@@ -792,7 +1217,7 @@ fn showMenu() void
             }
             item(menu, .setup, "Settings (run setup again)");
             item(menu, .logs, "Open the logs folder");
-            item(menu, .restart, "Restart the node agent");
+            item(menu, .restart, if (app.attached) "Restart the unattended node agent" else "Restart the node agent");
         },
         .setup =>
         {
@@ -816,11 +1241,19 @@ fn showMenu() void
         }
     }
     item(menu, .check_updates, std.fmt.bufPrint(&label, "Check for updates (this is {s})", .{build_options.version}) catch "Check for updates");
-    var wide_auto: [80]u16 = undefined;
-    setWide(&wide_auto, "Check for updates automatically");
-    _ = AppendMenuW(menu, MF_STRING | (if (autoUpdates()) @as(u32, MF_CHECKED) else 0), @intFromEnum(Cmd.auto_updates), @ptrCast(&wide_auto));
+    // Destroying the menu destroys this one with it.
+    if (CreatePopupMenu()) |prefs|
+    {
+        const unattended = ws.installed(app.service_name);
+        check(prefs, .unattended, "Run unattended", unattended, app.mode == .setup and !unattended);
+        check(prefs, .run_at_startup, "Run at startup", runAtStartup(), false);
+        check(prefs, .auto_updates, "Check for updates automatically", autoUpdates(), false);
+        var wide_prefs: [40]u16 = undefined;
+        setWide(&wide_prefs, "Preferences");
+        _ = AppendMenuW(menu, MF_POPUP, @intFromPtr(prefs), @ptrCast(&wide_prefs));
+    }
     _ = AppendMenuW(menu, MF_SEPARATOR, 0, null);
-    item(menu, .quit, "Quit");
+    item(menu, .quit, if (app.attached) "Quit this icon (TFSwarm keeps running unattended)" else "Quit");
     var pt: POINT = .{};
     _ = GetCursorPos(&pt);
     // Without this the menu stays open when the user clicks elsewhere.
@@ -831,6 +1264,14 @@ fn showMenu() void
     {
         runCommand(@enumFromInt(@as(usize, @intCast(chosen))));
     }
+}
+
+fn check(menu: HANDLE, cmd: Cmd, text: []const u8, on: bool, grayed: bool) void
+{
+    var wide: [80]u16 = undefined;
+    setWide(&wide, text);
+    const flags: u32 = MF_STRING | (if (on) @as(u32, MF_CHECKED) else 0) | (if (grayed) @as(u32, MF_GRAYED) else 0);
+    _ = AppendMenuW(menu, flags, @intFromEnum(cmd), @ptrCast(&wide));
 }
 
 fn item(menu: HANDLE, cmd: Cmd, text: []const u8) void
@@ -856,8 +1297,25 @@ fn runCommand(cmd: Cmd) void
         },
         .logs => openUrl(app.folder),
         .node_view => openNodeView(),
-        .restart, .start => startFromSettings(),
-        .setup => startSetup(),
+        .restart, .start =>
+        {
+            if (app.attached and ws.installed(app.service_name))
+            {
+                restartService();
+            }
+            startFromSettings();
+        },
+        .setup =>
+        {
+            // Setup rewrites the settings, so the service waits until it is done.
+            if (app.attached)
+            {
+                ws.stop(app.service_name, 30_000) catch {};
+            }
+            startSetup();
+        },
+        .unattended => toggleUnattended(),
+        .run_at_startup => toggleRunAtStartup(),
         .check_updates => startCheck(false),
         .install_update => askToInstall(),
         .auto_updates => toggleAutoUpdates(),
@@ -869,6 +1327,156 @@ fn runCommand(cmd: Cmd) void
             PostQuitMessage(0);
         },
     }
+}
+
+fn ask(text: []const u8) bool
+{
+    var arena: std.heap.ArenaAllocator = .init(app.gpa);
+    defer arena.deinit();
+    const w = std.unicode.utf8ToUtf16LeAllocZ(arena.allocator(), text) catch return false;
+    return MessageBoxW(app.hwnd, w, W("TFSwarm"), MB_YESNO | MB_ICONQUESTION) == IDYES;
+}
+
+/// Installs or removes the service, each after the user's yes and Windows' admin prompt.
+fn toggleUnattended() void
+{
+    var buf: [200]u8 = undefined;
+    if (ws.installed(app.service_name))
+    {
+        if (!ask("Stop running TFSwarm unattended?\n\nThe service is removed, and TFSwarm runs only while this icon runs, as before. Windows asks for an administrator's approval."))
+        {
+            return;
+        }
+        const code = elevate("--uninstall-service") catch |err|
+        {
+            if (err != error.Cancelled)
+            {
+                notify("The service was not removed", std.fmt.bufPrint(&buf, "{t}", .{err}) catch "", true);
+            }
+            return;
+        };
+        if (code != 0)
+        {
+            notify("The service was not removed", "See service.log in the logs folder.", true);
+        }
+        logLine("Unattended: off (exit {d})", .{code});
+        return startFromSettings();
+    }
+    if (!ask("Run TFSwarm unattended?\n\nIt then runs as a Windows service under the system account: it starts when this PC starts, before anyone signs in, and keeps running after you sign out. This icon shows and controls it while you are signed in.\n\nWindows asks for an administrator's approval."))
+    {
+        return;
+    }
+    // The service takes over the ports, so this icon's own dashboard or agent stops first.
+    stopChild();
+    app.mode = .stopped;
+    setStatus("installing the unattended service", .{});
+    const code = elevate("--install-service") catch |err|
+    {
+        if (err != error.Cancelled)
+        {
+            notify("The service was not installed", std.fmt.bufPrint(&buf, "{t}", .{err}) catch "", true);
+        }
+        return startFromSettings();
+    };
+    if (code != 0)
+    {
+        notify("The service was not installed", "See service.log in the logs folder.", true);
+    }
+    logLine("Unattended: on (exit {d})", .{code});
+    startFromSettings();
+}
+
+/// An environment variable as UTF-8, or null when it is not set.
+fn envUtf8(a: std.mem.Allocator, comptime name: []const u8) ?[]const u8
+{
+    var buf: [1024]u16 = undefined;
+    const n = GetEnvironmentVariableW(W(name), &buf, buf.len);
+    if (n == 0 or n >= buf.len)
+    {
+        return null;
+    }
+    return std.unicode.utf16LeToUtf8Alloc(a, buf[0..n]) catch null;
+}
+
+/// The per-user Run key, or `TFSWARM_RUN_KEY` (under the same hive) for a test.
+fn runKey(a: std.mem.Allocator) [:0]const u16
+{
+    var buf: [512]u16 = undefined;
+    const n = GetEnvironmentVariableW(W("TFSWARM_RUN_KEY"), &buf, buf.len);
+    if (n > 0 and n < buf.len)
+    {
+        return a.dupeSentinel(u16, buf[0..n], 0) catch W("Software\\Microsoft\\Windows\\CurrentVersion\\Run");
+    }
+    return W("Software\\Microsoft\\Windows\\CurrentVersion\\Run");
+}
+
+/// The startup shortcuts the installer may have made, for this user and for every user.
+fn startupShortcuts(a: std.mem.Allocator) [2]?[:0]const u8
+{
+    if (!app.default_folder)
+    {
+        return .{ null, null };
+    }
+    const user = if (envUtf8(a, "APPDATA")) |d| std.fmt.allocPrintSentinel(a, "{s}\\Microsoft\\Windows\\Start Menu\\Programs\\Startup\\TFSwarm.lnk", .{d}, 0) catch null else null;
+    const all = if (envUtf8(a, "ProgramData")) |d| std.fmt.allocPrintSentinel(a, "{s}\\Microsoft\\Windows\\Start Menu\\Programs\\StartUp\\TFSwarm.lnk", .{d}, 0) catch null else null;
+    return .{ user, all };
+}
+
+fn runAtStartup() bool
+{
+    var arena: std.heap.ArenaAllocator = .init(app.gpa);
+    defer arena.deinit();
+    const a = arena.allocator();
+    if (ws.runValue(a, runKey(a), app.service_name) != null)
+    {
+        return true;
+    }
+    for (startupShortcuts(a)) |path|
+    {
+        if (path) |pz|
+        {
+            if (plat.regularFileBytes(pz) != null)
+            {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
+fn toggleRunAtStartup() void
+{
+    var arena: std.heap.ArenaAllocator = .init(app.gpa);
+    defer arena.deinit();
+    const a = arena.allocator();
+    if (runAtStartup())
+    {
+        ws.setRunValue(runKey(a), app.service_name, null) catch
+        {
+            return notify("Could not change the startup setting", "Windows refused to change the Run entry.", true);
+        };
+        const paths = startupShortcuts(a);
+        if (paths[0]) |pz|
+        {
+            plat.deleteFile(pz);
+        }
+        if (paths[1]) |pz|
+        {
+            if (plat.regularFileBytes(pz) != null)
+            {
+                notify("TFSwarm still starts for every user", "The installer added it to every user's startup; run the installer again and untick that to remove it.", false);
+            }
+        }
+        logLine("Run at startup: off", .{});
+        return;
+    }
+    const cmd = (if (app.default_folder) std.fmt.allocPrint(a, "\"{s}\"", .{app.self_exe}) else std.fmt.allocPrint(a, "\"{s}\" --home \"{s}\"", .{ app.self_exe, app.folder })) catch return;
+    const cmd_w = std.unicode.utf8ToUtf16LeAllocZ(a, cmd) catch return;
+    ws.setRunValue(runKey(a), app.service_name, cmd_w) catch
+    {
+        return notify("Could not change the startup setting", "Windows refused to change the Run entry.", true);
+    };
+    logLine("Run at startup: on", .{});
 }
 
 /// Whether the settings file allows the daily check; it does until turned off.
@@ -1063,6 +1671,11 @@ fn runInstaller() void
     defer arena.deinit();
     const path = std.unicode.utf8ToUtf16LeAllocZ(arena.allocator(), app.update_file) catch return;
     stopChild();
+    // The service holds tfswarm.exe open; the icon starts it again once the update relaunches it.
+    if (app.attached)
+    {
+        ws.stop(app.service_name, 30_000) catch {};
+    }
     const h = ShellExecuteW(null, W("open"), path, W("/SILENT /SUPPRESSMSGBOXES /NORESTART /RELAUNCH"), null, SW_SHOWNORMAL);
     // ShellExecute reports failure as a value of 32 or less.
     logLine("Update: starting {s}", .{app.update_file});

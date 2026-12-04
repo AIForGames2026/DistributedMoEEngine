@@ -130,6 +130,8 @@ const Node = struct {
     answer: ?[]u8 = null,
     /// Its latest reply to a logs request (JSON), owned, until taken.
     logs: ?[]u8 = null,
+    /// Its latest reply to an owners request (JSON), owned, until taken.
+    owners: ?[]u8 = null,
     seen_ns: u64 = 0,
     /// The kernel's round trip on its link, for the placement planner.
     rtt_us: u32 = 0,
@@ -168,6 +170,8 @@ const Plan = struct {
     nodes: []const []const u8,
     /// The start command for each node.
     starts: []const []const u8,
+    /// This load's number, which the start commands carry.
+    seq: u32 = 0,
     router_argv: []const []const u8,
     /// The settings as JSON, for the page.
     settings: []const u8,
@@ -722,6 +726,19 @@ fn nodeConn(fd: sock.Fd, addr: u32) void
             state.unlock();
             continue;
         }
+        if (f.?.kind == .owners and validJson(f.?.body))
+        {
+            if (gpa.dupe(u8, f.?.body) catch null) |cp|
+            {
+                if (n.owners) |old|
+                {
+                    gpa.free(old);
+                }
+                n.owners = cp;
+            }
+            state.unlock();
+            continue;
+        }
         if (f.?.kind == .answer and validJson(f.?.body))
         {
             if (gpa.dupe(u8, f.?.body) catch null) |cp|
@@ -867,6 +884,8 @@ const Report = struct {
     rdma: []const struct { dev: []const u8, ips: []const []const u8 } = &.{},
     shares: []const struct { model: []const u8, rank: u16, ranks: u16, state: []const u8 } = &.{},
     rank: ?struct { rank: u16, state: []const u8, exit: ?u8 = null } = null,
+    /// The last start command it refused, and why.
+    refused: ?struct { seq: u32 = 0, @"error": []const u8 = "" } = null,
     mem_available_mb: u64 = 0,
     gpu: ?[]const u8 = null,
     tiers: proc.Tiers = .{},
@@ -1871,6 +1890,7 @@ fn load(a: std.mem.Allocator, fd: sock.Fd, body: []const u8) !void
 fn queueLoad(a: std.mem.Allocator, body: []const u8, why: *std.ArrayList(u8)) !void
 {
     const req = std.json.parseFromSliceLeaky(LoadRequest, a, body, .{ .ignore_unknown_fields = true }) catch return error.Malformed;
+    try fetchOwners(a, req.model, req.nodes, why);
     const plan = try gpa_global.create(Plan);
     plan.* = .{ .arena = .init(gpa_global), .model = "", .nodes = &.{}, .starts = &.{}, .router_argv = &.{}, .settings = "" };
     var handed = false;
@@ -1955,6 +1975,7 @@ fn buildPlan(plan: *Plan, req: LoadRequest, why: *std.ArrayList(u8)) !void
 {
     const a = plan.arena.allocator();
     const opts = opts_global;
+    plan.seq = load_seq.fetchAdd(1, .monotonic);
     const size = proc.modelSize(a, opts.models, req.model) orelse return refuse(why, "{s} is not a model in {s} (a .gguf or Hugging Face folder with its .tfsum index).", .{ req.model, opts.models });
     const rdma = std.mem.eql(u8, req.transport, "rdma");
     if (!rdma and !std.mem.eql(u8, req.transport, "tcp"))
@@ -2094,7 +2115,7 @@ fn buildPlan(plan: *Plan, req: LoadRequest, why: *std.ArrayList(u8)) !void
             try peers.append(a, try std.fmt.allocPrint(a, "tcp:{s}:{d}", .{ host, port }));
         }
         var s: std.ArrayList(u8) = .empty;
-        try s.print(a, "{{\"rank\":{d},\"ranks\":{d},\"model\":", .{ rank, ranks });
+        try s.print(a, "{{\"rank\":{d},\"ranks\":{d},\"seq\":{d},\"model\":", .{ rank, ranks, plan.seq });
         try proc.jsonString(a, &s, req.model);
         try s.print(a, ",\"transport\":\"{s}\",\"port\":{d},\"gpu\":{}", .{ if (rdma) "rdma" else "tcp", port, req.gpu });
         if (node_dev) |d|
@@ -2807,6 +2828,26 @@ fn stopAll(gpa: std.mem.Allocator, router: *?proc.Child, why: []const u8) void
     }
 }
 
+var load_seq = std.atomic.Value(u32).init(1);
+
+/// Why a node refused a start, in the page's words.
+fn refusalText(err: []const u8) []const u8
+{
+    if (std.mem.eql(u8, err, "PlacementOutsideShare"))
+    {
+        return "the plan gave it experts its share does not hold (see its agent log)";
+    }
+    if (std.mem.eql(u8, err, "WrongShareRank"))
+    {
+        return "its share of this model is for another rank; load with the nodes in the order it was shared";
+    }
+    if (std.mem.eql(u8, err, "NoSuchModel"))
+    {
+        return "it does not have this model";
+    }
+    return err;
+}
+
 fn anyRank(p: *Plan) bool
 {
     var arena: std.heap.ArenaAllocator = .init(gpa_global);
@@ -2871,6 +2912,15 @@ fn startAll(gpa: std.mem.Allocator, p: *Plan, router: *?proc.Child) !void
                 return error.NodeOffline;
             }
             const r = parseReport(arena.allocator(), n.report orelse "{}") orelse continue;
+            if (r.refused) |rf|
+            {
+                if (rf.seq == p.seq)
+                {
+                    state.say("node {s} refused rank {d}: {s}", .{ name, rank, refusalText(rf.@"error") });
+                    state.unlock();
+                    return error.RankRefused;
+                }
+            }
             const rk = r.rank orelse continue;
             if (rk.rank != rank)
             {
@@ -3642,7 +3692,7 @@ fn sendTo(name: []const u8, kind: auth.Kind, body: []const u8) !void
     state.lock();
     const n = state.find(name);
     const cn = if (n) |x| x.conn else null;
-    if (n != null and kind != .piece and kind != .units and kind != .answer and kind != .logs and kind != .view and kind != .secret and kind != .moved)
+    if (n != null and kind != .piece and kind != .units and kind != .answer and kind != .logs and kind != .owners and kind != .view and kind != .secret and kind != .moved)
     {
         if (n.?.answer) |old|
         {
@@ -4416,6 +4466,115 @@ fn nodeLogs(a: std.mem.Allocator, fd: sock.Fd, body: []const u8) !void
     return apiError(fd, 504, "The node did not answer in 5 s; it may run an older build.");
 }
 
+var owners_seq = std.atomic.Value(u32).init(1);
+
+const OwnersReply = struct {
+    id: u32 = 0,
+    rank: u16 = 0,
+    ranks: u16 = 0,
+    verified: bool = false,
+    owners: []const u8 = "",
+    @"error": ?[]const u8 = null,
+};
+
+/// When this machine keeps no share record of the model (the operator moved since it was shared),
+/// asks the nodes that hold its share which rank holds each expert, and keeps their answer as its `.owners`.
+fn fetchOwners(a: std.mem.Allocator, model: []const u8, nodes: []const []const u8, why: *std.ArrayList(u8)) !void
+{
+    const models = opts_global.models;
+    if (!proc.validModelName(model) or proc.modelSize(a, models, model) == null or share_node.readRecord(a, models, model) != null)
+    {
+        return;
+    }
+    var holders: std.ArrayList(struct { name: []const u8, rank: usize }) = .empty;
+    state.lock();
+    for (nodes, 1..) |name, rank|
+    {
+        const n = state.find(name) orelse continue;
+        const r = parseReport(a, n.report orelse continue) orelse continue;
+        for (r.shares) |sh|
+        {
+            if (std.mem.eql(u8, sh.model, model))
+            {
+                holders.append(a, .{ .name = a.dupe(u8, name) catch continue, .rank = rank }) catch {};
+                break;
+            }
+        }
+    }
+    state.unlock();
+    var agreed: ?[]const u8 = null;
+    var first: []const u8 = "";
+    for (holders.items) |h|
+    {
+        const got = askOwners(a, h.name, model) orelse continue;
+        if (got.@"error" != null or !got.verified or got.rank != h.rank or got.ranks != nodes.len + 1)
+        {
+            continue; // The plan explains a share that is not verified or not in this order
+        }
+        if (agreed) |o|
+        {
+            if (!std.mem.eql(u8, o, got.owners))
+            {
+                return refuse(why, "Nodes {s} and {s} disagree on which rank holds each expert of {s}; share it again.", .{ first, h.name, model });
+            }
+        }
+        else
+        {
+            agreed = got.owners;
+            first = h.name;
+        }
+    }
+    const owners = agreed orelse return;
+    const path = try std.fmt.allocPrintSentinel(a, "{s}/{s}.owners", .{ models, model }, 0);
+    if (proc.readSmall(a, path)) |current|
+    {
+        if (std.mem.eql(u8, std.mem.trim(u8, current, " \r\n\t"), owners))
+        {
+            return;
+        }
+    }
+    if (!plat.replaceFile(try std.fmt.allocPrintSentinel(a, "{s}.tmp", .{path}, 0), path, owners))
+    {
+        return refuse(why, "Could not write {s}, which the plan needs to know which rank holds each expert.", .{path});
+    }
+    std.debug.print("dashboard: took the owners of {s}'s share from node {s}, since this machine keeps no record of it\n", .{ model, first });
+}
+
+/// Asks one node for its share record's owners and waits up to 5 s; null if it does not answer.
+fn askOwners(a: std.mem.Allocator, name: []const u8, model: []const u8) ?OwnersReply
+{
+    const id = owners_seq.fetchAdd(1, .monotonic);
+    var ask: std.ArrayList(u8) = .empty;
+    ask.print(a, "{{\"id\":{d},\"model\":", .{id}) catch return null;
+    proc.jsonString(a, &ask, model) catch return null;
+    ask.append(a, '}') catch return null;
+    sendTo(name, .owners, ask.items) catch return null;
+    var waited: u32 = 0;
+    while (waited < 5000) : (waited += 50)
+    {
+        proc.sleepMs(50);
+        state.lock();
+        const n = state.find(name) orelse
+        {
+            state.unlock();
+            return null;
+        };
+        const got = n.owners;
+        n.owners = null;
+        state.unlock();
+        if (got) |text|
+        {
+            defer gpa_global.free(text);
+            const r = std.json.parseFromSliceLeaky(OwnersReply, a, text, .{ .ignore_unknown_fields = true, .allocate = .alloc_always }) catch continue;
+            if (r.id == id)
+            {
+                return r;
+            }
+        }
+    }
+    return null;
+}
+
 /// Has this dashboard and every online node forget its peers' remembered ways, so the next moves try every way.
 fn refreshPaths(a: std.mem.Allocator, fd: sock.Fd) !void
 {
@@ -4523,6 +4682,14 @@ fn startRebalance(a: std.mem.Allocator, fd: sock.Fd, body: []const u8) !void
         gpa_global.destroy(rb);
     };
     var why: std.ArrayList(u8) = .empty;
+    // The old owners, from the share's holders when this machine keeps no record of them.
+    if (readMap(a, req.model)) |m|
+    {
+        fetchOwners(a, req.model, m.nodes, &why) catch |err|
+        {
+            return apiError(fd, if (err == error.Refused) 400 else 500, if (err == error.Refused) why.items else "Could not read the share's owners.");
+        };
+    }
     state.lock();
     defer state.unlock();
     if (rebalance_run) |r|

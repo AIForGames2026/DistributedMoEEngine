@@ -41,6 +41,7 @@ const plat = @import("plat.zig");
 const placement = @import("placement.zig");
 const move = @import("move.zig");
 const share = @import("share.zig");
+const mf = @import("model_file.zig");
 const sock = @import("sock.zig");
 const udp = @import("udp.zig");
 const peerlink = @import("peerlink.zig");
@@ -97,7 +98,13 @@ pub const Start = struct {
     placement: ?[]const u8 = null,
     /// False on a trusted node: the rank skips the CRC pass over what it loads.
     verify: bool = true,
+    /// Which load this start belongs to, so a refusal is told apart from an older one.
+    seq: u32 = 0,
 };
+
+/// The last start command refused, for the report: its load's number and why.
+var refused_seq: u32 = 0;
+var refused_why: []const u8 = "";
 
 const Rank = struct {
     start: Start,
@@ -692,8 +699,12 @@ fn session(gpa: std.mem.Allocator, opts: Options, name: []const u8, pass: ?[]con
             {
                 var arena: std.heap.ArenaAllocator = .init(gpa);
                 defer arena.deinit();
+                refused_seq = 0;
                 startRank(gpa, arena.allocator(), opts, engine, f.body, rank) catch |err| {
                     std.debug.print("node: refused a start command: {t}\n", .{err});
+                    const Seq = struct { seq: u32 = 0 };
+                    refused_seq = (std.json.parseFromSliceLeaky(Seq, arena.allocator(), f.body, .{ .ignore_unknown_fields = true }) catch Seq{}).seq;
+                    refused_why = @errorName(err);
                 };
                 changed = true;
             },
@@ -806,6 +817,13 @@ fn session(gpa: std.mem.Allocator, opts: Options, name: []const u8, pass: ?[]con
                 const reply = logsJson(arena.allocator(), opts.log_dir, f.body) catch "{\"error\":\"could not read the logs\"}";
                 try out.send(.logs, reply);
             },
+            .owners =>
+            {
+                var arena: std.heap.ArenaAllocator = .init(gpa);
+                defer arena.deinit();
+                const reply = ownersJson(arena.allocator(), opts.models, f.body) catch "{\"error\":\"could not read the share record\"}";
+                try out.send(.owners, reply);
+            },
             .move, .commit =>
             {
                 onMove(gpa, opts, name, peerlink.my_secret, f.kind, f.body) catch |err|
@@ -897,6 +915,7 @@ fn startRank(gpa: std.mem.Allocator, a: std.mem.Allocator, opts: Options, engine
             return error.BadMaxStep;
         }
     }
+    try checkShare(a, opts.models, s.model, s.rank, s.ranks, s.placement);
     var argv: std.ArrayList([]const u8) = .empty;
     try argv.appendSlice(a, &.{ engine, if (rdma) "rdma-expert" else "expert", try std.fmt.allocPrint(a, "{s}/{s}", .{ opts.models, s.model }) });
     try argv.appendSlice(a, &.{ "--port", try std.fmt.allocPrint(a, "{d}", .{s.port}), "--rank", try std.fmt.allocPrint(a, "{d}", .{s.rank}), "--ranks", try std.fmt.allocPrint(a, "{d}", .{s.ranks}) });
@@ -955,6 +974,79 @@ fn startRank(gpa: std.mem.Allocator, a: std.mem.Allocator, opts: Options, engine
     kept.placement = null;
     rank.* = .{ .start = kept, .child = child };
     std.debug.print("node: started rank {d} of {d} ({s} over {s}, port {d}) as pid {d}, log {s}\n", .{ s.rank, s.ranks, s.model, kept.transport, s.port, child.pid, log_path });
+}
+
+/// The owners in this node's share record of a model, for the dashboard to plan with.
+fn ownersJson(a: std.mem.Allocator, models: []const u8, body: []const u8) ![]const u8
+{
+    const Ask = struct { id: u32 = 0, model: []const u8 = "" };
+    const q = try std.json.parseFromSliceLeaky(Ask, a, body, .{ .ignore_unknown_fields = true });
+    var out: std.ArrayList(u8) = .empty;
+    try out.print(a, "{{\"id\":{d}", .{q.id});
+    const rec = if (proc.validModelName(q.model)) share_node.readRecord(a, models, q.model) else null;
+    if (rec) |r|
+    {
+        try out.print(a, ",\"rank\":{d},\"ranks\":{d},\"verified\":{},\"owners\":", .{ r.rank, r.ranks, r.state == .verified });
+        try proc.jsonString(a, &out, r.owners);
+    }
+    else
+    {
+        try out.appendSlice(a, ",\"error\":\"no share of that model here\"");
+    }
+    try out.append(a, '}');
+    return out.items;
+}
+
+/// Refuses a placement that gives this rank experts its share of the model does not hold.
+fn checkShare(a: std.mem.Allocator, models: []const u8, model: []const u8, rank: u16, ranks: u16, text: ?[]const u8) !void
+{
+    const rec = share_node.readRecord(a, models, model) orelse return;
+    if (rec.rank != rank or rec.ranks != ranks)
+    {
+        std.debug.print("node: this node holds rank {d} of {d}'s share of {s}, not rank {d} of {d}\n", .{ rec.rank, rec.ranks, model, rank, ranks });
+        return error.WrongShareRank;
+    }
+    const path = try std.fmt.allocPrintSentinel(a, "{s}/{s}", .{ models, model }, 0);
+    const file = mf.File.open(path) catch return;
+    defer file.close();
+    var st = mf.openModel(a, path, file, null) catch return;
+    defer st.deinit(a);
+    const layers = st.model.layers;
+    const experts = st.model.experts;
+    const owners = if (rec.owners.len > 0) placement.decodeOwners(a, rec.owners, ranks) catch return else blk: {
+        const even = try a.alloc(u8, layers * experts);
+        for (even, 0..) |*o, k|
+        {
+            o.* = @intCast(share_node.ownerOf(k % experts, experts, ranks));
+        }
+        break :blk even;
+    };
+    if (owners.len != layers * experts)
+    {
+        return;
+    }
+    // Without a placement the engine splits each layer's experts evenly.
+    const placed = if (text) |t| (placement.Placement.parse(a, t, layers, experts, ranks) catch return error.BadPlacement).owner else (try placement.Placement.even(a, ranks, layers, experts)).owner;
+    // Dense layers have no experts, so only keys with expert weights count.
+    const has = try a.alloc(bool, layers * experts);
+    @memset(has, false);
+    for (st.model.weights) |w|
+    {
+        has[w.layer * experts + w.expert] = true;
+    }
+    var missing: usize = 0;
+    for (placed, owners, has) |p, held, real|
+    {
+        if (real and p == rank and held != rank)
+        {
+            missing += 1;
+        }
+    }
+    if (missing > 0)
+    {
+        std.debug.print("node: the dashboard placed {d} experts of {s} on this rank that its share does not hold; the dashboard needs this share's owners\n", .{ missing, model });
+        return error.PlacementOutsideShare;
+    }
 }
 
 fn dropRank(gpa: std.mem.Allocator, rank: *?Rank) void
@@ -1323,6 +1415,10 @@ fn sendReport(gpa: std.mem.Allocator, link: *Out, opts: Options, name: []const u
     }
     var gb: [16]u8 = undefined;
     try out.print(a, "],\"gateway\":\"{s}\"", .{proc.formatIp4(netaddr.gateway(a), &gb)});
+    if (refused_seq != 0)
+    {
+        try out.print(a, ",\"refused\":{{\"seq\":{d},\"error\":\"{s}\"}}", .{ refused_seq, refused_why });
+    }
     try out.appendSlice(a, ",\"rank\":");
     if (rank) |r|
     {

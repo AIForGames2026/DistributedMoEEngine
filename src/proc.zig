@@ -717,6 +717,11 @@ pub fn gpuName(a: std.mem.Allocator) ?[]const u8
 {
     if (is_windows)
     {
+        // A service runs where no display adapters are listed, so ask the driver first.
+        if (nvmlName(a)) |n|
+        {
+            return n;
+        }
         // The display adapters Windows knows; the first NVIDIA one.
         var i: u32 = 0;
         while (i < 16) : (i += 1)
@@ -954,6 +959,33 @@ fn nvmlMemory() ?NvmlMemory
         return .{ .total = 0, .free = 0, .used = 0 };
     }
     return m;
+}
+
+/// The first NVIDIA GPU's name from NVML on Windows, without its "NVIDIA " prefix.
+fn nvmlName(a: std.mem.Allocator) ?[]const u8
+{
+    const Init = *const fn () callconv(.c) c_int;
+    const Handle = *const fn (u32, *?*anyopaque) callconv(.c) c_int;
+    const Name = *const fn (?*anyopaque, [*]u8, u32) callconv(.c) c_int;
+    const lib = win32.LoadLibraryW(std.unicode.utf8ToUtf16LeStringLiteral("C:\\Windows\\System32\\nvml.dll")) orelse return null;
+    const init: Init = @ptrCast(win32.GetProcAddress(lib, "nvmlInit_v2") orelse return null);
+    const handle: Handle = @ptrCast(win32.GetProcAddress(lib, "nvmlDeviceGetHandleByIndex_v2") orelse return null);
+    const name: Name = @ptrCast(win32.GetProcAddress(lib, "nvmlDeviceGetName") orelse return null);
+    const shutdown: Init = @ptrCast(win32.GetProcAddress(lib, "nvmlShutdown") orelse return null);
+    if (init() != 0)
+    {
+        return null;
+    }
+    defer _ = shutdown();
+    var dev: ?*anyopaque = null;
+    var buf: [96]u8 = undefined;
+    if (handle(0, &dev) != 0 or name(dev, &buf, buf.len) != 0)
+    {
+        return null;
+    }
+    const text = std.mem.sliceTo(&buf, 0);
+    const bare = if (std.mem.startsWith(u8, text, "NVIDIA ")) text["NVIDIA ".len..] else text;
+    return a.dupe(u8, std.mem.trim(u8, bare, " ")) catch null;
 }
 
 const Statvfs = extern struct { bsize: c_ulong, frsize: c_ulong, blocks: u64, bfree: u64, bavail: u64, rest: [16]u64 };

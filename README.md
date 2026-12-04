@@ -42,7 +42,7 @@ Run a model across several machines from one page.
 3. To join, paste the node secret from the dashboard's Settings ("Copy node secret").
 4. On the dashboard, approve each joined PC, tick it under Model, and press Load.
 
-Click the tray icon to reopen the dashboard; its menu has Settings, the admin token, logs, updates and Quit. Uninstall from Windows Settings, Apps. From a build, double-click `zig-out\bin\tfswarm-operator.exe` instead of step 1.
+Click the tray icon to reopen the dashboard; its menu has Settings, the admin token, logs, updates and Quit. Under Preferences, "Run unattended" keeps TFSwarm running as a Windows service from boot, signed in or not (Windows asks for admin once), and "Run at startup" starts the icon when you sign in. Uninstall from Windows Settings, Apps. From a build, double-click `zig-out\bin\tfswarm-operator.exe` instead of step 1.
 
 **Linux:**
 

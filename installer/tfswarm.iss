@@ -191,21 +191,66 @@ begin
   end;
 end;
 
+{ True when the unattended service's state, as sc.exe prints it, contains Word. }
+function ServiceIs(Word: String): Boolean;
+var
+  Code: Integer;
+begin
+  Result := Exec(ExpandConstant('{cmd}'), '/C sc.exe query TFSwarm | find "' + Word + '"', '', SW_HIDE, ewWaitUntilTerminated, Code) and (Code = 0);
+end;
+
+{ Stops the unattended service, which the installing user may do without admin rights; true if it was running. }
+function StopService: Boolean;
+var
+  Code: Integer;
+  Tries: Integer;
+begin
+  Result := ServiceIs('RUNNING');
+  if not Result then
+  begin
+    exit;
+  end;
+  Exec(ExpandConstant('{sys}\sc.exe'), 'stop TFSwarm', '', SW_HIDE, ewWaitUntilTerminated, Code);
+  Tries := 0;
+  while (not ServiceIs('STOPPED')) and (Tries < 60) do
+  begin
+    Sleep(500);
+    Tries := Tries + 1;
+  end;
+end;
+
+var
+  ServiceWasRunning: Boolean;
+
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 begin
   CloseLaunchers;
+  ServiceWasRunning := StopService;
   Result := '';
+end;
+
+procedure CurStepChanged(CurStep: TSetupStep);
+var
+  Code: Integer;
+begin
+  if (CurStep = ssPostInstall) and ServiceWasRunning then
+  begin
+    Exec(ExpandConstant('{sys}\sc.exe'), 'start TFSwarm', '', SW_HIDE, ewNoWait, Code);
+  end;
 end;
 
 { Settings, secrets and logs stay unless the user asks to delete them, or passes /DELETESETTINGS. }
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
 var
   Dir: String;
+  Code: Integer;
 begin
   { After the user confirms, before any file goes. }
   if CurUninstallStep = usUninstall then
   begin
     CloseLaunchers;
+    { Removes the unattended service, asking for admin once if it is installed. }
+    Exec(ExpandConstant('{app}\tfswarm-operator.exe'), '--uninstall-service', '', SW_HIDE, ewWaitUntilTerminated, Code);
   end;
   if CurUninstallStep <> usPostUninstall then
   begin

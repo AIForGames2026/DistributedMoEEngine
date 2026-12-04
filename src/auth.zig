@@ -442,6 +442,8 @@ pub const Kind = enum(u8) {
     handoff = 26,
     /// Dashboard to agent: the operator moved; link to this address from now on (JSON).
     moved = 27,
+    /// Dashboard to agent: which rank holds each expert of this share (JSON, id and model); the agent answers the same way.
+    owners = 28,
     _,
 };
 

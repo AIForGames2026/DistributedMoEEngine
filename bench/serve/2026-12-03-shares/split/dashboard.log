@@ -1,0 +1,253 @@
+dashboard: 1 approved node from /home/admin/lukehinojosa/dash55/dashboard.nodes
+dashboard: http://127.0.0.1:8098/ (sign in with the token in /home/admin/lukehinojosa/dash55/dashboard.token); node agents link on port 47395 with the secret in /home/admin/lukehinojosa/dash55/node.secret; engine /home/admin/lukehinojosa/zig-out-t55/bin/tfswarm
+dashboard: the OpenAI-compatible API is at http://127.0.0.1:8098/v1 once a model is loaded
+dashboard: node n1 linked from 127.0.0.1
+dashboard: node n1 approved by the operator
+04:37:34.693 dashboard: share: reading Felladrin/gguf-sharded-Q4_K_S-OLMoE-1B-7B-0924-Instruct at main from Hugging Face
+04:37:34.836 dashboard: share: reading the header of model.shard-00001-of-00050.gguf
+04:37:35.749 dashboard: share: reading the header of model.shard-00002-of-00050.gguf
+04:37:36.153 dashboard: share: reading the header of model.shard-00003-of-00050.gguf
+04:37:36.557 dashboard: share: reading the header of model.shard-00004-of-00050.gguf
+04:37:36.962 dashboard: share: reading the header of model.shard-00005-of-00050.gguf
+04:37:37.364 dashboard: share: reading the header of model.shard-00006-of-00050.gguf
+04:37:37.802 dashboard: share: reading the header of model.shard-00007-of-00050.gguf
+04:37:38.211 dashboard: share: reading the header of model.shard-00008-of-00050.gguf
+04:37:38.637 dashboard: share: reading the header of model.shard-00009-of-00050.gguf
+04:37:39.051 dashboard: share: reading the header of model.shard-00010-of-00050.gguf
+04:37:39.459 dashboard: share: reading the header of model.shard-00011-of-00050.gguf
+04:37:39.866 dashboard: share: reading the header of model.shard-00012-of-00050.gguf
+04:37:40.279 dashboard: share: reading the header of model.shard-00013-of-00050.gguf
+04:37:40.681 dashboard: share: reading the header of model.shard-00014-of-00050.gguf
+04:37:41.105 dashboard: share: reading the header of model.shard-00015-of-00050.gguf
+04:37:41.652 dashboard: share: reading the header of model.shard-00016-of-00050.gguf
+04:37:42.092 dashboard: share: reading the header of model.shard-00017-of-00050.gguf
+04:37:42.615 dashboard: share: reading the header of model.shard-00018-of-00050.gguf
+04:37:43.016 dashboard: share: reading the header of model.shard-00019-of-00050.gguf
+04:37:43.417 dashboard: share: reading the header of model.shard-00020-of-00050.gguf
+04:37:43.816 dashboard: share: reading the header of model.shard-00021-of-00050.gguf
+04:37:44.245 dashboard: share: reading the header of model.shard-00022-of-00050.gguf
+04:37:44.644 dashboard: share: reading the header of model.shard-00023-of-00050.gguf
+04:37:45.280 dashboard: share: reading the header of model.shard-00024-of-00050.gguf
+04:37:45.819 dashboard: share: reading the header of model.shard-00025-of-00050.gguf
+04:37:46.236 dashboard: share: reading the header of model.shard-00026-of-00050.gguf
+04:37:46.650 dashboard: share: reading the header of model.shard-00027-of-00050.gguf
+04:37:47.057 dashboard: share: reading the header of model.shard-00028-of-00050.gguf
+04:37:47.460 dashboard: share: reading the header of model.shard-00029-of-00050.gguf
+04:37:47.865 dashboard: share: reading the header of model.shard-00030-of-00050.gguf
+04:37:48.568 dashboard: share: reading the header of model.shard-00031-of-00050.gguf
+04:37:49.015 dashboard: share: reading the header of model.shard-00032-of-00050.gguf
+04:37:49.427 dashboard: share: reading the header of model.shard-00033-of-00050.gguf
+04:37:49.836 dashboard: share: reading the header of model.shard-00034-of-00050.gguf
+04:37:50.241 dashboard: share: reading the header of model.shard-00035-of-00050.gguf
+04:37:50.649 dashboard: share: reading the header of model.shard-00036-of-00050.gguf
+04:37:51.067 dashboard: share: reading the header of model.shard-00037-of-00050.gguf
+04:37:51.485 dashboard: share: reading the header of model.shard-00038-of-00050.gguf
+04:37:51.888 dashboard: share: reading the header of model.shard-00039-of-00050.gguf
+04:37:52.286 dashboard: share: reading the header of model.shard-00040-of-00050.gguf
+04:37:52.697 dashboard: share: reading the header of model.shard-00041-of-00050.gguf
+04:37:53.094 dashboard: share: reading the header of model.shard-00042-of-00050.gguf
+04:37:53.494 dashboard: share: reading the header of model.shard-00043-of-00050.gguf
+04:37:53.894 dashboard: share: reading the header of model.shard-00044-of-00050.gguf
+04:37:54.304 dashboard: share: reading the header of model.shard-00045-of-00050.gguf
+04:37:54.713 dashboard: share: reading the header of model.shard-00046-of-00050.gguf
+04:37:55.117 dashboard: share: reading the header of model.shard-00047-of-00050.gguf
+04:37:55.652 dashboard: share: reading the header of model.shard-00048-of-00050.gguf
+04:37:56.442 dashboard: share: reading the header of model.shard-00049-of-00050.gguf
+04:37:56.959 dashboard: share: reading the header of model.shard-00050-of-00050.gguf
+share model.shard-00001-of-00050.gguf: fetching 2.13 GB from Hugging Face
+04:37:57.417 dashboard: share: model.shard-00001-of-00050.gguf: rank 0 here and 1 node; 1.83 GB for rank 1
+04:37:58.118 dashboard: share: fetching model.shard-00001-of-00050.gguf: 0.02 of 3.97 GB
+04:37:58.618 dashboard: share: fetching model.shard-00001-of-00050.gguf: 0.06 of 3.97 GB
+04:37:59.118 dashboard: share: fetching model.shard-00001-of-00050.gguf: 0.06 of 3.97 GB
+04:37:59.618 dashboard: share: fetching model.shard-00001-of-00050.gguf: 0.14 of 3.97 GB
+04:38:00.118 dashboard: share: fetching model.shard-00001-of-00050.gguf: 0.15 of 3.97 GB
+04:38:00.619 dashboard: share: fetching model.shard-00001-of-00050.gguf: 0.18 of 3.97 GB
+04:38:01.119 dashboard: share: fetching model.shard-00001-of-00050.gguf: 0.19 of 3.97 GB
+04:38:01.619 dashboard: share: fetching model.shard-00001-of-00050.gguf: 0.27 of 3.97 GB
+04:38:02.119 dashboard: share: fetching model.shard-00001-of-00050.gguf: 0.28 of 3.97 GB
+04:38:02.620 dashboard: share: fetching model.shard-00001-of-00050.gguf: 0.30 of 3.97 GB
+04:38:03.120 dashboard: share: fetching model.shard-00001-of-00050.gguf: 0.31 of 3.97 GB
+04:38:03.620 dashboard: share: fetching model.shard-00001-of-00050.gguf: 0.36 of 3.97 GB
+04:38:04.120 dashboard: share: fetching model.shard-00001-of-00050.gguf: 0.41 of 3.97 GB
+04:38:04.620 dashboard: share: fetching model.shard-00001-of-00050.gguf: 0.42 of 3.97 GB
+04:38:05.121 dashboard: share: fetching model.shard-00001-of-00050.gguf: 0.45 of 3.97 GB
+04:38:05.621 dashboard: share: fetching model.shard-00001-of-00050.gguf: 0.50 of 3.97 GB
+04:38:06.121 dashboard: share: fetching model.shard-00001-of-00050.gguf: 0.52 of 3.97 GB
+04:38:06.621 dashboard: share: fetching model.shard-00001-of-00050.gguf: 0.53 of 3.97 GB
+04:38:07.121 dashboard: share: fetching model.shard-00001-of-00050.gguf: 0.55 of 3.97 GB
+04:38:07.622 dashboard: share: fetching model.shard-00001-of-00050.gguf: 0.61 of 3.97 GB
+04:38:08.122 dashboard: share: fetching model.shard-00001-of-00050.gguf: 0.61 of 3.97 GB
+04:38:08.622 dashboard: share: fetching model.shard-00001-of-00050.gguf: 0.63 of 3.97 GB
+04:38:09.122 dashboard: share: fetching model.shard-00001-of-00050.gguf: 0.65 of 3.97 GB
+04:38:09.623 dashboard: share: fetching model.shard-00001-of-00050.gguf: 0.72 of 3.97 GB
+04:38:10.123 dashboard: share: fetching model.shard-00001-of-00050.gguf: 0.72 of 3.97 GB
+04:38:10.623 dashboard: share: fetching model.shard-00001-of-00050.gguf: 0.73 of 3.97 GB
+04:38:11.123 dashboard: share: fetching model.shard-00001-of-00050.gguf: 0.76 of 3.97 GB
+04:38:11.623 dashboard: share: fetching model.shard-00001-of-00050.gguf: 0.84 of 3.97 GB
+04:38:12.124 dashboard: share: fetching model.shard-00001-of-00050.gguf: 0.87 of 3.97 GB
+04:38:12.624 dashboard: share: fetching model.shard-00001-of-00050.gguf: 0.88 of 3.97 GB
+04:38:13.124 dashboard: share: fetching model.shard-00001-of-00050.gguf: 0.89 of 3.97 GB
+04:38:13.624 dashboard: share: fetching model.shard-00001-of-00050.gguf: 0.96 of 3.97 GB
+04:38:14.125 dashboard: share: fetching model.shard-00001-of-00050.gguf: 0.96 of 3.97 GB
+04:38:14.625 dashboard: share: fetching model.shard-00001-of-00050.gguf: 0.97 of 3.97 GB
+04:38:15.125 dashboard: share: fetching model.shard-00001-of-00050.gguf: 0.98 of 3.97 GB
+04:38:15.625 dashboard: share: fetching model.shard-00001-of-00050.gguf: 1.08 of 3.97 GB
+04:38:16.126 dashboard: share: fetching model.shard-00001-of-00050.gguf: 1.09 of 3.97 GB
+04:38:16.626 dashboard: share: fetching model.shard-00001-of-00050.gguf: 1.11 of 3.97 GB
+04:38:17.126 dashboard: share: fetching model.shard-00001-of-00050.gguf: 1.12 of 3.97 GB
+04:38:17.626 dashboard: share: fetching model.shard-00001-of-00050.gguf: 1.20 of 3.97 GB
+04:38:18.126 dashboard: share: fetching model.shard-00001-of-00050.gguf: 1.21 of 3.97 GB
+04:38:18.627 dashboard: share: fetching model.shard-00001-of-00050.gguf: 1.22 of 3.97 GB
+04:38:19.127 dashboard: share: fetching model.shard-00001-of-00050.gguf: 1.26 of 3.97 GB
+04:38:19.628 dashboard: share: fetching model.shard-00001-of-00050.gguf: 1.32 of 3.97 GB
+04:38:20.128 dashboard: share: fetching model.shard-00001-of-00050.gguf: 1.35 of 3.97 GB
+04:38:20.628 dashboard: share: fetching model.shard-00001-of-00050.gguf: 1.37 of 3.97 GB
+04:38:21.128 dashboard: share: fetching model.shard-00001-of-00050.gguf: 1.39 of 3.97 GB
+04:38:21.629 dashboard: share: fetching model.shard-00001-of-00050.gguf: 1.45 of 3.97 GB
+04:38:22.129 dashboard: share: fetching model.shard-00001-of-00050.gguf: 1.46 of 3.97 GB
+04:38:22.629 dashboard: share: fetching model.shard-00001-of-00050.gguf: 1.49 of 3.97 GB
+04:38:23.129 dashboard: share: fetching model.shard-00001-of-00050.gguf: 1.50 of 3.97 GB
+04:38:23.629 dashboard: share: fetching model.shard-00001-of-00050.gguf: 1.56 of 3.97 GB
+04:38:24.129 dashboard: share: fetching model.shard-00001-of-00050.gguf: 1.57 of 3.97 GB
+04:38:24.630 dashboard: share: fetching model.shard-00001-of-00050.gguf: 1.58 of 3.97 GB
+04:38:25.130 dashboard: share: fetching model.shard-00001-of-00050.gguf: 1.61 of 3.97 GB
+04:38:25.630 dashboard: share: fetching model.shard-00001-of-00050.gguf: 1.67 of 3.97 GB
+04:38:26.130 dashboard: share: fetching model.shard-00001-of-00050.gguf: 1.69 of 3.97 GB
+04:38:26.630 dashboard: share: fetching model.shard-00001-of-00050.gguf: 1.71 of 3.97 GB
+04:38:27.131 dashboard: share: fetching model.shard-00001-of-00050.gguf: 1.71 of 3.97 GB
+04:38:27.631 dashboard: share: fetching model.shard-00001-of-00050.gguf: 1.80 of 3.97 GB
+04:38:28.131 dashboard: share: fetching model.shard-00001-of-00050.gguf: 1.81 of 3.97 GB
+04:38:28.631 dashboard: share: fetching model.shard-00001-of-00050.gguf: 1.84 of 3.97 GB
+04:38:29.131 dashboard: share: fetching model.shard-00001-of-00050.gguf: 1.85 of 3.97 GB
+04:38:29.632 dashboard: share: fetching model.shard-00001-of-00050.gguf: 1.92 of 3.97 GB
+04:38:30.132 dashboard: share: fetching model.shard-00001-of-00050.gguf: 1.95 of 3.97 GB
+04:38:30.632 dashboard: share: fetching model.shard-00001-of-00050.gguf: 1.96 of 3.97 GB
+04:38:31.132 dashboard: share: fetching model.shard-00001-of-00050.gguf: 1.99 of 3.97 GB
+04:38:31.632 dashboard: share: fetching model.shard-00001-of-00050.gguf: 2.04 of 3.97 GB
+04:38:32.133 dashboard: share: fetching model.shard-00001-of-00050.gguf: 2.06 of 3.97 GB
+04:38:32.633 dashboard: share: fetching model.shard-00001-of-00050.gguf: 2.07 of 3.97 GB
+04:38:33.133 dashboard: share: fetching model.shard-00001-of-00050.gguf: 2.07 of 3.97 GB
+04:38:33.633 dashboard: share: fetching model.shard-00001-of-00050.gguf: 2.12 of 3.97 GB
+04:38:34.134 dashboard: share: fetching model.shard-00001-of-00050.gguf: 2.16 of 3.97 GB
+04:38:34.634 dashboard: share: fetching model.shard-00001-of-00050.gguf: 2.16 of 3.97 GB
+04:38:35.134 dashboard: share: fetching model.shard-00001-of-00050.gguf: 2.20 of 3.97 GB
+04:38:35.634 dashboard: share: fetching model.shard-00001-of-00050.gguf: 2.25 of 3.97 GB
+04:38:36.135 dashboard: share: fetching model.shard-00001-of-00050.gguf: 2.27 of 3.97 GB
+04:38:36.635 dashboard: share: fetching model.shard-00001-of-00050.gguf: 2.28 of 3.97 GB
+04:38:37.135 dashboard: share: fetching model.shard-00001-of-00050.gguf: 2.29 of 3.97 GB
+04:38:37.635 dashboard: share: fetching model.shard-00001-of-00050.gguf: 2.36 of 3.97 GB
+04:38:38.136 dashboard: share: fetching model.shard-00001-of-00050.gguf: 2.37 of 3.97 GB
+04:38:38.636 dashboard: share: fetching model.shard-00001-of-00050.gguf: 2.40 of 3.97 GB
+04:38:39.136 dashboard: share: fetching model.shard-00001-of-00050.gguf: 2.41 of 3.97 GB
+04:38:39.636 dashboard: share: fetching model.shard-00001-of-00050.gguf: 2.43 of 3.97 GB
+04:38:40.136 dashboard: share: fetching model.shard-00001-of-00050.gguf: 2.51 of 3.97 GB
+04:38:40.637 dashboard: share: fetching model.shard-00001-of-00050.gguf: 2.52 of 3.97 GB
+04:38:41.137 dashboard: share: fetching model.shard-00001-of-00050.gguf: 2.53 of 3.97 GB
+04:38:41.637 dashboard: share: fetching model.shard-00001-of-00050.gguf: 2.55 of 3.97 GB
+04:38:42.138 dashboard: share: fetching model.shard-00001-of-00050.gguf: 2.66 of 3.97 GB
+04:38:42.638 dashboard: share: fetching model.shard-00001-of-00050.gguf: 2.68 of 3.97 GB
+04:38:43.138 dashboard: share: fetching model.shard-00001-of-00050.gguf: 2.69 of 3.97 GB
+04:38:43.638 dashboard: share: fetching model.shard-00001-of-00050.gguf: 2.72 of 3.97 GB
+04:38:44.139 dashboard: share: fetching model.shard-00001-of-00050.gguf: 2.76 of 3.97 GB
+04:38:44.639 dashboard: share: fetching model.shard-00001-of-00050.gguf: 2.79 of 3.97 GB
+04:38:45.139 dashboard: share: fetching model.shard-00001-of-00050.gguf: 2.79 of 3.97 GB
+04:38:45.639 dashboard: share: fetching model.shard-00001-of-00050.gguf: 2.82 of 3.97 GB
+04:38:46.140 dashboard: share: fetching model.shard-00001-of-00050.gguf: 2.90 of 3.97 GB
+04:38:46.640 dashboard: share: fetching model.shard-00001-of-00050.gguf: 2.91 of 3.97 GB
+04:38:47.141 dashboard: share: fetching model.shard-00001-of-00050.gguf: 2.94 of 3.97 GB
+04:38:47.641 dashboard: share: fetching model.shard-00001-of-00050.gguf: 2.94 of 3.97 GB
+04:38:48.141 dashboard: share: fetching model.shard-00001-of-00050.gguf: 3.01 of 3.97 GB
+04:38:48.641 dashboard: share: fetching model.shard-00001-of-00050.gguf: 3.02 of 3.97 GB
+04:38:49.141 dashboard: share: fetching model.shard-00001-of-00050.gguf: 3.03 of 3.97 GB
+04:38:49.642 dashboard: share: fetching model.shard-00001-of-00050.gguf: 3.06 of 3.97 GB
+04:38:50.142 dashboard: share: fetching model.shard-00001-of-00050.gguf: 3.12 of 3.97 GB
+04:38:50.643 dashboard: share: fetching model.shard-00001-of-00050.gguf: 3.13 of 3.97 GB
+04:38:51.143 dashboard: share: fetching model.shard-00001-of-00050.gguf: 3.14 of 3.97 GB
+04:38:51.643 dashboard: share: fetching model.shard-00001-of-00050.gguf: 3.15 of 3.97 GB
+04:38:52.143 dashboard: share: fetching model.shard-00001-of-00050.gguf: 3.22 of 3.97 GB
+04:38:52.643 dashboard: share: fetching model.shard-00001-of-00050.gguf: 3.24 of 3.97 GB
+04:38:53.144 dashboard: share: fetching model.shard-00001-of-00050.gguf: 3.26 of 3.97 GB
+04:38:53.644 dashboard: share: fetching model.shard-00001-of-00050.gguf: 3.28 of 3.97 GB
+04:38:54.144 dashboard: share: fetching model.shard-00001-of-00050.gguf: 3.33 of 3.97 GB
+04:38:54.645 dashboard: share: fetching model.shard-00001-of-00050.gguf: 3.34 of 3.97 GB
+04:38:55.145 dashboard: share: fetching model.shard-00001-of-00050.gguf: 3.35 of 3.97 GB
+04:38:55.645 dashboard: share: fetching model.shard-00001-of-00050.gguf: 3.38 of 3.97 GB
+04:38:56.145 dashboard: share: fetching model.shard-00001-of-00050.gguf: 3.46 of 3.97 GB
+04:38:56.645 dashboard: share: fetching model.shard-00001-of-00050.gguf: 3.49 of 3.97 GB
+04:38:57.146 dashboard: share: fetching model.shard-00001-of-00050.gguf: 3.50 of 3.97 GB
+04:38:57.646 dashboard: share: fetching model.shard-00001-of-00050.gguf: 3.53 of 3.97 GB
+04:38:58.146 dashboard: share: fetching model.shard-00001-of-00050.gguf: 3.57 of 3.97 GB
+04:38:58.647 dashboard: share: fetching model.shard-00001-of-00050.gguf: 3.58 of 3.97 GB
+04:38:59.147 dashboard: share: fetching model.shard-00001-of-00050.gguf: 3.59 of 3.97 GB
+04:38:59.647 dashboard: share: fetching model.shard-00001-of-00050.gguf: 3.62 of 3.97 GB
+04:39:00.147 dashboard: share: fetching model.shard-00001-of-00050.gguf: 3.66 of 3.97 GB
+04:39:00.647 dashboard: share: fetching model.shard-00001-of-00050.gguf: 3.69 of 3.97 GB
+04:39:01.148 dashboard: share: fetching model.shard-00001-of-00050.gguf: 3.70 of 3.97 GB
+04:39:01.648 dashboard: share: fetching model.shard-00001-of-00050.gguf: 3.73 of 3.97 GB
+04:39:02.148 dashboard: share: fetching model.shard-00001-of-00050.gguf: 3.78 of 3.97 GB
+share model.shard-00001-of-00050.gguf: fetched 2.13 GB
+04:39:02.649 dashboard: share: fetching model.shard-00001-of-00050.gguf: 3.79 of 3.97 GB
+04:39:04.150 dashboard: share: fetching model.shard-00001-of-00050.gguf: 3.85 of 3.97 GB
+04:39:06.151 dashboard: share: fetching model.shard-00001-of-00050.gguf: 3.89 of 3.97 GB
+04:39:08.153 dashboard: share: fetching model.shard-00001-of-00050.gguf: 3.97 of 3.97 GB
+04:39:10.155 dashboard: share: running the SHA-256 relay over model.shard-00001-of-00050.gguf
+04:39:10.184 dashboard: share: relay over model.shard-00001-of-00050.gguf in 1 hops: ddcf85efac6fc97a84ebb49a3ceed21ae5c7e378d517c15216c89e3033f26b45, matches Hugging Face
+04:39:10.288 dashboard: share: relay over model.shard-00002-of-00050.gguf in 2 hops: 4dd4702183f6ef5460d6e4c4ceb6efaa70e451405faebef59b5f5f55a3d045f9, matches Hugging Face
+04:39:10.388 dashboard: share: relay over model.shard-00003-of-00050.gguf in 2 hops: 1c2a138fa224631330d8bd22eba23d743da2d783dff77d14f596409770b12e2c, matches Hugging Face
+04:39:10.495 dashboard: share: relay over model.shard-00004-of-00050.gguf in 3 hops: 15188807fe2abe6cd23463cccc5e4570dea56b1d2301c3e843341556ecf6fe74, matches Hugging Face
+04:39:10.598 dashboard: share: relay over model.shard-00005-of-00050.gguf in 2 hops: f42c4700f0a6da658ac2164dea515d013e0e770e059c1a198d0f58345c40f616, matches Hugging Face
+04:39:10.698 dashboard: share: relay over model.shard-00006-of-00050.gguf in 2 hops: 5483c93feda3b7cfaf1a209dfd4319c26364f8b895add5343e9fb2ce35e42812, matches Hugging Face
+04:39:10.805 dashboard: share: relay over model.shard-00007-of-00050.gguf in 3 hops: d9ffd21217e700f9184d687e3d5983d1f35e6a0d7766c4a6e1ffbe7559facaeb, matches Hugging Face
+04:39:10.905 dashboard: share: relay over model.shard-00008-of-00050.gguf in 2 hops: 900e062e232fc0de52818a3fc4b9f4726409fd3ceebaf77918677b6c0b82a7c2, matches Hugging Face
+04:39:11.005 dashboard: share: relay over model.shard-00009-of-00050.gguf in 2 hops: a9d5c7257b35ca480c4982fd1cb0d7bdd35fbdfb9c384dd9d01968d733989a4b, matches Hugging Face
+04:39:11.111 dashboard: share: relay over model.shard-00010-of-00050.gguf in 3 hops: 6465854fd55fde9df3bbc522b9fe9651058330b421f609f01492fdbd6549c681, matches Hugging Face
+04:39:11.212 dashboard: share: relay over model.shard-00011-of-00050.gguf in 2 hops: d9030f7fca7f7ddf75ead1c0f2a246c3a4242dbf1e947c6dfad8ee1ac06e366d, matches Hugging Face
+04:39:11.312 dashboard: share: relay over model.shard-00012-of-00050.gguf in 2 hops: d4c9f34a285ba8afcb35e5446a46d964263ebead6e75c09ec829193220ab98ab, matches Hugging Face
+04:39:11.397 dashboard: share: relay over model.shard-00013-of-00050.gguf in 3 hops: a2e1f53330be26502e9939930c0d33815c0ec1e18eb9b50cb5dc157c7ed3a87c, matches Hugging Face
+04:39:11.497 dashboard: share: relay over model.shard-00014-of-00050.gguf in 2 hops: f559fd56528bff4c2bdeb0f93bc303a42abc2937992ff3c8240fe54c60f0216d, matches Hugging Face
+04:39:11.585 dashboard: share: relay over model.shard-00015-of-00050.gguf in 2 hops: ea3eb0a0ead73624ca1891f0214bfa2e5ee8bdf629cec595f6e9b210c9ab0319, matches Hugging Face
+04:39:11.704 dashboard: share: relay over model.shard-00016-of-00050.gguf in 3 hops: e2b41012490c7bbe6982db36b05583e892ca3fc5c08b65e95c689399a4002fca, matches Hugging Face
+04:39:11.794 dashboard: share: relay over model.shard-00017-of-00050.gguf in 2 hops: e87f16fad6d0a9239da677c9321fb97def4bbfc32be18fdf751acf6ab4c97784, matches Hugging Face
+04:39:11.901 dashboard: share: relay over model.shard-00018-of-00050.gguf in 2 hops: 6e767ff5808eddd00f39bdd2e708773796d94260870d553ec05fe26bcddf78ee, matches Hugging Face
+04:39:11.999 dashboard: share: relay over model.shard-00019-of-00050.gguf in 3 hops: adb67cbc9e0c4537fbe26a07a7e5dafab7073c9030612118f1f939de11a427be, matches Hugging Face
+04:39:12.088 dashboard: share: relay over model.shard-00020-of-00050.gguf in 2 hops: 6fde3058e6cb75bcb47d032fc85b3369430d2df5301074bd6e9534f3ed437d64, matches Hugging Face
+04:39:12.176 dashboard: share: relay over model.shard-00021-of-00050.gguf in 2 hops: 545e02b71b0d118205ac4e95f2dc2bc9d16dc101452559de888a355ff468e6a0, matches Hugging Face
+04:39:12.284 dashboard: share: relay over model.shard-00022-of-00050.gguf in 3 hops: 588d297506539b3c77afab5cb02b4c4b8abd1cf137a38ea6b1c10e3f402cb349, matches Hugging Face
+04:39:12.391 dashboard: share: relay over model.shard-00023-of-00050.gguf in 2 hops: 4dcfc46ff93d43495e5b0b986859caa0a4820cc0c34a26e67c8e9693b99dd07e, matches Hugging Face
+04:39:12.478 dashboard: share: relay over model.shard-00024-of-00050.gguf in 2 hops: d7f485e89efba649e2e2e8682640ce9ce066b9a5d47897f1cee8054055ba3a89, matches Hugging Face
+04:39:12.593 dashboard: share: relay over model.shard-00025-of-00050.gguf in 3 hops: 44b83f8322a0c46879b331c4f0a80ab30045397e702158137b26c74ebaef649b, matches Hugging Face
+04:39:12.680 dashboard: share: relay over model.shard-00026-of-00050.gguf in 2 hops: 26c521f8350c7c00cf3e1ac131b3c34a0a58c145ea470c485d6ba724ca32d353, matches Hugging Face
+04:39:12.768 dashboard: share: relay over model.shard-00027-of-00050.gguf in 2 hops: 09c89e664a4684a852fea7d57f8d6ceda8aed2aadc1f336f58fafb6b3fb396a9, matches Hugging Face
+04:39:12.862 dashboard: share: relay over model.shard-00028-of-00050.gguf in 3 hops: 52d55eff8d6815881c2a8a0ba9738ab05b54af02ad1df2c9ad75a17e5160388b, matches Hugging Face
+04:39:12.950 dashboard: share: relay over model.shard-00029-of-00050.gguf in 2 hops: 1c0e5c98b0ca9e94facb17520290eb52274cd8dbe0da5d8e4d72d17c385e0092, matches Hugging Face
+04:39:13.037 dashboard: share: relay over model.shard-00030-of-00050.gguf in 2 hops: 63683fa5f60db9316f4f5ed0f5471d55345ba39f731c21e1312e718f1291cf7f, matches Hugging Face
+04:39:13.132 dashboard: share: relay over model.shard-00031-of-00050.gguf in 3 hops: 525b084d457fa458ab4ff250a49cc10ea0b50b1d61336de518e25181b7e5e7e0, matches Hugging Face
+04:39:13.219 dashboard: share: relay over model.shard-00032-of-00050.gguf in 2 hops: e0391c223c21fd2d7d104284574f179025843b318d8865aec9eb40669ab60ede, matches Hugging Face
+04:39:13.307 dashboard: share: relay over model.shard-00033-of-00050.gguf in 2 hops: 338d20eaa9d1190c2835548957128791dda718e55701acc55a4497beda547fdc, matches Hugging Face
+04:39:13.402 dashboard: share: relay over model.shard-00034-of-00050.gguf in 3 hops: d54852042d0d2d163543ac6763f8928dc3417e9756f88d26c7e15a9c8d2554fc, matches Hugging Face
+04:39:13.455 dashboard: share: relay over model.shard-00035-of-00050.gguf in 1 hops: 125b42e9d714a912c722d1f2d91e303fb94acce72f983c85a90bdd09fa10863f, matches Hugging Face
+04:39:13.534 dashboard: share: relay over model.shard-00036-of-00050.gguf in 2 hops: 0f4b31b61d9fc1c46035e38a466c0b61ba50ccc0054bc0cc928455c0a9a5f154, matches Hugging Face
+04:39:13.635 dashboard: share: relay over model.shard-00037-of-00050.gguf in 2 hops: 8a02e1d25ab3964c52ae7cbae26a4dbb8d66ab88f1c88ab6c6fee45d10f5d23f, matches Hugging Face
+04:39:13.735 dashboard: share: relay over model.shard-00038-of-00050.gguf in 3 hops: d56055c0b1d19c7888ae0060df1029359c9ee9674c84ad798359267b5285afcb, matches Hugging Face
+04:39:13.835 dashboard: share: relay over model.shard-00039-of-00050.gguf in 2 hops: f30f5ac13108957817f2955fb5adcdf3f582fbf263c380b37175b54aacd700bd, matches Hugging Face
+04:39:13.935 dashboard: share: relay over model.shard-00040-of-00050.gguf in 2 hops: e5637b7e0e1cc233e43e4fcb807fd9d58c832f1f99d80943a41802b7c505da51, matches Hugging Face
+04:39:14.041 dashboard: share: relay over model.shard-00041-of-00050.gguf in 3 hops: 6c3a58128a67e76d86ab2703e2f8be146914a9eb5fa0337b71f6f65d07fc3cda, matches Hugging Face
+04:39:14.120 dashboard: share: relay over model.shard-00042-of-00050.gguf in 2 hops: 5dc47eb80004cf784193c5d45f6e3846c122d815a5996c20375d95b1897e01c0, matches Hugging Face
+04:39:14.220 dashboard: share: relay over model.shard-00043-of-00050.gguf in 2 hops: e70ac98d694e578bf335b8c26631179a299ee86124c8349d5190a759e490c62a, matches Hugging Face
+04:39:14.326 dashboard: share: relay over model.shard-00044-of-00050.gguf in 3 hops: 8d1cb2a4b3f2f2a8208fa1eaef2331b5f2d005223ce5aa402c23f98aa7834e3a, matches Hugging Face
+04:39:14.405 dashboard: share: relay over model.shard-00045-of-00050.gguf in 2 hops: 476718b46566d6054bfbb1b45580fcec10ceb416ca07523ff9b96515fa683203, matches Hugging Face
+04:39:14.484 dashboard: share: relay over model.shard-00046-of-00050.gguf in 2 hops: 6a9f1313f40f9bd56b7fddd44466b6c06c3975af19cfab9c01da125162650519, matches Hugging Face
+04:39:14.590 dashboard: share: relay over model.shard-00047-of-00050.gguf in 3 hops: 5494cd94e2db4b85ee624c9da5c66c82f2f168a22cfbcc1f989faa38bc5865bc, matches Hugging Face
+04:39:14.690 dashboard: share: relay over model.shard-00048-of-00050.gguf in 2 hops: e102d2a0bf080de36a5cacd86f7a295289aefa2f18ea580b2e88706adebf729c, matches Hugging Face
+04:39:14.769 dashboard: share: relay over model.shard-00049-of-00050.gguf in 2 hops: c2b59982c51ba6d3297c258191c9beb8364fd601f6b4f39d9d06e4c395b79fac, matches Hugging Face
+04:39:14.854 dashboard: share: relay over model.shard-00050-of-00050.gguf in 3 hops: c5e89dec44b2b68d584a5f3ecbe520fef271581e563585a730e51b58dc8ed503, matches Hugging Face
+04:39:14.854 dashboard: share: the relay matches Hugging Face; sealing every share
+share model.shard-00001-of-00050.gguf: hashing each piece and indexing this rank's experts
+share model.shard-00001-of-00050.gguf: verified: 2.13 GB held on disk
+04:39:16.458 dashboard: share: model.shard-00001-of-00050.gguf is shared and verified on this machine and 1 node; load it with the same nodes in the same order
+04:39:59.607 dashboard: loading model.shard-00001-of-00050.gguf on 2 processes
+04:39:59.717 dashboard: starting rank 1 on node n1
+04:40:00.120 dashboard: the router (pid 3594484) is loading model.shard-00001-of-00050.gguf; its log is below
+04:40:02.122 dashboard: model.shard-00001-of-00050.gguf is loaded on 2 processes
+04:42:14.445 dashboard: stopping: stopped by the operator
+04:42:14.796 dashboard: stopped

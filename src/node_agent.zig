@@ -22,6 +22,8 @@ const auth = @import("auth.zig");
 const proc = @import("proc.zig");
 const tcp = @import("transport/tcp.zig");
 const indexer = @import("indexer.zig");
+const share_node = @import("share_node.zig");
+const plat = @import("plat.zig");
 
 pub const default_port: u16 = 47310;
 
@@ -56,6 +58,26 @@ const Rank = struct {
     child: proc.Child,
     listening: bool = false,
 };
+
+/// The link's sending side, shared with the threads that answer share commands.
+const Out = struct {
+    link: *auth.Link,
+    mutex: plat.Mutex = .{},
+
+    fn send(self: *Out, kind: auth.Kind, body: []const u8) !void
+    {
+        self.mutex.acquire();
+        defer self.mutex.release();
+        try self.link.send(kind, body);
+    }
+};
+
+/// The model share this node is fetching, checking or sealing (TASK-55); it outlives a link.
+var job: ?*share_node.Job = null;
+/// Set while a thread works on the job, which must not be replaced meanwhile.
+var job_busy: std.atomic.Value(bool) = .init(false);
+var out_global: ?*Out = null;
+var out_mutex: plat.Mutex = .{};
 
 const usage =
     \\usage: tfswarm node --dashboard IP[:PORT] --models DIR [--secret-file F] [--engine PATH] [--name NAME] [--log-dir DIR] [--advertise IP]
@@ -212,6 +234,16 @@ fn session(gpa: std.mem.Allocator, opts: Options, name: []const u8, secret: []co
         return err;
     };
     std.debug.print("node: linked to the dashboard as {s}\n", .{name});
+    var out: Out = .{ .link = &link };
+    out_mutex.acquire();
+    out_global = &out;
+    out_mutex.release();
+    defer
+    {
+        out_mutex.acquire();
+        out_global = null;
+        out_mutex.release();
+    }
     var last_report: u64 = 0;
     var changed = true;
     while (true)
@@ -233,11 +265,11 @@ fn session(gpa: std.mem.Allocator, opts: Options, name: []const u8, secret: []co
         const now = proc.monoNs();
         if (changed or now - last_report > 2 * std.time.ns_per_s)
         {
-            try sendReport(gpa, &link, opts, name, engine, rank.*);
+            try sendReport(gpa, &out, opts, name, engine, rank.*);
             last_report = now;
             changed = false;
         }
-        const f = (try link.recv(250)) orelse continue;
+        const f = (try link.recv(if (job != null and job.?.getPhase() != .verified) 50 else 250)) orelse continue;
         switch (f.kind)
         {
             .start =>
@@ -262,6 +294,16 @@ fn session(gpa: std.mem.Allocator, opts: Options, name: []const u8, secret: []co
             {
                 std.debug.print("node: the dashboard closed the link: {s}\n", .{f.body[0..@min(f.body.len, 200)]});
                 return error.Refused;
+            },
+            .share, .piece, .hash, .recheck, .seal =>
+            {
+                onShare(gpa, opts, &out, f.kind, f.body) catch |err|
+                {
+                    std.debug.print("node: share command failed: {t}\n", .{err});
+                    var buf: [160]u8 = undefined;
+                    out.send(.answer, std.fmt.bufPrint(&buf, "{{\"error\":\"{t}\"}}", .{err}) catch "{}") catch {};
+                };
+                changed = changed or f.kind != .piece;
             },
             else => return error.UnexpectedFrame,
         }
@@ -349,7 +391,136 @@ fn dropRank(gpa: std.mem.Allocator, rank: *?Rank) void
     }
 }
 
-fn sendReport(gpa: std.mem.Allocator, link: *auth.Link, opts: Options, name: []const u8, engine: []const u8, rank: ?Rank) !void
+/// One share command; slow work runs on its own thread, which answers when done.
+fn onShare(gpa: std.mem.Allocator, opts: Options, out: *Out, kind: auth.Kind, body: []const u8) !void
+{
+    _ = out;
+    if (kind == .share)
+    {
+        if (job_busy.load(.acquire))
+        {
+            return error.ShareBusy;
+        }
+        if (job) |old|
+        {
+            old.deinit(gpa);
+            job = null;
+        }
+        const j = try share_node.Job.begin(gpa, opts.models, body);
+        job = j;
+        j.say("rank {d} of {d}, {d:.2} GB to fetch from {s}", .{ j.rec.rank, j.rec.ranks, @as(f64, @floatFromInt(j.total)) / 1e9, if (std.mem.eql(u8, j.source, "hf")) "Hugging Face" else "the dashboard" });
+        if (std.mem.eql(u8, j.source, "hf"))
+        {
+            try runThread(fetchThread, .{j});
+        }
+        return;
+    }
+    const j = job orelse return error.NoShare;
+    switch (kind)
+    {
+        .piece => try j.putPiece(body),
+        .hash =>
+        {
+            const copy = try std.heap.smp_allocator.dupe(u8, body);
+            errdefer std.heap.smp_allocator.free(copy);
+            try runThread(hashThread, .{ j, copy });
+        },
+        .recheck =>
+        {
+            if (job_busy.load(.acquire))
+            {
+                return error.ShareBusy;
+            }
+            const R = struct { source: []const u8 };
+            var arena: std.heap.ArenaAllocator = .init(gpa);
+            defer arena.deinit();
+            const r = try std.json.parseFromSliceLeaky(R, arena.allocator(), body, .{ .ignore_unknown_fields = true });
+            try j.startCheck();
+            if (std.mem.eql(u8, r.source, "hf"))
+            {
+                try runThread(checkThread, .{j});
+            }
+            else
+            {
+                j.say("checking every piece against the dashboard's copy", .{});
+            }
+        },
+        .seal => try runThread(sealThread, .{j}),
+        else => return error.UnexpectedFrame,
+    }
+}
+
+fn runThread(comptime f: anytype, args: anytype) !void
+{
+    if (job_busy.swap(true, .acq_rel))
+    {
+        return error.ShareBusy;
+    }
+    errdefer job_busy.store(false, .release);
+    const t = try std.Thread.spawn(.{}, f, args);
+    t.detach();
+}
+
+fn answer(body: []const u8) void
+{
+    out_mutex.acquire();
+    defer out_mutex.release();
+    if (out_global) |o|
+    {
+        o.send(.answer, body) catch {};
+    }
+}
+
+fn fetchThread(j: *share_node.Job) void
+{
+    defer job_busy.store(false, .release);
+    j.fetchHf();
+}
+
+fn checkThread(j: *share_node.Job) void
+{
+    defer job_busy.store(false, .release);
+    j.checkHf();
+}
+
+fn hashThread(j: *share_node.Job, body: []u8) void
+{
+    defer job_busy.store(false, .release);
+    defer std.heap.smp_allocator.free(body);
+    var arena: std.heap.ArenaAllocator = .init(std.heap.smp_allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const H = struct { file: u32, state: []const u8, ranges: []const [2]u64 };
+    var text: [@import("share.zig").state_text_max]u8 = undefined;
+    const h = std.json.parseFromSliceLeaky(H, a, body, .{ .ignore_unknown_fields = true }) catch return answer("{\"error\":\"BadHash\"}");
+    const got = j.hashRanges(h.file, h.state, h.ranges, &text) catch |err|
+    {
+        return answer(std.fmt.allocPrint(a, "{{\"error\":\"{t}\"}}", .{err}) catch "{}");
+    };
+    answer(std.fmt.allocPrint(a, "{{\"kind\":\"hash\",\"file\":{d},\"state\":\"{s}\"}}", .{ h.file, got }) catch "{}");
+}
+
+fn sealThread(j: *share_node.Job) void
+{
+    defer job_busy.store(false, .release);
+    var arena: std.heap.ArenaAllocator = .init(std.heap.smp_allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    j.seal() catch |err|
+    {
+        j.fail("sealing failed: {t}", .{err});
+        return answer(std.fmt.allocPrint(a, "{{\"error\":\"{t}\"}}", .{err}) catch "{}");
+    };
+    var w: std.Io.Writer.Allocating = .init(a);
+    j.rec.write(&w.writer) catch {};
+    var o: std.ArrayList(u8) = .empty;
+    o.appendSlice(a, "{\"kind\":\"seal\",\"record\":") catch {};
+    proc.jsonString(a, &o, w.written()) catch {};
+    o.append(a, '}') catch {};
+    answer(o.items);
+}
+
+fn sendReport(gpa: std.mem.Allocator, link: *Out, opts: Options, name: []const u8, engine: []const u8, rank: ?Rank) !void
 {
     var arena: std.heap.ArenaAllocator = .init(gpa);
     defer arena.deinit();
@@ -398,7 +569,18 @@ fn sendReport(gpa: std.mem.Allocator, link: *auth.Link, opts: Options, name: []c
         }
         try out.appendSlice(a, "]}");
     }
-    try out.appendSlice(a, "],\"rank\":");
+    try out.appendSlice(a, "],\"shares\":");
+    try share_node.writeSharesJson(a, opts.models, &out);
+    try out.appendSlice(a, ",\"share_job\":");
+    if (job) |j|
+    {
+        try j.writeJson(a, &out);
+    }
+    else
+    {
+        try out.appendSlice(a, "null");
+    }
+    try out.appendSlice(a, ",\"rank\":");
     if (rank) |r|
     {
         const state = if (r.child.exit != null) "exited" else if (r.listening) "listening" else "starting";

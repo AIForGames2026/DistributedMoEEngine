@@ -25,6 +25,8 @@
 //!   POST /api/nodes/forget       {"name"}                        (signed in)
 //!   POST /api/load               {"model", "nodes", ...}         (signed in)
 //!   POST /api/stop                                               (signed in)
+//!   POST /api/shares             {"repo", "revision", "file", "nodes", "source"}  (signed in, TASK-55)
+//!   POST /api/shares/verify      runs the share's relay again    (signed in)
 //!   GET  /live, /telemetry       the router's live diagram       (signed in)
 //!   GET  /api/settings, POST /api/settings, POST /api/restart  (signed in, TASK-44)
 //!   POST /api/login-link         a one-time sign-in link        (admin token, not from a page)
@@ -47,6 +49,10 @@ const tcp = @import("transport/tcp.zig");
 const node_agent = @import("node_agent.zig");
 const indexer = @import("indexer.zig");
 const settings_file = @import("settings.zig");
+const share = @import("share.zig");
+const share_node = @import("share_node.zig");
+const fetch = @import("fetch.zig");
+const mf = @import("model_file.zig");
 const build_options = @import("build_options");
 
 const page_html = @embedFile("dashboard.html");
@@ -92,6 +98,8 @@ const Node = struct {
     addr: u32 = 0,
     /// Its latest report (JSON), owned.
     report: ?[]u8 = null,
+    /// Its latest answer to a share command (JSON), owned, until taken.
+    answer: ?[]u8 = null,
     seen_ns: u64 = 0,
 
     fn name(self: *const Node) []const u8
@@ -329,6 +337,17 @@ pub fn main(gpa: std.mem.Allocator, args: []const []const u8) !void
     defer gpa.free(log_z);
     plat.makeDir(log_z);
     loadApproved(gpa);
+    // A Hugging Face token for gated models stays here; the nodes never see it.
+    const token_path = if (opts.settings_path) |sp| try settings_file.beside(gpa, sp, "hf.token") else "hf.token";
+    if (proc.readSmall(gpa, token_path)) |t|
+    {
+        const trimmed = std.mem.trim(u8, t, " \r\n\t");
+        if (trimmed.len > 0)
+        {
+            hf_token = trimmed;
+            std.debug.print("dashboard: a Hugging Face token from {s} is used for gated models\n", .{token_path});
+        }
+    }
     try indexer.start(opts.models);
 
     const web_fd = try listenOn(opts.addr, opts.port);
@@ -514,9 +533,23 @@ fn nodeConn(fd: sock.Fd, addr: u32) void
             continue;
         }
         n.seen_ns = proc.monoNs();
+        if (f.?.kind == .answer and validJson(f.?.body))
+        {
+            if (gpa.dupe(u8, f.?.body) catch null) |cp|
+            {
+                if (n.answer) |old|
+                {
+                    gpa.free(old);
+                }
+                n.answer = cp;
+            }
+            state.unlock();
+            continue;
+        }
         if (f.?.kind != .report or !validJson(f.?.body))
         {
             state.unlock();
+            std.debug.print("dashboard: node {s} sent a kind {d} frame of {d} bytes that is not valid here\n", .{ name, @intFromEnum(f.?.kind), f.?.body.len });
             why = "sent a frame it should not";
             break;
         }
@@ -551,6 +584,7 @@ const Report = struct {
     advertise: ?[]const u8 = null,
     models: []const struct { name: []const u8, bytes: u64 } = &.{},
     rdma: []const struct { dev: []const u8, ips: []const []const u8 } = &.{},
+    shares: []const struct { model: []const u8, rank: u16, ranks: u16, state: []const u8 } = &.{},
     rank: ?struct { rank: u16, state: []const u8, exit: ?u8 = null } = null,
 };
 
@@ -770,6 +804,14 @@ fn handle(a: std.mem.Allocator, fd: sock.Fd) !void
     if (std.mem.eql(u8, path, "/api/settings"))
     {
         return saveSettings(a, fd, body);
+    }
+    if (std.mem.eql(u8, path, "/api/shares"))
+    {
+        return startShare(a, fd, body);
+    }
+    if (std.mem.eql(u8, path, "/api/shares/verify"))
+    {
+        return verifyShare(fd);
     }
     if (std.mem.eql(u8, path, "/api/restart"))
     {
@@ -1129,6 +1171,13 @@ fn buildPlan(plan: *Plan, req: LoadRequest, why: *std.ArrayList(u8)) !void
     {
         return refuse(why, "At most 63 nodes.", .{});
     }
+    if (share_node.readRecord(a, opts.models, req.model)) |rec|
+    {
+        if (rec.state != .verified or rec.rank != 0 or rec.ranks != req.nodes.len + 1)
+        {
+            return refuse(why, "This machine holds rank {d} of {d}'s share of {s}{s}; load it with the nodes it was shared with, in order.", .{ rec.rank, rec.ranks, req.model, if (rec.state != .verified) ", not yet verified" else "" });
+        }
+    }
     const local_rdma = if (rdma) try proc.rdmaDevices(a) else &.{};
     var starts: std.ArrayList([]const u8) = .empty;
     var names: std.ArrayList([]const u8) = .empty;
@@ -1161,6 +1210,21 @@ fn buildPlan(plan: *Plan, req: LoadRequest, why: *std.ArrayList(u8)) !void
         if (!has)
         {
             return refuse(why, "Node {s} does not have {s} (the same file, {d} bytes) in its models directory.", .{ name, req.model, size });
+        }
+        for (r.shares) |sh|
+        {
+            if (!std.mem.eql(u8, sh.model, req.model))
+            {
+                continue;
+            }
+            if (!std.mem.eql(u8, sh.state, "verified"))
+            {
+                return refuse(why, "Node {s}'s share of {s} is not verified yet.", .{ name, req.model });
+            }
+            if (sh.rank != rank or sh.ranks != ranks)
+            {
+                return refuse(why, "Node {s} holds the share of {s} for rank {d} of {d}; load it with the nodes in the order it was shared.", .{ name, req.model, sh.rank, sh.ranks });
+            }
         }
         const port = opts.expert_port + @as(u16, @intCast(rank - 1));
         var host: []const u8 = undefined;
@@ -1359,7 +1423,9 @@ fn stateJson(a: std.mem.Allocator) ![]const u8
                 if (n.report) |r| r else "null",
             });
         }
-        try out.print(a, "],\"run\":{{\"state\":\"{t}\",\"since_s\":{d:.1},\"message\":", .{ state.run, if (state.since_ns == 0) 0 else @as(f64, @floatFromInt(now - state.since_ns)) / 1e9 });
+        try out.appendSlice(a, "],\"share\":");
+        try shareJson(a, &out);
+        try out.print(a, ",\"run\":{{\"state\":\"{t}\",\"since_s\":{d:.1},\"message\":", .{ state.run, if (state.since_ns == 0) 0 else @as(f64, @floatFromInt(now - state.since_ns)) / 1e9 });
         try proc.jsonString(a, &out, state.message.items);
         const shown = state.pending orelse state.plan;
         if (shown) |p|
@@ -1801,4 +1867,994 @@ fn sendOpenAiError(fd: sock.Fd, status: u16, message: []const u8, kind: []const 
     defer body.deinit(gpa);
     try openai.writeError(gpa, &body, message, kind, null);
     try sendSimple(fd, status, "application/json", body.items, "");
+}
+
+/// What `POST /api/shares` asks for: a model from Hugging Face, split among the dashboard (rank 0) and these nodes.
+const ShareRequest = struct {
+    repo: []const u8,
+    revision: []const u8 = "main",
+    /// A .gguf (the first part, if split), or empty for a safetensors checkpoint folder.
+    file: []const u8 = "",
+    nodes: []const []const u8 = &.{},
+    /// "hf": every node fetches its own pieces; "dashboard": the dashboard sends them from its whole copy.
+    source: []const u8 = "hf",
+};
+
+/// The model share being made or checked (TASK-55), and what is kept to check it again.
+const ShareRun = struct {
+    arena: std.heap.ArenaAllocator,
+    model: []const u8 = "",
+    repo: []const u8 = "",
+    commit: []const u8 = "",
+    folder: bool = false,
+    /// Node names, rank 1 first.
+    nodes: []const []const u8 = &.{},
+    source: []const u8 = "hf",
+    /// The pieces come through the dashboard from Hugging Face, with its token (a gated model).
+    proxy: bool = false,
+    files: []share_node.PlanFile = &.{},
+    entries: []share.FileEntry = &.{},
+    repo_paths: [][]const u8 = &.{},
+    plan: ?share_node.Plan = null,
+    /// Rank 0's share; null when the dashboard holds the whole model.
+    local: ?*share_node.Job = null,
+    busy: bool = true,
+    failed: bool = false,
+    message: std.ArrayList(u8) = .empty,
+
+    fn say(self: *ShareRun, comptime fmt: []const u8, args: anytype) void
+    {
+        state.lock();
+        defer state.unlock();
+        self.message.clearRetainingCapacity();
+        self.message.print(gpa_global, fmt, args) catch {};
+        var t: [16]u8 = undefined;
+        std.debug.print("{s} dashboard: share: {s}\n", .{ stamp(&t), self.message.items });
+    }
+};
+
+var share_run: ?*ShareRun = null;
+var hf_token: ?[]const u8 = null;
+
+fn startShare(a: std.mem.Allocator, fd: sock.Fd, body: []const u8) !void
+{
+    const req = std.json.parseFromSliceLeaky(ShareRequest, a, body, .{ .ignore_unknown_fields = true }) catch {
+        return apiError(fd, 400, "The share request is malformed.");
+    };
+    if (!fetch.validRepo(req.repo))
+    {
+        return apiError(fd, 400, "The repository is OWNER/NAME.");
+    }
+    if (req.file.len > 0 and (!fetch.validRepoFile(req.file) or !std.mem.endsWith(u8, req.file, ".gguf")))
+    {
+        return apiError(fd, 400, "The file is a .gguf in the repository, or empty for a safetensors checkpoint.");
+    }
+    if (!std.mem.eql(u8, req.source, "hf") and !std.mem.eql(u8, req.source, "dashboard"))
+    {
+        return apiError(fd, 400, "The source is hf or dashboard.");
+    }
+    if (req.nodes.len == 0 or req.nodes.len > 63)
+    {
+        return apiError(fd, 400, "Choose 1 to 63 nodes to share the model with.");
+    }
+    state.lock();
+    defer state.unlock();
+    if (share_run) |r|
+    {
+        if (r.busy)
+        {
+            return apiError(fd, 409, "A share is already being made or checked.");
+        }
+    }
+    if (opts_global.models.len == 0)
+    {
+        return apiError(fd, 409, "Set the models folder first.");
+    }
+    for (req.nodes, 0..) |name, i|
+    {
+        for (req.nodes[0..i]) |seen|
+        {
+            if (std.mem.eql(u8, seen, name))
+            {
+                return apiError(fd, 400, "A node is listed twice.");
+            }
+        }
+        const n = state.find(name) orelse return apiError(fd, 400, "No node has that name.");
+        if (!n.approved or n.conn == null)
+        {
+            return apiError(fd, 400, "Every node must be approved and online.");
+        }
+    }
+    const run = gpa_global.create(ShareRun) catch return apiError(fd, 500, "Out of memory.");
+    run.* = .{ .arena = .init(gpa_global) };
+    const ra = run.arena.allocator();
+    run.repo = try ra.dupe(u8, req.repo);
+    run.source = try ra.dupe(u8, req.source);
+    const names = try ra.alloc([]const u8, req.nodes.len);
+    for (names, req.nodes) |*d, s|
+    {
+        d.* = try ra.dupe(u8, s);
+    }
+    run.nodes = names;
+    const old = share_run;
+    share_run = run;
+    const t = std.Thread.spawn(.{}, shareMain, .{ run, try ra.dupe(u8, req.revision), try ra.dupe(u8, req.file), old }) catch {
+        share_run = old;
+        run.arena.deinit();
+        gpa_global.destroy(run);
+        return apiError(fd, 500, "Could not start the share.");
+    };
+    t.detach();
+    return sendSimple(fd, 202, "application/json", "{\"ok\":true}", "");
+}
+
+fn verifyShare(fd: sock.Fd) !void
+{
+    state.lock();
+    defer state.unlock();
+    const run = share_run orelse return apiError(fd, 409, "No share was made since the dashboard started.");
+    if (run.busy or run.plan == null)
+    {
+        return apiError(fd, 409, "The share is still being made, or never got that far.");
+    }
+    run.busy = true;
+    run.failed = false;
+    const t = std.Thread.spawn(.{}, verifyMain, .{run}) catch {
+        run.busy = false;
+        return apiError(fd, 500, "Could not start the check.");
+    };
+    t.detach();
+    return sendSimple(fd, 202, "application/json", "{\"ok\":true}", "");
+}
+
+fn shareMain(run: *ShareRun, revision: []const u8, file: []const u8, old: ?*ShareRun) void
+{
+    if (old) |o|
+    {
+        if (o.local) |j|
+        {
+            j.deinit(gpa_global);
+        }
+        o.arena.deinit();
+        gpa_global.destroy(o);
+    }
+    shareSteps(run, revision, file) catch |err| shareFailed(run, err);
+    state.lock();
+    run.busy = false;
+    state.unlock();
+}
+
+fn verifyMain(run: *ShareRun) void
+{
+    checkAndSeal(run) catch |err| shareFailed(run, err);
+    state.lock();
+    run.busy = false;
+    state.unlock();
+}
+
+fn shareFailed(run: *ShareRun, err: anyerror) void
+{
+    var buf: [300]u8 = undefined;
+    state.lock();
+    run.failed = true;
+    const n = @min(buf.len, run.message.items.len);
+    @memcpy(buf[0..n], run.message.items[0..n]);
+    state.unlock();
+    run.say("failed ({t}): {s}", .{ err, buf[0..n] });
+}
+
+/// A whole small file, fetched and checked against its published hash.
+fn fetchSmall(a: std.mem.Allocator, run: *ShareRun, path: []const u8, e: share.FileEntry) ![]u8
+{
+    const url = try fetch.resolveUrl(a, run.repo, run.commit, path);
+    const bytes = try fetch.getAll(a, url, hf_token, 64 << 20);
+    if (bytes.len != e.bytes or !e.hash.matches(bytes))
+    {
+        run.say("{s} does not match the size and hash Hugging Face publishes", .{path});
+        return error.HashMismatch;
+    }
+    return bytes;
+}
+
+fn repoFile(info: fetch.RepoInfo, name: []const u8) ?fetch.RepoFile
+{
+    for (info.files) |f|
+    {
+        if (std.mem.eql(u8, f.name, name))
+        {
+            return f;
+        }
+    }
+    return null;
+}
+
+/// The shards a folder's index names, in name order, as the loader opens them.
+fn shardNames(a: std.mem.Allocator, index: ?[]const u8) ![][]const u8
+{
+    var names: std.ArrayList([]const u8) = .empty;
+    const text = index orelse
+    {
+        try names.append(a, "model.safetensors");
+        return names.items;
+    };
+    const v = std.json.parseFromSliceLeaky(std.json.Value, a, text, .{}) catch return error.BadIndexJson;
+    const map = if (v == .object) v.object.get("weight_map") else null;
+    if (map == null or map.? != .object)
+    {
+        return error.BadIndexJson;
+    }
+    var it = map.?.object.iterator();
+    while (it.next()) |kv|
+    {
+        if (kv.value_ptr.* != .string)
+        {
+            return error.BadIndexJson;
+        }
+        for (names.items) |s|
+        {
+            if (std.mem.eql(u8, s, kv.value_ptr.string))
+            {
+                break;
+            }
+        }
+        else
+        {
+            try names.append(a, kv.value_ptr.string);
+        }
+    }
+    std.mem.sort([]const u8, names.items, {}, struct {
+        fn lt(_: void, x: []const u8, y: []const u8) bool
+        {
+            return std.mem.order(u8, x, y) == .lt;
+        }
+    }.lt);
+    return names.items;
+}
+
+/// Picks the model's files from the repository, fetches what rank 0 needs to read
+/// its header, plans every rank's pieces, and runs the share to the end.
+fn shareSteps(run: *ShareRun, revision: []const u8, file: []const u8) !void
+{
+    const a = run.arena.allocator();
+    const models = opts_global.models;
+    run.say("reading {s} at {s} from Hugging Face", .{ run.repo, revision });
+    const info = try fetch.repoInfo(a, run.repo, revision, hf_token);
+    run.commit = info.commit;
+    run.proxy = info.gated;
+    if (info.gated and hf_token == null)
+    {
+        run.say("{s} is gated; put a Hugging Face token in hf.token beside the dashboard's settings", .{run.repo});
+        return error.Gated;
+    }
+    // The small files every rank holds whole, then the files in the offset space.
+    var small: std.ArrayList([]const u8) = .empty;
+    var big: std.ArrayList([]const u8) = .empty;
+    if (file.len > 0)
+    {
+        run.folder = false;
+        const n = mf.splitCount(file) orelse 1;
+        for (1..n + 1) |part|
+        {
+            try big.append(a, if (n == 1) file else try mf.splitPart(a, file, @intCast(part)));
+        }
+        run.model = std.fs.path.basename(big.items[0]);
+    }
+    else
+    {
+        run.folder = true;
+        run.model = run.repo[std.mem.indexOfScalar(u8, run.repo, '/').? + 1 ..];
+        const keep = [_][]const u8{ ".json", ".jinja", ".model", ".txt" };
+        for (info.files) |f|
+        {
+            if (std.mem.indexOfScalar(u8, f.name, '/') != null or f.bytes > 64 << 20)
+            {
+                continue;
+            }
+            for (keep) |k|
+            {
+                if (std.mem.endsWith(u8, f.name, k))
+                {
+                    try small.append(a, f.name);
+                }
+            }
+        }
+    }
+    if (!proc.validModelName(run.model))
+    {
+        run.say("{s} is not a name the models folder can hold", .{run.model});
+        return error.BadName;
+    }
+    const local_whole = proc.modelSize(a, models, run.model) != null and !proc.hasShare(a, models, run.model);
+    if (std.mem.eql(u8, run.source, "dashboard") and !local_whole)
+    {
+        run.say("the dashboard has no whole, indexed copy of {s} to send from", .{run.model});
+        return error.NoLocalCopy;
+    }
+    if (std.mem.eql(u8, run.source, "hf") and local_whole)
+    {
+        run.say("the dashboard already holds all of {s}; send it from the dashboard's copy instead", .{run.model});
+        return error.AlreadyHeld;
+    }
+    const model_path = try std.fmt.allocPrintSentinel(a, "{s}/{s}", .{ models, run.model }, 0);
+    if (!local_whole)
+    {
+        // A record first, so the indexer leaves the files alone while they fill.
+        const rec_path = try std.fmt.allocPrintSentinel(a, "{s}.share", .{model_path}, 0);
+        const rec_tmp = try std.fmt.allocPrintSentinel(a, "{s}.share.tmp", .{model_path}, 0);
+        _ = plat.replaceFile(rec_tmp, rec_path, try std.fmt.allocPrint(a, "tfshare 1\nmodel {s}\nstate fetching\n", .{run.model}));
+        if (run.folder)
+        {
+            plat.makeDir(model_path);
+        }
+    }
+    var entries: std.ArrayList(share.FileEntry) = .empty;
+    var plan_files: std.ArrayList(share_node.PlanFile) = .empty;
+    var repo_paths: std.ArrayList([]const u8) = .empty;
+    var index_text: ?[]const u8 = null;
+    for (small.items) |p|
+    {
+        const f = repoFile(info, p).?;
+        const hash: share.Hash = if (f.sha256) |h| .{ .sha256 = h } else if (f.git) |g| .{ .git = g } else return error.NoHash;
+        const e: share.FileEntry = .{ .name = p, .bytes = f.bytes, .hash = hash };
+        const bytes = try fetchSmall(a, run, p, e);
+        if (std.mem.eql(u8, p, "model.safetensors.index.json"))
+        {
+            index_text = bytes;
+        }
+        if (!local_whole)
+        {
+            const out = try share.SparseFile.open(try std.fmt.allocPrintSentinel(a, "{s}/{s}", .{ model_path, p }, 0), e.bytes);
+            defer out.close();
+            try out.writeAt(0, bytes);
+        }
+        try entries.append(a, e);
+        try repo_paths.append(a, p);
+        try plan_files.append(a, .{ .base = null, .bytes = e.bytes, .header = 0, .relay = false });
+    }
+    if (run.folder)
+    {
+        for (try shardNames(a, index_text)) |s|
+        {
+            try big.append(a, s);
+        }
+    }
+    for (big.items, 0..) |p, i|
+    {
+        const f = repoFile(info, p) orelse
+        {
+            run.say("{s} has no file {s}", .{ run.repo, p });
+            return error.MissingFile;
+        };
+        const e: share.FileEntry = .{ .name = std.fs.path.basename(p), .bytes = f.bytes, .hash = .{ .sha256 = f.sha256 orelse return error.NoHash } };
+        const base: u64 = if (big.items.len == 1 and !run.folder) 0 else mf.shardBase(i);
+        const local_path = if (run.folder) try std.fmt.allocPrintSentinel(a, "{s}/{s}", .{ model_path, e.name }, 0) else try std.fmt.allocPrintSentinel(a, "{s}/{s}", .{ models, e.name }, 0);
+        const header = if (local_whole) try localHeader(a, local_path) else try fetchHeader(a, run, p, e, local_path);
+        try entries.append(a, e);
+        try repo_paths.append(a, p);
+        try plan_files.append(a, .{ .base = base, .bytes = e.bytes, .header = header, .relay = true });
+    }
+    run.entries = entries.items;
+    run.files = plan_files.items;
+    run.repo_paths = repo_paths.items;
+    const file_h = try mf.File.open(model_path);
+    defer file_h.close();
+    var st = mf.openModel(gpa_global, model_path, file_h, null) catch |err|
+    {
+        run.say("the engine cannot read {s}: {t}", .{ run.model, err });
+        return err;
+    };
+    defer st.deinit(gpa_global);
+    const ranks: u16 = @intCast(run.nodes.len + 1);
+    const p = share_node.plan(a, run.files, st.model, ranks) catch |err|
+    {
+        if (err == error.ConvertedExperts)
+        {
+            run.say("{s}'s experts are converted as they are read (FP8, NVFP4 or MXFP4), which shares do not cover yet", .{run.model});
+        }
+        return err;
+    };
+    run.plan = p;
+    // Rank 0's own share, unless the dashboard holds the whole model.
+    if (!local_whole)
+    {
+        const cmd = try commandJson(a, run, 0, "hf");
+        const j = share_node.Job.begin(gpa_global, models, cmd) catch |err|
+        {
+            run.say("cannot make rank 0's share files: {t}", .{err});
+            return err;
+        };
+        j.token = hf_token;
+        state.lock();
+        run.local = j;
+        state.unlock();
+        const t = try std.Thread.spawn(.{}, share_node.Job.fetchHf, .{j});
+        t.detach();
+    }
+    const via_dashboard = std.mem.eql(u8, run.source, "dashboard") or run.proxy;
+    for (run.nodes, 1..) |name, r|
+    {
+        const cmd = try commandJson(a, run, @intCast(r), if (via_dashboard) "dashboard" else "hf");
+        if (cmd.len > auth.max_body)
+        {
+            run.say("rank {d}'s piece list is too long to send", .{r});
+            return error.PlanTooLarge;
+        }
+        try sendTo(name, .share, cmd);
+    }
+    run.say("{s}: rank 0 here and {d} node{s}; {d:.2} GB for rank 1", .{ run.model, run.nodes.len, if (run.nodes.len == 1) "" else "s", @as(f64, @floatFromInt(piecesBytes(p.pieces[1]))) / 1e9 });
+    try waitStarted(run);
+    if (via_dashboard)
+    {
+        for (run.nodes, 1..) |name, r|
+        {
+            try pushPieces(run, name, p.pieces[r], local_whole);
+        }
+    }
+    try waitPhase(run, .fetched, "fetching");
+    try checkAndSeal(run);
+}
+
+/// A whole local file's header size.
+fn localHeader(a: std.mem.Allocator, path: [:0]const u8) !u64
+{
+    const f = try mf.File.openSingle(path);
+    defer f.close();
+    var want: u64 = 1 << 20;
+    while (true) : (want *= 4)
+    {
+        const pre = try a.alloc(u8, @intCast(@min(want, f.bytes)));
+        try f.readAt(0, pre);
+        if (try share_node.headerBytes(a, pre, f.bytes)) |h|
+        {
+            return h;
+        }
+        if (want >= 256 << 20 or pre.len == f.bytes)
+        {
+            return error.HeaderTooLarge;
+        }
+    }
+}
+
+/// Fetches a file's header from Hugging Face into rank 0's sparse copy, and returns its size.
+fn fetchHeader(a: std.mem.Allocator, run: *ShareRun, path: []const u8, e: share.FileEntry, local_path: [:0]const u8) !u64
+{
+    run.say("reading the header of {s}", .{e.name});
+    const url = try fetch.resolveUrl(a, run.repo, run.commit, path);
+    const out = try share.SparseFile.open(local_path, e.bytes);
+    defer out.close();
+    var want: u64 = 1 << 20;
+    while (true) : (want *= 4)
+    {
+        const len = @min(want, e.bytes);
+        const pre = try a.alloc(u8, @intCast(len));
+        var fill: Fill = .{ .buf = pre };
+        _ = try fetch.get(a, url, .{ .offset = 0, .len = len }, hf_token, .{ .ctx = &fill, .write = Fill.write });
+        if (try share_node.headerBytes(a, pre, e.bytes)) |h|
+        {
+            try out.writeAt(0, pre[0..@intCast(@min(h, len))]);
+            return h;
+        }
+        if (want >= 256 << 20 or len == e.bytes)
+        {
+            return error.HeaderTooLarge;
+        }
+    }
+}
+
+const Fill = struct {
+    buf: []u8,
+    at: usize = 0,
+
+    fn write(ctx: *anyopaque, bytes: []const u8) anyerror!void
+    {
+        const self: *Fill = @ptrCast(@alignCast(ctx));
+        if (self.at + bytes.len > self.buf.len)
+        {
+            return error.TooLarge;
+        }
+        @memcpy(self.buf[self.at..][0..bytes.len], bytes);
+        self.at += bytes.len;
+    }
+};
+
+fn piecesBytes(pieces: []const share.Piece) u64
+{
+    var n: u64 = 0;
+    for (pieces) |pc|
+    {
+        n += pc.len;
+    }
+    return n;
+}
+
+/// The share command for rank `r`.
+fn commandJson(a: std.mem.Allocator, run: *ShareRun, r: u16, source: []const u8) ![]const u8
+{
+    var out: std.ArrayList(u8) = .empty;
+    try out.appendSlice(a, "{\"model\":");
+    try proc.jsonString(a, &out, run.model);
+    try out.print(a, ",\"folder\":{},\"repo\":\"{s}\",\"revision\":\"{s}\",\"rank\":{d},\"ranks\":{d},\"source\":\"{s}\",\"files\":[", .{ run.folder, run.repo, run.commit, r, run.nodes.len + 1, source });
+    for (run.entries, run.repo_paths, 0..) |e, p, i|
+    {
+        try out.appendSlice(a, if (i == 0) "{\"name\":" else ",{\"name\":");
+        try proc.jsonString(a, &out, e.name);
+        try out.appendSlice(a, ",\"path\":");
+        try proc.jsonString(a, &out, p);
+        try out.print(a, ",\"bytes\":{d},\"hash\":\"{f}\"}}", .{ e.bytes, e.hash });
+    }
+    try out.appendSlice(a, "],\"pieces\":[");
+    for (run.plan.?.pieces[r], 0..) |pc, i|
+    {
+        try out.print(a, "{s}[{d},{d},{d}]", .{ if (i == 0) "" else ",", pc.file, pc.offset, pc.len });
+    }
+    try out.appendSlice(a, "]}");
+    return out.items;
+}
+
+fn sendTo(name: []const u8, kind: auth.Kind, body: []const u8) !void
+{
+    state.lock();
+    const n = state.find(name);
+    const cn = if (n) |x| x.conn else null;
+    if (n != null and kind != .piece)
+    {
+        if (n.?.answer) |old|
+        {
+            gpa_global.free(old);
+        }
+        n.?.answer = null;
+    }
+    state.unlock();
+    // Sent outside the state lock, since a piece frame can wait on the network.
+    const cnx = cn orelse return error.NodeOffline;
+    cnx.send(kind, body) catch return error.NodeOffline;
+}
+
+/// The share job a node reports.
+const JobReport = struct {
+    model: []const u8 = "",
+    rank: u16 = 0,
+    phase: []const u8 = "",
+    done: u64 = 0,
+    total: u64 = 0,
+    replaced: u64 = 0,
+    message: []const u8 = "",
+};
+
+fn nodeJob(a: std.mem.Allocator, name: []const u8) !?JobReport
+{
+    state.lock();
+    defer state.unlock();
+    const n = state.find(name) orelse return error.NodeForgotten;
+    if (n.conn == null)
+    {
+        return error.NodeOffline;
+    }
+    const R = struct { share_job: ?JobReport = null };
+    const text = try a.dupe(u8, n.report orelse return null);
+    const r = std.json.parseFromSliceLeaky(R, a, text, .{ .ignore_unknown_fields = true }) catch return null;
+    return r.share_job;
+}
+
+fn waitStarted(run: *ShareRun) !void
+{
+    var waited: u32 = 0;
+    while (waited < 30_000) : (waited += 200)
+    {
+        proc.sleepMs(200);
+        var arena: std.heap.ArenaAllocator = .init(gpa_global);
+        defer arena.deinit();
+        var ready: usize = 0;
+        for (run.nodes, 1..) |name, r|
+        {
+            const j = try nodeJob(arena.allocator(), name) orelse continue;
+            if (std.mem.eql(u8, j.model, run.model) and j.rank == r)
+            {
+                if (std.mem.eql(u8, j.phase, "failed"))
+                {
+                    run.say("node {s}: {s}", .{ name, j.message });
+                    return error.NodeFailed;
+                }
+                ready += 1;
+            }
+        }
+        if (ready == run.nodes.len)
+        {
+            return;
+        }
+    }
+    run.say("the nodes did not take the share command within 30 s", .{});
+    return error.Timeout;
+}
+
+/// Waits for rank 0 and every node to reach `want`, showing progress.
+fn waitPhase(run: *ShareRun, want: share_node.Phase, doing: []const u8) !void
+{
+    var shown: u64 = 0;
+    while (true)
+    {
+        proc.sleepMs(500);
+        var arena: std.heap.ArenaAllocator = .init(gpa_global);
+        defer arena.deinit();
+        var done: u64 = 0;
+        var total: u64 = 0;
+        var ready: usize = 0;
+        if (run.local) |j|
+        {
+            const ph = j.getPhase();
+            if (ph == .failed)
+            {
+                var buf: [240]u8 = undefined;
+                j.mutex.acquire();
+                const n = j.message_len;
+                @memcpy(buf[0..n], j.message_buf[0..n]);
+                j.mutex.release();
+                run.say("rank 0: {s}", .{buf[0..n]});
+                return error.LocalFailed;
+            }
+            ready += @intFromBool(ph == want);
+            done += j.done.load(.monotonic);
+            total += j.total;
+        }
+        else
+        {
+            ready += 1;
+        }
+        for (run.nodes) |name|
+        {
+            const j = try nodeJob(arena.allocator(), name) orelse continue;
+            if (!std.mem.eql(u8, j.model, run.model))
+            {
+                continue;
+            }
+            if (std.mem.eql(u8, j.phase, "failed"))
+            {
+                run.say("node {s}: {s}", .{ name, j.message });
+                return error.NodeFailed;
+            }
+            ready += @intFromBool(std.mem.eql(u8, j.phase, @tagName(want)));
+            done += j.done;
+            total += j.total;
+        }
+        if (ready == run.nodes.len + 1)
+        {
+            return;
+        }
+        if (done != shown)
+        {
+            shown = done;
+            run.say("{s} {s}: {d:.2} of {d:.2} GB", .{ doing, run.model, @as(f64, @floatFromInt(done)) / 1e9, @as(f64, @floatFromInt(total)) / 1e9 });
+        }
+    }
+}
+
+/// Sends a node its pieces: from the dashboard's whole copy, or fetched from Hugging Face with the token.
+fn pushPieces(run: *ShareRun, name: []const u8, pieces: []const share.Piece, local_whole: bool) !void
+{
+    var arena: std.heap.ArenaAllocator = .init(gpa_global);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const chunk = 192 << 10;
+    const frame = try a.alloc(u8, 12 + chunk);
+    var sent: u64 = 0;
+    const total = piecesBytes(pieces);
+    var opened: ?mf.File = null;
+    var opened_file: u32 = std.math.maxInt(u32);
+    defer if (opened) |f|
+    {
+        f.close();
+    };
+    for (pieces) |pc|
+    {
+        if (local_whole)
+        {
+            if (opened_file != pc.file)
+            {
+                if (opened) |f|
+                {
+                    f.close();
+                }
+                opened = null;
+                opened = try mf.File.openSingle(try localPath(a, run, pc.file));
+                opened_file = pc.file;
+            }
+            var at = pc.offset;
+            while (at < pc.offset + pc.len)
+            {
+                const n: usize = @intCast(@min(chunk, pc.offset + pc.len - at));
+                std.mem.writeInt(u32, frame[0..4], pc.file, .little);
+                std.mem.writeInt(u64, frame[4..12], at, .little);
+                try opened.?.readAt(at, frame[12..][0..n]);
+                try sendTo(name, .piece, frame[0 .. 12 + n]);
+                at += n;
+                sent += n;
+            }
+        }
+        else
+        {
+            var fw: Forward = .{ .name = name, .file = pc.file, .at = pc.offset, .frame = frame };
+            const url = try fetch.resolveUrl(a, run.repo, run.commit, run.repo_paths[pc.file]);
+            _ = try fetch.get(a, url, .{ .offset = pc.offset, .len = pc.len }, hf_token, .{ .ctx = &fw, .write = Forward.write });
+            try fw.flush();
+            sent += pc.len;
+        }
+        run.say("sending {s} its pieces: {d:.2} of {d:.2} GB", .{ name, @as(f64, @floatFromInt(sent)) / 1e9, @as(f64, @floatFromInt(total)) / 1e9 });
+    }
+}
+
+/// Passes fetched bytes on to a node in piece frames.
+const Forward = struct {
+    name: []const u8,
+    file: u32,
+    at: u64,
+    frame: []u8,
+    fill: usize = 0,
+
+    fn write(ctx: *anyopaque, bytes: []const u8) anyerror!void
+    {
+        const self: *Forward = @ptrCast(@alignCast(ctx));
+        var rest = bytes;
+        while (rest.len > 0)
+        {
+            const room = self.frame.len - 12 - self.fill;
+            const n = @min(room, rest.len);
+            @memcpy(self.frame[12 + self.fill ..][0..n], rest[0..n]);
+            self.fill += n;
+            rest = rest[n..];
+            if (self.fill == self.frame.len - 12)
+            {
+                try self.flush();
+            }
+        }
+    }
+
+    fn flush(self: *Forward) !void
+    {
+        if (self.fill == 0)
+        {
+            return;
+        }
+        std.mem.writeInt(u32, self.frame[0..4], self.file, .little);
+        std.mem.writeInt(u64, self.frame[4..12], self.at, .little);
+        try sendTo(self.name, .piece, self.frame[0 .. 12 + self.fill]);
+        self.at += self.fill;
+        self.fill = 0;
+    }
+};
+
+fn localPath(a: std.mem.Allocator, run: *ShareRun, file: u32) ![:0]u8
+{
+    const models = opts_global.models;
+    if (run.folder)
+    {
+        return std.fmt.allocPrintSentinel(a, "{s}/{s}/{s}", .{ models, run.model, run.entries[file].name }, 0);
+    }
+    return std.fmt.allocPrintSentinel(a, "{s}/{s}", .{ models, run.entries[file].name }, 0);
+}
+
+/// Waits for a node's answer to a hash or seal.
+fn waitAnswer(a: std.mem.Allocator, name: []const u8, timeout_ms: u32) ![]const u8
+{
+    var waited: u32 = 0;
+    while (waited < timeout_ms) : (waited += 20)
+    {
+        state.lock();
+        const n = state.find(name) orelse
+        {
+            state.unlock();
+            return error.NodeForgotten;
+        };
+        if (n.answer) |got|
+        {
+            const copy = a.dupe(u8, got) catch |err|
+            {
+                state.unlock();
+                return err;
+            };
+            gpa_global.free(got);
+            n.answer = null;
+            state.unlock();
+            return copy;
+        }
+        const online = n.conn != null;
+        state.unlock();
+        if (!online)
+        {
+            return error.NodeOffline;
+        }
+        proc.sleepMs(20);
+    }
+    return error.Timeout;
+}
+
+/// Runs the relay over every relayed file; returns how many files did not match.
+fn relay(run: *ShareRun) !usize
+{
+    var arena: std.heap.ArenaAllocator = .init(gpa_global);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const p = run.plan.?;
+    var bad: usize = 0;
+    for (run.files, run.entries, p.relay, 0..) |f, e, segs, fi|
+    {
+        if (!f.relay or segs.len == 0)
+        {
+            continue;
+        }
+        var text: [share.state_text_max]u8 = undefined;
+        var st: []const u8 = try a.dupe(u8, share.encodeState(share.Sha256.init(.{}), &text));
+        var i: usize = 0;
+        var hops: usize = 0;
+        while (i < segs.len)
+        {
+            const rank = segs[i].rank;
+            var end = i;
+            while (end < segs.len and segs[end].rank == rank and end - i < 64)
+            {
+                end += 1;
+            }
+            const ranges = try a.alloc([2]u64, end - i);
+            for (segs[i..end], ranges) |s, *r|
+            {
+                r.* = .{ s.offset, s.len };
+            }
+            if (rank == 0)
+            {
+                if (run.local) |j|
+                {
+                    st = try a.dupe(u8, try j.hashRanges(@intCast(fi), st, ranges, &text));
+                }
+                else
+                {
+                    var h = try share.decodeState(st);
+                    const lf = try share.SparseFile.open(try localPath(a, run, @intCast(fi)), f.bytes);
+                    defer lf.close();
+                    try share_node.hashFile(&h, lf, ranges);
+                    st = try a.dupe(u8, share.encodeState(h, &text));
+                }
+            }
+            else
+            {
+                const name = run.nodes[rank - 1];
+                var body: std.ArrayList(u8) = .empty;
+                try body.print(a, "{{\"model\":\"{s}\",\"file\":{d},\"state\":\"{s}\",\"ranges\":[", .{ run.model, fi, st });
+                for (ranges, 0..) |r, k|
+                {
+                    try body.print(a, "{s}[{d},{d}]", .{ if (k == 0) "" else ",", r[0], r[1] });
+                }
+                try body.appendSlice(a, "]}");
+                try sendTo(name, .hash, body.items);
+                const ans = try waitAnswer(a, name, 30 * 60 * 1000);
+                const A = struct { state: ?[]const u8 = null, @"error": ?[]const u8 = null };
+                const got = std.json.parseFromSliceLeaky(A, a, ans, .{ .ignore_unknown_fields = true }) catch return error.BadAnswer;
+                if (got.@"error") |why|
+                {
+                    run.say("node {s} could not hash its bytes of {s}: {s}", .{ name, e.name, why });
+                    return error.NodeFailed;
+                }
+                st = got.state orelse return error.BadAnswer;
+            }
+            hops += 1;
+            i = end;
+        }
+        var h = try share.decodeState(st);
+        var digest: [32]u8 = undefined;
+        h.final(&digest);
+        const ok = std.mem.eql(u8, &digest, &e.hash.sha256);
+        var t: [16]u8 = undefined;
+        std.debug.print("{s} dashboard: share: relay over {s} in {d} hops: {x}, {s}\n", .{ stamp(&t), e.name, hops, &digest, if (ok) "matches Hugging Face" else "does NOT match Hugging Face" });
+        if (!ok)
+        {
+            bad += 1;
+        }
+    }
+    return bad;
+}
+
+/// Runs the relay; on a mismatch checks every piece against a second source and runs it again; then seals.
+fn checkAndSeal(run: *ShareRun) !void
+{
+    run.say("running the SHA-256 relay over {s}", .{run.model});
+    var bad = try relay(run);
+    if (bad > 0)
+    {
+        // The second source: Hugging Face, or for a gated model Hugging Face through the dashboard.
+        run.say("{d} file{s} did not match Hugging Face's SHA-256; every share is checked against a second source", .{ bad, if (bad == 1) "" else "s" });
+        const node_source: []const u8 = if (run.proxy) "dashboard" else "hf";
+        for (run.nodes) |name|
+        {
+            var buf: [300]u8 = undefined;
+            try sendTo(name, .recheck, try std.fmt.bufPrint(&buf, "{{\"model\":\"{s}\",\"source\":\"{s}\"}}", .{ run.model, node_source }));
+        }
+        if (run.local) |j|
+        {
+            try j.startCheck();
+            const t = try std.Thread.spawn(.{}, share_node.Job.checkHf, .{j});
+            t.detach();
+        }
+        if (run.proxy)
+        {
+            for (run.nodes, 1..) |name, r|
+            {
+                try pushPieces(run, name, run.plan.?.pieces[r], false);
+            }
+        }
+        try waitPhase(run, .checked, "checking");
+        var replaced: u64 = 0;
+        var arena: std.heap.ArenaAllocator = .init(gpa_global);
+        defer arena.deinit();
+        var t: [16]u8 = undefined;
+        for (run.nodes) |name|
+        {
+            if (try nodeJob(arena.allocator(), name)) |j|
+            {
+                std.debug.print("{s} dashboard: share: node {s} replaced {d} bytes that differed\n", .{ stamp(&t), name, j.replaced });
+                replaced += j.replaced;
+            }
+        }
+        if (run.local) |j|
+        {
+            replaced += j.replaced.load(.monotonic);
+        }
+        run.say("{d} bytes differed from the second source and were replaced; running the relay again", .{replaced});
+        bad = try relay(run);
+        if (bad > 0)
+        {
+            run.say("{d} file{s} still did not match Hugging Face's SHA-256 after the check", .{ bad, if (bad == 1) "" else "s" });
+            return error.RelayMismatch;
+        }
+    }
+    run.say("the relay matches Hugging Face; sealing every share", .{});
+    for (run.nodes) |name|
+    {
+        try sendTo(name, .seal, "{}");
+    }
+    if (run.local) |j|
+    {
+        j.seal() catch |err|
+        {
+            run.say("rank 0 could not seal its share: {t}", .{err});
+            return err;
+        };
+    }
+    var arena: std.heap.ArenaAllocator = .init(gpa_global);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const dir = try std.fmt.allocPrintSentinel(a, "{s}/shares", .{opts_global.log_dir}, 0);
+    plat.makeDir(dir);
+    for (run.nodes) |name|
+    {
+        const ans = try waitAnswer(a, name, 60 * 60 * 1000);
+        const A = struct { record: ?[]const u8 = null, @"error": ?[]const u8 = null };
+        const got = std.json.parseFromSliceLeaky(A, a, ans, .{ .ignore_unknown_fields = true }) catch return error.BadAnswer;
+        if (got.@"error") |why|
+        {
+            run.say("node {s} could not seal its share: {s}", .{ name, why });
+            return error.NodeFailed;
+        }
+        // The dashboard keeps each node's piece hashes for later transfers.
+        const path = try std.fmt.allocPrintSentinel(a, "{s}/{s}.{s}.share", .{ dir, run.model, name }, 0);
+        plat.writeFile(path, got.record orelse "") catch {};
+    }
+    run.say("{s} is shared and verified on this machine and {d} node{s}; load it with the same nodes in the same order", .{ run.model, run.nodes.len, if (run.nodes.len == 1) "" else "s" });
+}
+
+/// The share run as JSON, for the page; call with the lock held.
+fn shareJson(a: std.mem.Allocator, out: *std.ArrayList(u8)) !void
+{
+    const run = share_run orelse return out.appendSlice(a, "null");
+    try out.appendSlice(a, "{\"model\":");
+    try proc.jsonString(a, out, run.model);
+    try out.print(a, ",\"busy\":{},\"failed\":{},\"source\":\"{s}\",\"message\":", .{ run.busy, run.failed, run.source });
+    try proc.jsonString(a, out, run.message.items);
+    try out.appendSlice(a, ",\"nodes\":[");
+    for (run.nodes, 0..) |n, i|
+    {
+        if (i > 0)
+        {
+            try out.append(a, ',');
+        }
+        try proc.jsonString(a, out, n);
+    }
+    try out.appendSlice(a, "]}");
 }

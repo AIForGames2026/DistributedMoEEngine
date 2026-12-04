@@ -140,7 +140,7 @@ fn scan(a: std.mem.Allocator) !void
     const now = proc.monoNs();
     for (try proc.fileNames(a, dir)) |name|
     {
-        if (n == max_files or !proc.modelCandidate(a, dir, name) or proc.modelSize(a, dir, name) != null)
+        if (n == max_files or !proc.modelCandidate(a, dir, name) or proc.modelSize(a, dir, name) != null or proc.hasShare(a, dir, name))
         {
             continue;
         }
@@ -293,7 +293,7 @@ pub fn indexFile(path: [:0]const u8) !void
     var state = try mf.openModel(gpa, path, file, null);
     defer state.deinit(gpa);
     std.debug.print("index: making {s}.tfsum\n", .{path});
-    const got = try mf.writeIndex(gpa, path, file, state.model, &progress);
+    const got = try mf.writeIndex(gpa, path, file, state.model, &progress, null);
     std.debug.print("index: CRC32C of {d} expert weights ({d:.2} GB) in {d:.2} s, written to {s}.tfsum\n", .{
         got.weights, @as(f64, @floatFromInt(got.bytes)) / 1e9, @as(f64, @floatFromInt(got.ns)) / 1e9, path,
     });

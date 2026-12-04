@@ -1,0 +1,12 @@
+05:16:57.244 dashboard: share: running the SHA-256 relay over olmoe-1b-7b-0924-instruct-q8_0.gguf
+05:17:06.526 dashboard: share: relay over olmoe-1b-7b-0924-instruct-q8_0.gguf in 145 hops: cc929ff98f308d9d553844e0429847557bd271ca57e1abd86b60d994f5f01944, does NOT match Hugging Face
+05:17:06.528 dashboard: share: 1 file did not match Hugging Face's SHA-256; every share is checked against a second source
+share olmoe-1b-7b-0924-instruct-q8_0.gguf: checked every piece; 0 bytes differed and were replaced
+05:18:07.139 dashboard: share: node gx10-02 replaced 1 bytes that differed
+05:18:07.140 dashboard: share: node wsl replaced 0 bytes that differed
+05:18:07.141 dashboard: share: 1 bytes differed from the second source and were replaced; running the relay again
+05:18:16.225 dashboard: share: relay over olmoe-1b-7b-0924-instruct-q8_0.gguf in 145 hops: d089e8b12dee00764c1783f6c557a2ddd1f680ffb0d22b44ad28ef25f8909c66, matches Hugging Face
+05:18:16.227 dashboard: share: the relay matches Hugging Face; sealing every share
+share olmoe-1b-7b-0924-instruct-q8_0.gguf: hashing each piece and indexing this rank's experts
+share olmoe-1b-7b-0924-instruct-q8_0.gguf: verified: 2.87 GB held on disk
+05:18:28.512 dashboard: share: olmoe-1b-7b-0924-instruct-q8_0.gguf is shared and verified on this machine and 2 nodes; load it with the same nodes in the same order

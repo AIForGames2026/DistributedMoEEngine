@@ -1,0 +1,5 @@
+expert: listening on port 47501
+load: 32 of 64 experts, 1.83 GB in 0.61 s, expert CRC32C OK
+gpu: NVIDIA GB10 (compute 12.1), weights used in place (shared memory) (1.83 GB in 0.05 s)
+expert: rank 1 serving (calls gathered and run grouped by expert on the GPU), resident memory 2160 MB
+error: tcp recv: peer closed with 0 of 8 bytes read

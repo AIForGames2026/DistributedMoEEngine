@@ -315,6 +315,18 @@ pub const Kind = enum(u8) {
     stop = 7,
     /// Either way: why the link is being closed (text).
     refuse = 8,
+    /// Dashboard to agent: begin a model share (JSON, TASK-55).
+    share = 9,
+    /// Dashboard to agent: a share piece's bytes (file, offset, data).
+    piece = 10,
+    /// Dashboard to agent: continue the relay's hash over ranges (JSON).
+    hash = 11,
+    /// Agent to dashboard: the answer to a hash or seal (JSON).
+    answer = 12,
+    /// Dashboard to agent: check every piece against a second source (JSON).
+    recheck = 13,
+    /// Dashboard to agent: the relay passed; hash the pieces and index the share.
+    seal = 14,
     _,
 };
 

@@ -176,6 +176,34 @@ main.single { grid-template-columns: minmax(0, 1fr); max-width: 760px; }
         <pre class="mono" id="routerlog" style="margin-top:8px"></pre>
       </details>
     </section>
+
+    <section>
+      <h2>Share from Hugging Face <span class="sub">each node stores only its share</span></h2>
+      <div class="form">
+        <label class="wide">Repository
+          <input id="sharerepo" placeholder="allenai/OLMoE-1B-7B-0924-Instruct-GGUF">
+        </label>
+        <label class="wide">File (a .gguf, its first part if split; empty for a safetensors checkpoint)
+          <input id="sharefile" placeholder="olmoe-1b-7b-0924-instruct-q8_0.gguf">
+        </label>
+        <label>Revision
+          <input id="sharerev" value="main">
+        </label>
+        <label>Source
+          <select id="sharesource"><option value="hf">Hugging Face (each node fetches)</option><option value="dashboard">This machine's copy</option></select>
+        </label>
+        <div class="wide">
+          <div class="muted" style="font-size:12px;margin-bottom:4px">Nodes, in rank order (rank 0 is this machine); load with the same nodes</div>
+          <div class="picks" id="sharepicks"></div>
+        </div>
+      </div>
+      <div class="row">
+        <button class="primary" id="sharego">Share</button>
+        <button id="shareverify">Check again</button>
+        <span id="shareerror" class="error"></span>
+      </div>
+      <div class="message" id="sharemsg"></div>
+    </section>
   </div>
 
   <div class="col">

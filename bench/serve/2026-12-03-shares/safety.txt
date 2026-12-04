@@ -1,0 +1,12 @@
+request: {"repo":"allenai/OLMoE-1B-7B-0924-Instruct-GGUF","file":"../../Windows/win.ini.gguf","source":"hf","nodes":["gx10-02"]}
+answer:  {"error":"The file is a .gguf in the repository, or empty for a safetensors checkpoint."} (HTTP 400)
+
+request: {"repo":"allenai/OLMoE-1B-7B-0924-Instruct-GGUF","file":"C:/Users/x.gguf","source":"hf","nodes":["gx10-02"]}
+answer:  {"error":"The file is a .gguf in the repository, or empty for a safetensors checkpoint."} (HTTP 400)
+
+request: {"repo":"evil.example.com/../x","file":"m.gguf","source":"hf","nodes":["gx10-02"]}
+answer:  {"error":"The repository is OWNER/NAME."} (HTTP 400)
+
+request: {"repo":"allenai/OLMoE-1B-7B-0924-Instruct-GGUF","file":"m.gguf","source":"https://evil.example.com","nodes":["gx10-02"]}
+answer:  {"error":"The source is hf or dashboard."} (HTTP 400)
+

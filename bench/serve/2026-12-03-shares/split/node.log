@@ -1,0 +1,9 @@
+node: n1, engine /home/admin/lukehinojosa/zig-out-t55/bin/tfswarm, models in /home/admin/lukehinojosa/dash55/nodemodels, dashboard 127.0.0.1:47395
+node: linked to the dashboard as n1
+share model.shard-00001-of-00050.gguf: rank 1 of 2, 1.83 GB to fetch from Hugging Face
+share model.shard-00001-of-00050.gguf: fetching 1.83 GB from Hugging Face
+share model.shard-00001-of-00050.gguf: fetched 1.83 GB
+share model.shard-00001-of-00050.gguf: hashing each piece and indexing this rank's experts
+share model.shard-00001-of-00050.gguf: verified: 1.83 GB held on disk
+node: started rank 1 of 2 (model.shard-00001-of-00050.gguf over tcp, port 47501) as pid 3594483, log /home/admin/lukehinojosa/dash55/nodelogs/rank1.log
+node: stopping rank 1

@@ -1,0 +1,7 @@
+expert: listening on port 47401
+load: 21 of 64 experts, 2.25 GB in 0.38 s, expert CRC32C OK
+expert: rank 1 serving, resident memory 2259 MB
+error: errno CONNRESET
+error: tcp recv: Unexpected
+expert: heap: 35 allocations, 35 frees, peak 13.2 MB, 0 bytes still allocated at exit (balanced)
+error: ConnectionClosed

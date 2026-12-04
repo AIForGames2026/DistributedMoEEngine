@@ -316,7 +316,7 @@ pub fn modelCandidate(gpa: std.mem.Allocator, dir: []const u8, name: []const u8)
     }
     if (std.mem.endsWith(u8, name, ".gguf"))
     {
-        return true;
+        return !mf.laterSplitPart(name);
     }
     const path = std.fmt.allocPrint(gpa, "{s}/{s}", .{ dir, name }) catch return false;
     defer gpa.free(path);
@@ -326,12 +326,16 @@ pub fn modelCandidate(gpa: std.mem.Allocator, dir: []const u8, name: []const u8)
 /// A model's sizes: what its .tfsum index records (a folder's shared offset space) and its weights on disk.
 fn modelBytes(gpa: std.mem.Allocator, path: []const u8) ?struct { index: u64, weights: u64 }
 {
-    if (std.mem.endsWith(u8, path, ".gguf"))
+    if (std.mem.endsWith(u8, path, ".gguf") and mf.splitCount(path) == null)
     {
+        if (mf.laterSplitPart(std.fs.path.basename(path)))
+        {
+            return null;
+        }
         const n = fileSize(gpa, path) orelse return null;
         return .{ .index = n, .weights = n };
     }
-    if (!isModelFolder(gpa, path))
+    if (!std.mem.endsWith(u8, path, ".gguf") and !isModelFolder(gpa, path))
     {
         return null;
     }
@@ -364,6 +368,14 @@ pub fn modelSize(gpa: std.mem.Allocator, dir: []const u8, name: []const u8) ?u64
         return null;
     }
     return size.weights;
+}
+
+/// True if `dir/name` is a model share (TASK-55), whose index its own agent writes once the share is verified.
+pub fn hasShare(gpa: std.mem.Allocator, dir: []const u8, name: []const u8) bool
+{
+    const p = std.fmt.allocPrintSentinel(gpa, "{s}/{s}.share", .{ dir, name }, 0) catch return false;
+    defer gpa.free(p);
+    return mf.exists(p);
 }
 
 /// True if the .tfsum index at `sum_path` was made for a file of `size` bytes.
@@ -433,9 +445,22 @@ pub fn fileStamp(gpa: std.mem.Allocator, path: []const u8) ?Stamp
     return .{ .bytes = sx.size, .written = @as(i128, sx.mtime.sec) * std.time.ns_per_s + sx.mtime.nsec };
 }
 
-/// A model's stamp: a file's, or for a folder its shards' total size and its files' latest write.
+/// A model's stamp: a file's, or for a folder or split GGUF its shards' total size and its files' latest write.
 pub fn modelStamp(gpa: std.mem.Allocator, path: []const u8) ?Stamp
 {
+    if (mf.splitCount(path)) |n|
+    {
+        var out: Stamp = .{ .bytes = 0, .written = 0 };
+        for (1..n + 1) |part|
+        {
+            const p = mf.splitPart(gpa, path, @intCast(part)) catch return null;
+            defer gpa.free(p);
+            const s = fileStamp(gpa, p) orelse return null;
+            out.bytes += s.bytes;
+            out.written = @max(out.written, s.written);
+        }
+        return out;
+    }
     if (fileStamp(gpa, path)) |s|
     {
         return s;

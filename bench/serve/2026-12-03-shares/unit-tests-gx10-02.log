@@ -1,0 +1,16 @@
+abi_test: ok
+test
++- run test w
+expert: rank 1 serving, resident memory 27 MB
+expert: rank 2 serving, resident memory 27 MB
+expert: rank 1 ran 31 expert FFNs for rank 0, 67 us each on average (max 71 us), 0.00 s in all; resident memory 28 MB
+expert: rank 2 ran 35 expert FFNs for rank 0, 110 us each on average (max 114 us), 0.00 s in all; resident memory 28 MB
+failed command: ./.zig-cache/o/d6a0714772be50515cf70abf88c6f121/test --cache-dir=./.zig-cache --seed=0x106c0bac --listen=-
+
+Build Summary: 5/5 steps succeeded; 153/153 tests passed
+test success
++- run test 153 pass (153 total) 2s MaxRSS:27M
+|  +- compile test debug native success 6s MaxRSS:822M
++- run exe abi_test success 517us
+   +- compile exe abi_test debug native cached 14ms MaxRSS:37M
+

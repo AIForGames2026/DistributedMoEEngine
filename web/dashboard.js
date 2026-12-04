@@ -208,6 +208,41 @@ function render(s) {
   renderModelForm(s);
   renderRun(s);
   renderEndpoint(s);
+  renderShare(s);
+}
+
+function renderShare(s) {
+  const online = s.nodes.filter((n) => n.approved && n.online).map((n) => n.name);
+  const sig = online.join("|");
+  if ($("sharepicks").dataset.sig !== sig) {
+    const checked = new Set([...document.querySelectorAll("#sharepicks input:checked")].map((i) => i.value));
+    $("sharepicks").dataset.sig = sig;
+    const picks = online.map((name) => {
+      const box = el("input", { type: "checkbox", value: name });
+      box.checked = checked.has(name);
+      return el("label", { class: "pick" }, box, name);
+    });
+    if (picks.length === 0) {
+      picks.push(el("span", { class: "muted" }, "No approved node is online."));
+    }
+    $("sharepicks").replaceChildren(...picks);
+  }
+  const run = s.share;
+  const busy = !!(run && run.busy);
+  $("sharego").disabled = busy;
+  $("shareverify").disabled = busy || !run || !run.model;
+  $("sharemsg").textContent = run ? (run.model ? run.model + ": " : "") + run.message : "No share made since the dashboard started.";
+  $("sharemsg").className = "message" + (run && run.failed ? " error" : "");
+}
+
+async function shareAct(path, body) {
+  $("shareerror").textContent = "";
+  try {
+    await api(path, body);
+  } catch (e) {
+    $("shareerror").textContent = e.message;
+  }
+  refresh();
 }
 
 const stateLook = {
@@ -492,6 +527,12 @@ $("load").addEventListener("click", () => {
 });
 
 $("stop").addEventListener("click", () => act("/api/stop", {}));
+
+$("sharego").addEventListener("click", () => {
+  const nodes = [...document.querySelectorAll("#sharepicks input:checked")].map((i) => i.value);
+  shareAct("/api/shares", { repo: $("sharerepo").value.trim(), file: $("sharefile").value.trim(), revision: $("sharerev").value.trim() || "main", source: $("sharesource").value, nodes });
+});
+$("shareverify").addEventListener("click", () => shareAct("/api/shares/verify", {}));
 
 $("send").addEventListener("click", async () => {
   const text = $("prompt").value.trim();

@@ -1605,7 +1605,7 @@ fn runServe(gpa: std.mem.Allocator, l: *Loaded, moe: olmoe.Moe, opts: Options, n
     const addr = try transport.tcp.parseIp4(if (colon) |i| spec[0..i] else "127.0.0.1");
     const port = try std.fmt.parseInt(u16, if (colon) |i| spec[i + 1 ..] else spec, 10);
 
-    var tok = if (l.file.shards.len > 0) try hf_model.loadTokenizer(gpa, opts.model) else try tokenizer.Tokenizer.fromGguf(gpa, l.state.gguf_header.?);
+    var tok = if (l.file.isFolder()) try hf_model.loadTokenizer(gpa, opts.model) else try tokenizer.Tokenizer.fromGguf(gpa, l.state.gguf_header.?);
     defer tok.deinit();
     var prompts = try chat.Chat.init(gpa, &tok);
     defer prompts.deinit();

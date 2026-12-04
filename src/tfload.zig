@@ -78,7 +78,7 @@ fn parseArgs(init: std.process.Init) !Options {
 }
 
 fn writeIndex(gpa: std.mem.Allocator, file: File, m: loader.Model, path: [:0]const u8) !void {
-    const got = try mf.writeIndex(gpa, path, file, m, null);
+    const got = try mf.writeIndex(gpa, path, file, m, null, null);
     std.debug.print("index: CRC32C of {d} expert weights ({d:.2} GB) in {d:.2} s, written to {s}.tfsum\n", .{
         got.weights, @as(f64, @floatFromInt(got.bytes)) / 1e9, @as(f64, @floatFromInt(got.ns)) / 1e9, path,
     });

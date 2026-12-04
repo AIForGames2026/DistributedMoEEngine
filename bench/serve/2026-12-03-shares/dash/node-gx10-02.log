@@ -1,0 +1,8 @@
+node: gx10-02, engine /home/admin/lukehinojosa/zig-out-t55/bin/tfswarm, models in /home/admin/lukehinojosa/q8/models, dashboard 127.0.0.1:47390
+node: linked to the dashboard as gx10-02
+share olmoe-1b-7b-0924-instruct-q8_0.gguf: rank 1 of 3, 2.25 GB to fetch from the dashboard
+share olmoe-1b-7b-0924-instruct-q8_0.gguf: fetched 2.25 GB
+share olmoe-1b-7b-0924-instruct-q8_0.gguf: hashing each piece and indexing this rank's experts
+share olmoe-1b-7b-0924-instruct-q8_0.gguf: verified: 2.25 GB held on disk
+node: started rank 1 of 3 (olmoe-1b-7b-0924-instruct-q8_0.gguf over tcp, port 47401) as pid 3669916, log /home/admin/lukehinojosa/q8/logs/rank1.log
+node: stopping rank 1

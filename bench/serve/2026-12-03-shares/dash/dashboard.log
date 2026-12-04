@@ -1,0 +1,117 @@
+dashboard: 2 approved nodes from E:\shares55\dash\dashboard.nodes
+dashboard: http://127.0.0.1:8099/ (sign in with the token in %TEMP%\dash55\dashboard.token); node agents link on port 47390 with the secret in %TEMP%\dash55\node.secret; engine %TEMP%\tf55-gpu\bin\tfswarm.exe
+dashboard: the OpenAI-compatible API is at http://127.0.0.1:8099/v1 once a model is loaded
+dashboard: node gx10-02 linked from 127.0.0.1
+dashboard: node wsl linked from 127.0.0.1
+05:19:18.837 dashboard: share: reading allenai/OLMoE-1B-7B-0924-Instruct-GGUF at main from Hugging Face
+05:19:18.984 dashboard: share: olmoe-1b-7b-0924-instruct-q8_0.gguf: rank 0 here and 2 nodes; 2.25 GB for rank 1
+05:19:19.227 dashboard: share: sending gx10-02 its pieces: 0.00 of 2.25 GB
+05:19:20.276 dashboard: share: sending gx10-02 its pieces: 0.05 of 2.25 GB
+05:19:21.101 dashboard: share: sending gx10-02 its pieces: 0.10 of 2.25 GB
+05:19:21.883 dashboard: share: sending gx10-02 its pieces: 0.14 of 2.25 GB
+05:19:22.685 dashboard: share: sending gx10-02 its pieces: 0.19 of 2.25 GB
+05:19:23.459 dashboard: share: sending gx10-02 its pieces: 0.24 of 2.25 GB
+05:19:24.428 dashboard: share: sending gx10-02 its pieces: 0.28 of 2.25 GB
+05:19:25.530 dashboard: share: sending gx10-02 its pieces: 0.33 of 2.25 GB
+05:19:26.577 dashboard: share: sending gx10-02 its pieces: 0.38 of 2.25 GB
+05:19:27.490 dashboard: share: sending gx10-02 its pieces: 0.42 of 2.25 GB
+05:19:28.531 dashboard: share: sending gx10-02 its pieces: 0.47 of 2.25 GB
+05:19:29.428 dashboard: share: sending gx10-02 its pieces: 0.52 of 2.25 GB
+05:19:30.290 dashboard: share: sending gx10-02 its pieces: 0.56 of 2.25 GB
+05:19:31.111 dashboard: share: sending gx10-02 its pieces: 0.61 of 2.25 GB
+05:19:31.973 dashboard: share: sending gx10-02 its pieces: 0.66 of 2.25 GB
+05:19:32.804 dashboard: share: sending gx10-02 its pieces: 0.70 of 2.25 GB
+05:19:33.541 dashboard: share: sending gx10-02 its pieces: 0.75 of 2.25 GB
+05:19:34.322 dashboard: share: sending gx10-02 its pieces: 0.80 of 2.25 GB
+05:19:35.128 dashboard: share: sending gx10-02 its pieces: 0.84 of 2.25 GB
+05:19:36.151 dashboard: share: sending gx10-02 its pieces: 0.89 of 2.25 GB
+05:19:37.370 dashboard: share: sending gx10-02 its pieces: 0.94 of 2.25 GB
+05:19:38.136 dashboard: share: sending gx10-02 its pieces: 0.98 of 2.25 GB
+05:19:38.951 dashboard: share: sending gx10-02 its pieces: 1.03 of 2.25 GB
+05:19:39.867 dashboard: share: sending gx10-02 its pieces: 1.08 of 2.25 GB
+05:19:40.820 dashboard: share: sending gx10-02 its pieces: 1.12 of 2.25 GB
+05:19:41.653 dashboard: share: sending gx10-02 its pieces: 1.17 of 2.25 GB
+05:19:42.504 dashboard: share: sending gx10-02 its pieces: 1.22 of 2.25 GB
+05:19:43.295 dashboard: share: sending gx10-02 its pieces: 1.27 of 2.25 GB
+05:19:44.131 dashboard: share: sending gx10-02 its pieces: 1.31 of 2.25 GB
+05:19:44.921 dashboard: share: sending gx10-02 its pieces: 1.36 of 2.25 GB
+05:19:45.969 dashboard: share: sending gx10-02 its pieces: 1.41 of 2.25 GB
+05:19:47.080 dashboard: share: sending gx10-02 its pieces: 1.45 of 2.25 GB
+05:19:48.005 dashboard: share: sending gx10-02 its pieces: 1.50 of 2.25 GB
+05:19:48.953 dashboard: share: sending gx10-02 its pieces: 1.55 of 2.25 GB
+05:19:49.919 dashboard: share: sending gx10-02 its pieces: 1.59 of 2.25 GB
+05:19:50.806 dashboard: share: sending gx10-02 its pieces: 1.64 of 2.25 GB
+05:19:51.600 dashboard: share: sending gx10-02 its pieces: 1.69 of 2.25 GB
+05:19:52.448 dashboard: share: sending gx10-02 its pieces: 1.73 of 2.25 GB
+05:19:53.283 dashboard: share: sending gx10-02 its pieces: 1.78 of 2.25 GB
+05:19:54.111 dashboard: share: sending gx10-02 its pieces: 1.83 of 2.25 GB
+05:19:55.000 dashboard: share: sending gx10-02 its pieces: 1.87 of 2.25 GB
+05:19:55.823 dashboard: share: sending gx10-02 its pieces: 1.92 of 2.25 GB
+05:19:56.790 dashboard: share: sending gx10-02 its pieces: 1.97 of 2.25 GB
+05:19:57.836 dashboard: share: sending gx10-02 its pieces: 2.01 of 2.25 GB
+05:19:58.802 dashboard: share: sending gx10-02 its pieces: 2.06 of 2.25 GB
+05:19:59.589 dashboard: share: sending gx10-02 its pieces: 2.11 of 2.25 GB
+05:20:00.485 dashboard: share: sending gx10-02 its pieces: 2.15 of 2.25 GB
+05:20:01.323 dashboard: share: sending gx10-02 its pieces: 2.20 of 2.25 GB
+05:20:02.232 dashboard: share: sending gx10-02 its pieces: 2.25 of 2.25 GB
+05:20:02.254 dashboard: share: sending wsl its pieces: 0.00 of 2.25 GB
+05:20:02.521 dashboard: share: sending wsl its pieces: 0.05 of 2.25 GB
+05:20:03.318 dashboard: share: sending wsl its pieces: 0.10 of 2.25 GB
+05:20:03.545 dashboard: share: sending wsl its pieces: 0.14 of 2.25 GB
+05:20:03.795 dashboard: share: sending wsl its pieces: 0.19 of 2.25 GB
+05:20:04.072 dashboard: share: sending wsl its pieces: 0.24 of 2.25 GB
+05:20:04.301 dashboard: share: sending wsl its pieces: 0.28 of 2.25 GB
+05:20:04.569 dashboard: share: sending wsl its pieces: 0.33 of 2.25 GB
+05:20:04.787 dashboard: share: sending wsl its pieces: 0.38 of 2.25 GB
+05:20:05.058 dashboard: share: sending wsl its pieces: 0.42 of 2.25 GB
+05:20:05.292 dashboard: share: sending wsl its pieces: 0.47 of 2.25 GB
+05:20:05.558 dashboard: share: sending wsl its pieces: 0.52 of 2.25 GB
+05:20:05.813 dashboard: share: sending wsl its pieces: 0.56 of 2.25 GB
+05:20:06.092 dashboard: share: sending wsl its pieces: 0.61 of 2.25 GB
+05:20:06.389 dashboard: share: sending wsl its pieces: 0.66 of 2.25 GB
+05:20:06.617 dashboard: share: sending wsl its pieces: 0.70 of 2.25 GB
+05:20:06.831 dashboard: share: sending wsl its pieces: 0.75 of 2.25 GB
+05:20:07.037 dashboard: share: sending wsl its pieces: 0.80 of 2.25 GB
+05:20:07.277 dashboard: share: sending wsl its pieces: 0.84 of 2.25 GB
+05:20:07.533 dashboard: share: sending wsl its pieces: 0.89 of 2.25 GB
+05:20:07.867 dashboard: share: sending wsl its pieces: 0.94 of 2.25 GB
+05:20:08.151 dashboard: share: sending wsl its pieces: 0.98 of 2.25 GB
+05:20:08.434 dashboard: share: sending wsl its pieces: 1.03 of 2.25 GB
+05:20:08.777 dashboard: share: sending wsl its pieces: 1.08 of 2.25 GB
+05:20:09.036 dashboard: share: sending wsl its pieces: 1.12 of 2.25 GB
+05:20:09.307 dashboard: share: sending wsl its pieces: 1.17 of 2.25 GB
+05:20:09.577 dashboard: share: sending wsl its pieces: 1.22 of 2.25 GB
+05:20:09.815 dashboard: share: sending wsl its pieces: 1.27 of 2.25 GB
+05:20:10.116 dashboard: share: sending wsl its pieces: 1.31 of 2.25 GB
+05:20:10.367 dashboard: share: sending wsl its pieces: 1.36 of 2.25 GB
+05:20:10.634 dashboard: share: sending wsl its pieces: 1.41 of 2.25 GB
+05:20:10.900 dashboard: share: sending wsl its pieces: 1.45 of 2.25 GB
+05:20:11.148 dashboard: share: sending wsl its pieces: 1.50 of 2.25 GB
+05:20:11.416 dashboard: share: sending wsl its pieces: 1.55 of 2.25 GB
+05:20:11.641 dashboard: share: sending wsl its pieces: 1.59 of 2.25 GB
+05:20:11.939 dashboard: share: sending wsl its pieces: 1.64 of 2.25 GB
+05:20:12.178 dashboard: share: sending wsl its pieces: 1.69 of 2.25 GB
+05:20:12.398 dashboard: share: sending wsl its pieces: 1.73 of 2.25 GB
+05:20:12.624 dashboard: share: sending wsl its pieces: 1.78 of 2.25 GB
+05:20:12.840 dashboard: share: sending wsl its pieces: 1.83 of 2.25 GB
+05:20:13.109 dashboard: share: sending wsl its pieces: 1.87 of 2.25 GB
+05:20:13.368 dashboard: share: sending wsl its pieces: 1.92 of 2.25 GB
+05:20:13.704 dashboard: share: sending wsl its pieces: 1.97 of 2.25 GB
+05:20:13.945 dashboard: share: sending wsl its pieces: 2.01 of 2.25 GB
+05:20:14.168 dashboard: share: sending wsl its pieces: 2.06 of 2.25 GB
+05:20:14.488 dashboard: share: sending wsl its pieces: 2.11 of 2.25 GB
+05:20:14.727 dashboard: share: sending wsl its pieces: 2.15 of 2.25 GB
+05:20:14.962 dashboard: share: sending wsl its pieces: 2.20 of 2.25 GB
+05:20:15.180 dashboard: share: sending wsl its pieces: 2.25 of 2.25 GB
+05:20:15.690 dashboard: share: fetching olmoe-1b-7b-0924-instruct-q8_0.gguf: 4.13 of 4.50 GB
+05:20:16.203 dashboard: share: running the SHA-256 relay over olmoe-1b-7b-0924-instruct-q8_0.gguf
+05:20:35.485 dashboard: share: relay over olmoe-1b-7b-0924-instruct-q8_0.gguf in 145 hops: d089e8b12dee00764c1783f6c557a2ddd1f680ffb0d22b44ad28ef25f8909c66, matches Hugging Face
+05:20:35.488 dashboard: share: the relay matches Hugging Face; sealing every share
+05:20:38.041 dashboard: share: olmoe-1b-7b-0924-instruct-q8_0.gguf is shared and verified on this machine and 2 nodes; load it with the same nodes in the same order
+05:20:46.003 dashboard: loading olmoe-1b-7b-0924-instruct-q8_0.gguf on 3 processes
+05:20:46.091 dashboard: starting rank 1 on node gx10-02
+05:20:46.091 dashboard: starting rank 2 on node wsl
+05:20:46.506 dashboard: the router (pid 35168) is loading olmoe-1b-7b-0924-instruct-q8_0.gguf; its log is below
+05:21:00.327 dashboard: olmoe-1b-7b-0924-instruct-q8_0.gguf is loaded on 3 processes
+05:34:38.219 dashboard: stopping: stopped by the operator
+05:34:38.589 dashboard: stopped

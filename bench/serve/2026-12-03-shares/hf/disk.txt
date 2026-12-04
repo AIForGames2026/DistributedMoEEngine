@@ -1,0 +1,20 @@
+desktop (Windows, NTFS)
+olmoe-1b-7b-0924-instruct-q8_0.gguf              size  7,359,943,136  on disk  2,871,001,088
+olmoe-1b-7b-0924-instruct-q8_0.gguf.share        size          4,840  on disk          4,840
+olmoe-1b-7b-0924-instruct-q8_0.gguf.tfsum        size         29,455  on disk         29,455
+
+gx10-02 (Linux, ext4)
+-rw-r--r-- 1 admin admin 7359943136 Dec  3 23:56 olmoe-1b-7b-0924-instruct-q8_0.gguf
+-rw------- 1 admin admin       4837 Dec  3 23:56 olmoe-1b-7b-0924-instruct-q8_0.gguf.share
+-rw------- 1 admin admin      28117 Dec  3 23:56 olmoe-1b-7b-0924-instruct-q8_0.gguf.tfsum
+2248036352	olmoe-1b-7b-0924-instruct-q8_0.gguf
+8192	olmoe-1b-7b-0924-instruct-q8_0.gguf.share
+28672	olmoe-1b-7b-0924-instruct-q8_0.gguf.tfsum
+
+WSL2 (Linux, ext4)
+-rw-r--r-- 1 luke luke 7359943136 Dec  3 23:56 olmoe-1b-7b-0924-instruct-q8_0.gguf
+-rw------- 1 luke luke       4837 Dec  3 23:56 olmoe-1b-7b-0924-instruct-q8_0.gguf.share
+-rw------- 1 luke luke      28117 Dec  3 23:56 olmoe-1b-7b-0924-instruct-q8_0.gguf.tfsum
+2248040448	olmoe-1b-7b-0924-instruct-q8_0.gguf
+8192	olmoe-1b-7b-0924-instruct-q8_0.gguf.share
+28672	olmoe-1b-7b-0924-instruct-q8_0.gguf.tfsum

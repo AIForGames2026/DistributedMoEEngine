@@ -1,0 +1,19 @@
+load: non-expert weights and 22 of 64 experts, 2.87 GB in 11.84 s, expert CRC32C OK
+tcp: OpenAI-compatible API at http://127.0.0.1:18080/v1 (model "olmoe-1b-7b-0924-instruct-q8_0", prompts from the model's chat template, context 4096 tokens)
+tcp: chat page with the live diagram at http://127.0.0.1:18080/
+tcp: request 1: 20 prompt tokens (0 reused), 32 generated in 21.55 s, first token 1308 ms, 1.5 tokens/s decoding, finish length
+tcp: request 2: 20 prompt tokens (0 reused), 32 generated in 21.47 s, first token 1207 ms, 1.5 tokens/s decoding, finish length
+tcp: request 3: 20 prompt tokens (0 reused), 32 generated in 21.43 s, first token 1219 ms, 1.5 tokens/s decoding, finish length
+tcp: request 4: 20 prompt tokens (0 reused), 32 generated in 21.61 s, first token 1273 ms, 1.5 tokens/s decoding, finish length
+tcp: request 5: 32 prompt tokens (0 reused), 32 generated in 23.42 s, first token 1968 ms, 1.4 tokens/s decoding, finish length
+tcp: request 6: 32 prompt tokens (0 reused), 32 generated in 23.43 s, first token 2008 ms, 1.4 tokens/s decoding, finish length
+tcp: request 7: 32 prompt tokens (0 reused), 32 generated in 23.31 s, first token 1902 ms, 1.4 tokens/s decoding, finish length
+tcp: request 8: 32 prompt tokens (0 reused), 32 generated in 23.38 s, first token 1962 ms, 1.4 tokens/s decoding, finish length
+tcp: request 9: 23 prompt tokens (0 reused), 32 generated in 22.45 s, first token 1343 ms, 1.5 tokens/s decoding, finish length
+tcp: request 10: 23 prompt tokens (0 reused), 32 generated in 22.31 s, first token 1371 ms, 1.5 tokens/s decoding, finish length
+tcp: request 11: 23 prompt tokens (0 reused), 32 generated in 22.41 s, first token 1441 ms, 1.5 tokens/s decoding, finish length
+tcp: request 12: 23 prompt tokens (0 reused), 32 generated in 22.37 s, first token 1440 ms, 1.5 tokens/s decoding, finish length
+tcp: request 13: 49 prompt tokens (0 reused), 32 generated in 23.63 s, first token 3138 ms, 1.5 tokens/s decoding, finish length
+tcp: request 14: 49 prompt tokens (0 reused), 32 generated in 23.63 s, first token 3037 ms, 1.5 tokens/s decoding, finish length
+tcp: request 15: 49 prompt tokens (0 reused), 32 generated in 23.67 s, first token 3097 ms, 1.5 tokens/s decoding, finish length
+tcp: request 16: 49 prompt tokens (0 reused), 32 generated in 23.52 s, first token 3013 ms, 1.5 tokens/s decoding, finish length

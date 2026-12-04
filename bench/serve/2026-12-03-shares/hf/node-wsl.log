@@ -1,0 +1,12 @@
+node: wsl, engine ~/tfs-t55/out/bin/tfswarm, models in ~/q8/models, dashboard 127.0.0.1:47388
+node: linked to the dashboard as wsl
+share olmoe-1b-7b-0924-instruct-q8_0.gguf: rank 2 of 3, 2.25 GB to fetch from Hugging Face
+share olmoe-1b-7b-0924-instruct-q8_0.gguf: fetching 2.25 GB from Hugging Face
+share olmoe-1b-7b-0924-instruct-q8_0.gguf: fetched 2.25 GB
+share olmoe-1b-7b-0924-instruct-q8_0.gguf: hashing each piece and indexing this rank's experts
+share olmoe-1b-7b-0924-instruct-q8_0.gguf: verified: 2.25 GB held on disk
+node: started rank 2 of 3 (olmoe-1b-7b-0924-instruct-q8_0.gguf over tcp, port 47402) as pid 51862, log ~/q8/logs/rank2.log
+node: rank 2 exited with 1
+node: stopping rank 2
+node: started rank 2 of 3 (olmoe-1b-7b-0924-instruct-q8_0.gguf over tcp, port 47402) as pid 51874, log ~/q8/logs/rank2.log
+node: stopping rank 2

@@ -1,0 +1,6 @@
+expert: listening on port 47402
+load: 21 of 64 experts, 2.25 GB in 0.38 s, expert CRC32C OK
+expert: rank 2 serving, resident memory 2257 MB
+error: tcp recv: peer closed with 0 of 8 bytes read
+expert: heap: 35 allocations, 35 frees, peak 13.2 MB, 0 bytes still allocated at exit (balanced)
+error: ConnectionClosed

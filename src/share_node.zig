@@ -1,0 +1,879 @@
+//! One node's part in a model share (TASK-55), used by the node agent and by the
+//! dashboard, which holds rank 0's share. `plan` splits a model's bytes among the
+//! ranks; a `Job` then fetches one rank's pieces into sparse files, hashes ranges
+//! for the relay, checks its pieces against a second source, and seals the share:
+//! a SHA-256 per piece, and a `.tfsum` index of only this rank's experts.
+const std = @import("std");
+const share = @import("share.zig");
+const fetch = @import("fetch.zig");
+const mf = @import("model_file.zig");
+const loader = @import("loader.zig");
+const proc = @import("proc.zig");
+const plat = @import("plat.zig");
+
+/// One file of a model as the planner sees it.
+pub const PlanFile = struct {
+    /// Where the file starts in the model's offset space; null for a small file every rank holds whole.
+    base: ?u64,
+    bytes: u64,
+    /// Bytes at the start (the header) that every rank reads.
+    header: u64,
+    /// Whether the relay checks this file against a published SHA-256.
+    relay: bool,
+};
+
+/// A run of a file's bytes hashed by one rank in the relay.
+pub const Segment = struct { offset: u64, len: u64, rank: u16 };
+
+pub const Plan = struct {
+    /// Each rank's pieces, sorted by file and offset.
+    pieces: [][]share.Piece,
+    /// For each file, the relay's segments in order, or empty if the file is not relayed.
+    relay: [][]Segment,
+};
+
+/// The rank that owns expert `e` of `experts` under the engine's even split.
+pub fn ownerOf(e: usize, experts: usize, ranks: usize) u16
+{
+    return @intCast(e * ranks / experts);
+}
+
+const Run = struct { offset: u64, len: u64 };
+
+fn lessRun(_: void, x: Run, y: Run) bool
+{
+    return x.offset < y.offset;
+}
+
+/// Sorts runs and joins those that touch or overlap.
+fn mergeRuns(runs: *std.ArrayList(Run)) void
+{
+    std.mem.sort(Run, runs.items, {}, lessRun);
+    var out: usize = 0;
+    for (runs.items) |r|
+    {
+        if (r.len == 0)
+        {
+            continue;
+        }
+        if (out > 0 and runs.items[out - 1].offset + runs.items[out - 1].len >= r.offset)
+        {
+            const prev = &runs.items[out - 1];
+            prev.len = @max(prev.offset + prev.len, r.offset + r.len) - prev.offset;
+            continue;
+        }
+        runs.items[out] = r;
+        out += 1;
+    }
+    runs.items.len = out;
+}
+
+/// Splits `m`'s bytes among `ranks` ranks. Rank r > 0 gets its experts' bytes and
+/// every header and small file; rank 0 (the router) gets every other byte, so each
+/// byte of a relayed file has exactly one holder in the relay.
+pub fn plan(a: std.mem.Allocator, files: []const PlanFile, m: loader.Model, ranks: u16) !Plan
+{
+    if (ranks == 0 or ranks > 64)
+    {
+        return error.BadRanks;
+    }
+    // Expert runs by rank and file.
+    const runs = try a.alloc([]std.ArrayList(Run), ranks);
+    for (runs) |*r|
+    {
+        r.* = try a.alloc(std.ArrayList(Run), files.len);
+        @memset(r.*, .empty);
+    }
+    for (m.weights) |w|
+    {
+        const r = ownerOf(w.expert, m.experts, ranks);
+        for (w.parts) |part|
+        {
+            if (part.len == 0)
+            {
+                continue;
+            }
+            const base = mf.shardBase(mf.shardOf(part.offset));
+            const fi = for (files, 0..) |f, i|
+            {
+                if (f.base != null and f.base.? == base)
+                {
+                    break i;
+                }
+            } else return error.ConvertedExperts;
+            const local = part.offset - base;
+            if (local + part.len > files[fi].bytes)
+            {
+                return error.BadRange;
+            }
+            try runs[r][fi].append(a, .{ .offset = local, .len = part.len });
+        }
+    }
+    for (runs) |per|
+    {
+        for (per) |*l|
+        {
+            mergeRuns(l);
+        }
+    }
+    const pieces = try a.alloc([]share.Piece, ranks);
+    for (pieces, 0..) |*out, r|
+    {
+        var list: std.ArrayList(share.Piece) = .empty;
+        for (files, 0..) |f, fi|
+        {
+            var mine: std.ArrayList(Run) = .empty;
+            if (f.base == null)
+            {
+                try mine.append(a, .{ .offset = 0, .len = f.bytes });
+            }
+            else if (r > 0)
+            {
+                try mine.append(a, .{ .offset = 0, .len = @min(f.header, f.bytes) });
+                try mine.appendSlice(a, runs[r][fi].items);
+            }
+            else
+            {
+                // The complement of every other rank's experts.
+                var others: std.ArrayList(Run) = .empty;
+                for (runs[1..]) |per|
+                {
+                    try others.appendSlice(a, per[fi].items);
+                }
+                mergeRuns(&others);
+                var at: u64 = 0;
+                for (others.items) |o|
+                {
+                    try mine.append(a, .{ .offset = at, .len = o.offset - at });
+                    at = o.offset + o.len;
+                }
+                try mine.append(a, .{ .offset = at, .len = f.bytes - at });
+            }
+            mergeRuns(&mine);
+            for (mine.items) |run|
+            {
+                try list.append(a, .{ .file = @intCast(fi), .offset = run.offset, .len = run.len });
+            }
+        }
+        out.* = list.items;
+    }
+    const relay = try a.alloc([]Segment, files.len);
+    for (files, relay, 0..) |f, *out, fi|
+    {
+        out.* = &.{};
+        if (!f.relay or f.base == null)
+        {
+            continue;
+        }
+        var segs: std.ArrayList(Segment) = .empty;
+        var held: std.ArrayList(Segment) = .empty;
+        for (runs[1..], 1..) |per, r|
+        {
+            for (per[fi].items) |run|
+            {
+                try held.append(a, .{ .offset = run.offset, .len = run.len, .rank = @intCast(r) });
+            }
+        }
+        std.mem.sort(Segment, held.items, {}, struct {
+            fn lt(_: void, x: Segment, y: Segment) bool
+            {
+                return x.offset < y.offset;
+            }
+        }.lt);
+        var at: u64 = 0;
+        for (held.items) |h|
+        {
+            try addSegment(a, &segs, .{ .offset = at, .len = h.offset - at, .rank = 0 });
+            try addSegment(a, &segs, h);
+            at = h.offset + h.len;
+        }
+        try addSegment(a, &segs, .{ .offset = at, .len = f.bytes - at, .rank = 0 });
+        out.* = segs.items;
+    }
+    return .{ .pieces = pieces, .relay = relay };
+}
+
+fn addSegment(a: std.mem.Allocator, segs: *std.ArrayList(Segment), s: Segment) !void
+{
+    if (s.len == 0)
+    {
+        return;
+    }
+    if (segs.items.len > 0)
+    {
+        const last = &segs.items[segs.items.len - 1];
+        if (last.rank == s.rank and last.offset + last.len == s.offset)
+        {
+            last.len += s.len;
+            return;
+        }
+    }
+    try segs.append(a, s);
+}
+
+/// The header size of a GGUF or safetensors file, from its first bytes; null if more are needed.
+pub fn headerBytes(gpa: std.mem.Allocator, prefix: []const u8, file_bytes: u64) !?u64
+{
+    if (prefix.len >= 4 and std.mem.eql(u8, prefix[0..4], "GGUF"))
+    {
+        var h = @import("gguf.zig").parse(gpa, prefix, file_bytes) catch |err|
+        {
+            if (err == error.Truncated)
+            {
+                return null;
+            }
+            return err;
+        };
+        defer h.deinit(gpa);
+        return h.data_offset;
+    }
+    if (prefix.len < 8)
+    {
+        return null;
+    }
+    const n = std.mem.readInt(u64, prefix[0..8], .little);
+    if (n > file_bytes - 8)
+    {
+        return error.UnknownFormat;
+    }
+    return 8 + n;
+}
+
+/// What the dashboard sends a node to begin its share (JSON).
+pub const Command = struct {
+    model: []const u8,
+    folder: bool = false,
+    repo: []const u8,
+    revision: []const u8,
+    rank: u16,
+    ranks: u16,
+    /// "hf": the node fetches from Hugging Face; "dashboard": the dashboard sends the pieces.
+    source: []const u8 = "hf",
+    files: []const struct { name: []const u8, path: []const u8, bytes: u64, hash: []const u8 },
+    pieces: []const [3]u64,
+};
+
+pub const Phase = enum(u8) { fetching, fetched, checking, checked, sealing, verified, failed };
+
+/// One rank's share being fetched, checked or sealed.
+pub const Job = struct {
+    arena: std.heap.ArenaAllocator,
+    models: []const u8,
+    folder: bool,
+    rec: share.Record,
+    /// Each file's local path and its name in the repository.
+    paths: [][:0]u8,
+    repo_paths: [][]const u8,
+    out: []share.SparseFile,
+    /// Cleared once sealed, so a loader on Windows can open the files alone.
+    files_open: bool = true,
+    source: []const u8,
+    phase: std.atomic.Value(u8) = .init(@intFromEnum(Phase.fetching)),
+    done: std.atomic.Value(u64) = .init(0),
+    total: u64 = 0,
+    replaced: std.atomic.Value(u64) = .init(0),
+    /// Bytes of each piece received from the dashboard, to tell when a pushed share is whole.
+    got: []u64,
+    mutex: plat.Mutex = .{},
+    message_buf: [240]u8 = undefined,
+    message_len: usize = 0,
+    /// The dashboard's Hugging Face token, used only by the dashboard's own jobs.
+    token: ?[]const u8 = null,
+
+    pub fn getPhase(self: *Job) Phase
+    {
+        return @enumFromInt(self.phase.load(.acquire));
+    }
+
+    pub fn setPhase(self: *Job, p: Phase) void
+    {
+        self.phase.store(@intFromEnum(p), .release);
+    }
+
+    pub fn say(self: *Job, comptime fmt: []const u8, args: anytype) void
+    {
+        self.mutex.acquire();
+        defer self.mutex.release();
+        const t = std.fmt.bufPrint(&self.message_buf, fmt, args) catch self.message_buf[0..];
+        self.message_len = t.len;
+        std.debug.print("share {s}: {s}\n", .{ self.rec.model, t });
+    }
+
+    pub fn fail(self: *Job, comptime fmt: []const u8, args: anytype) void
+    {
+        self.say(fmt, args);
+        self.setPhase(.failed);
+    }
+
+    /// Checks a command and creates the share's sparse files and record.
+    pub fn begin(gpa: std.mem.Allocator, models: []const u8, body: []const u8) !*Job
+    {
+        const self = try gpa.create(Job);
+        errdefer gpa.destroy(self);
+        self.* = .{ .arena = .init(gpa), .models = "", .folder = false, .rec = undefined, .paths = &.{}, .repo_paths = &.{}, .out = &.{}, .source = "", .got = &.{} };
+        errdefer self.arena.deinit();
+        const a = self.arena.allocator();
+        // The body is the link's buffer, so every string must be copied out of it.
+        const cmd = try std.json.parseFromSliceLeaky(Command, a, body, .{ .ignore_unknown_fields = true, .allocate = .alloc_always });
+        if (!proc.validModelName(cmd.model) or !fetch.validRepo(cmd.repo) or !fetch.validCommit(cmd.revision))
+        {
+            return error.BadCommand;
+        }
+        if (cmd.ranks < 1 or cmd.ranks > 64 or cmd.rank >= cmd.ranks or cmd.files.len == 0 or cmd.files.len > mf.max_shards + 64)
+        {
+            return error.BadCommand;
+        }
+        if (!std.mem.eql(u8, cmd.source, "hf") and !std.mem.eql(u8, cmd.source, "dashboard"))
+        {
+            return error.BadCommand;
+        }
+        self.models = try a.dupe(u8, models);
+        self.folder = cmd.folder;
+        self.source = cmd.source;
+        const files = try a.alloc(share.FileEntry, cmd.files.len);
+        self.paths = try a.alloc([:0]u8, cmd.files.len);
+        self.repo_paths = try a.alloc([]const u8, cmd.files.len);
+        if (cmd.folder)
+        {
+            const dir = try std.fmt.allocPrintSentinel(a, "{s}/{s}", .{ models, cmd.model }, 0);
+            plat.makeDir(dir);
+        }
+        for (cmd.files, files, self.paths, self.repo_paths) |f, *e, *p, *rp|
+        {
+            // Every file is a plain name in the models folder, or in the model's own folder.
+            if (!proc.validModelName(f.name) or !fetch.validRepoFile(f.path) or !std.mem.eql(u8, std.fs.path.basename(f.path), f.name))
+            {
+                return error.BadCommand;
+            }
+            if (!cmd.folder and !std.mem.endsWith(u8, f.name, ".gguf"))
+            {
+                return error.BadCommand;
+            }
+            e.* = .{ .name = f.name, .bytes = f.bytes, .hash = try share.Hash.parse(f.hash) };
+            p.* = if (cmd.folder) try std.fmt.allocPrintSentinel(a, "{s}/{s}/{s}", .{ models, cmd.model, f.name }, 0) else try std.fmt.allocPrintSentinel(a, "{s}/{s}", .{ models, f.name }, 0);
+            rp.* = f.path;
+        }
+        if (!cmd.folder and !std.mem.eql(u8, files[0].name, cmd.model))
+        {
+            return error.BadCommand;
+        }
+        const pieces = try a.alloc(share.Piece, cmd.pieces.len);
+        for (cmd.pieces, pieces) |c, *p|
+        {
+            if (c[0] >= files.len or c[1] > files[c[0]].bytes or c[2] > files[c[0]].bytes - c[1] or c[2] == 0)
+            {
+                return error.BadCommand;
+            }
+            p.* = .{ .file = @intCast(c[0]), .offset = c[1], .len = c[2] };
+            self.total += c[2];
+        }
+        self.rec = .{ .model = try a.dupe(u8, cmd.model), .repo = try a.dupe(u8, cmd.repo), .revision = try a.dupe(u8, cmd.revision), .rank = cmd.rank, .ranks = cmd.ranks, .files = files, .pieces = pieces, .state = .fetching };
+        self.got = try a.alloc(u64, pieces.len);
+        @memset(self.got, 0);
+        // The record comes first, so the indexer leaves the files alone while they fill.
+        try self.writeRecord();
+        self.out = try a.alloc(share.SparseFile, files.len);
+        var opened: usize = 0;
+        errdefer for (self.out[0..opened]) |f|
+        {
+            f.close();
+        };
+        for (files, self.paths, self.out) |f, p, *o|
+        {
+            o.* = try share.SparseFile.open(p, f.bytes);
+            opened += 1;
+        }
+        // A previous tfsum belongs to another copy; this share writes its own once sealed.
+        plat.deleteFile(try std.fmt.allocPrintSentinel(a, "{s}.tfsum", .{try self.modelPath()}, 0));
+        return self;
+    }
+
+    pub fn deinit(self: *Job, gpa: std.mem.Allocator) void
+    {
+        self.closeFiles();
+        self.arena.deinit();
+        gpa.destroy(self);
+    }
+
+    /// The path the engine opens: the folder, or the GGUF (its first part).
+    pub fn modelPath(self: *Job) ![:0]u8
+    {
+        return std.fmt.allocPrintSentinel(self.arena.allocator(), "{s}/{s}", .{ self.models, self.rec.model }, 0);
+    }
+
+    pub fn writeRecord(self: *Job) !void
+    {
+        const gpa = std.heap.smp_allocator;
+        var w: std.Io.Writer.Allocating = .init(gpa);
+        defer w.deinit();
+        try self.rec.write(&w.writer);
+        const dst = try std.fmt.allocPrintSentinel(gpa, "{s}/{s}.share", .{ self.models, self.rec.model }, 0);
+        defer gpa.free(dst);
+        const tmp = try std.fmt.allocPrintSentinel(gpa, "{s}/{s}.share.{d}.tmp", .{ self.models, self.rec.model, plat.pid() }, 0);
+        defer gpa.free(tmp);
+        if (!plat.replaceFile(tmp, dst, w.written()))
+        {
+            return error.CannotWriteRecord;
+        }
+    }
+
+    fn url(self: *Job, a: std.mem.Allocator, file: u32) ![]const u8
+    {
+        return fetch.resolveUrl(a, self.rec.repo, self.rec.revision, self.repo_paths[file]);
+    }
+
+    /// Fetches every piece from Hugging Face; run on its own thread.
+    pub fn fetchHf(self: *Job) void
+    {
+        self.fetchAll() catch |err|
+        {
+            self.fail("fetching from Hugging Face failed: {t}", .{err});
+            return;
+        };
+        self.finishFetch();
+    }
+
+    fn fetchAll(self: *Job) !void
+    {
+        var arena: std.heap.ArenaAllocator = .init(std.heap.smp_allocator);
+        defer arena.deinit();
+        self.say("fetching {d:.2} GB from Hugging Face", .{@as(f64, @floatFromInt(self.total)) / 1e9});
+        for (self.rec.pieces) |p|
+        {
+            _ = arena.reset(.retain_capacity);
+            const a = arena.allocator();
+            const u = try self.url(a, p.file);
+            var tries: usize = 0;
+            while (true) : (tries += 1)
+            {
+                const before = self.done.load(.monotonic);
+                var w: Writer = .{ .job = self, .file = p.file, .at = p.offset, .check = false };
+                const got = fetch.get(a, u, .{ .offset = p.offset, .len = p.len }, self.token, .{ .ctx = &w, .write = Writer.write });
+                if (got) |_|
+                {
+                    break;
+                }
+                else |err|
+                {
+                    self.done.store(before, .monotonic);
+                    if (tries >= 3 or err == error.HostNotAllowed or err == error.NotFound or err == error.NotAuthorized)
+                    {
+                        return err;
+                    }
+                    self.say("retrying a piece after {t}", .{err});
+                    plat.sleepMs(2000);
+                }
+            }
+        }
+    }
+
+    /// Writes (or with `check`, compares and repairs) bytes as they arrive.
+    const Writer = struct {
+        job: *Job,
+        file: u32,
+        at: u64,
+        check: bool,
+
+        fn write(ctx: *anyopaque, bytes: []const u8) anyerror!void
+        {
+            const self: *Writer = @ptrCast(@alignCast(ctx));
+            if (self.check)
+            {
+                try self.job.compare(self.file, self.at, bytes);
+            }
+            else
+            {
+                try self.job.out[self.file].writeAt(self.at, bytes);
+            }
+            self.at += bytes.len;
+            _ = self.job.done.fetchAdd(bytes.len, .monotonic);
+        }
+    };
+
+    /// Compares `bytes` with what is on disk at `offset`, and replaces any that differ.
+    fn compare(self: *Job, file: u32, offset: u64, bytes: []const u8) !void
+    {
+        var buf: [64 << 10]u8 = undefined;
+        var i: usize = 0;
+        while (i < bytes.len)
+        {
+            const n = @min(buf.len, bytes.len - i);
+            try self.out[file].readAt(offset + i, buf[0..n]);
+            if (!std.mem.eql(u8, buf[0..n], bytes[i..][0..n]))
+            {
+                var diff: u64 = 0;
+                for (buf[0..n], bytes[i..][0..n]) |x, y|
+                {
+                    diff += @intFromBool(x != y);
+                }
+                try self.out[file].writeAt(offset + i, bytes[i..][0..n]);
+                _ = self.replaced.fetchAdd(diff, .monotonic);
+            }
+            i += n;
+        }
+    }
+
+    /// A piece's bytes sent by the dashboard: file, offset and data. With the job checking, they are compared.
+    pub fn putPiece(self: *Job, body: []const u8) !void
+    {
+        if (body.len < 12)
+        {
+            return error.BadPiece;
+        }
+        const file = std.mem.readInt(u32, body[0..4], .little);
+        const offset = std.mem.readInt(u64, body[4..12], .little);
+        const data = body[12..];
+        try self.openFiles();
+        const phase = self.getPhase();
+        if (phase != .fetching and phase != .checking)
+        {
+            return error.NotExpecting;
+        }
+        const i = for (self.rec.pieces, 0..) |p, k|
+        {
+            if (p.file == file and offset >= p.offset and offset + data.len <= p.offset + p.len)
+            {
+                break k;
+            }
+        } else return error.NotMyPiece;
+        if (phase == .checking)
+        {
+            try self.compare(file, offset, data);
+        }
+        else
+        {
+            try self.out[file].writeAt(offset, data);
+        }
+        self.got[i] += data.len;
+        const done = self.done.fetchAdd(data.len, .monotonic) + data.len;
+        if (done >= self.total)
+        {
+            if (phase == .checking)
+            {
+                self.finishCheck();
+            }
+            else
+            {
+                self.finishFetch();
+            }
+        }
+    }
+
+    /// Small files are checked whole against their published hash as soon as they are here.
+    fn checkSmallFiles(self: *Job) !void
+    {
+        const gpa = std.heap.smp_allocator;
+        for (self.rec.files, 0..) |f, fi|
+        {
+            if (f.bytes > 64 << 20 or !self.rec.covers(@intCast(fi), 0, f.bytes))
+            {
+                continue;
+            }
+            const bytes = try gpa.alloc(u8, @intCast(f.bytes));
+            defer gpa.free(bytes);
+            try self.out[fi].readAt(0, bytes);
+            if (!f.hash.matches(bytes))
+            {
+                std.debug.print("share {s}: {s} does not match its published hash\n", .{ self.rec.model, f.name });
+                return error.SmallFileMismatch;
+            }
+        }
+    }
+
+    fn finishFetch(self: *Job) void
+    {
+        for (self.out) |f|
+        {
+            f.sync();
+        }
+        self.checkSmallFiles() catch |err|
+        {
+            self.fail("a small file failed its check: {t}", .{err});
+            return;
+        };
+        self.rec.state = .fetched;
+        self.writeRecord() catch {};
+        self.say("fetched {d:.2} GB", .{@as(f64, @floatFromInt(self.total)) / 1e9});
+        self.setPhase(.fetched);
+    }
+
+    fn closeFiles(self: *Job) void
+    {
+        if (!self.files_open)
+        {
+            return;
+        }
+        for (self.out) |f|
+        {
+            f.close();
+        }
+        self.files_open = false;
+    }
+
+    /// Opens the files again after a seal, for another relay or check.
+    pub fn openFiles(self: *Job) !void
+    {
+        if (self.files_open)
+        {
+            return;
+        }
+        var opened: usize = 0;
+        errdefer for (self.out[0..opened]) |f|
+        {
+            f.close();
+        };
+        for (self.rec.files, self.paths, self.out) |f, p, *o|
+        {
+            o.* = try share.SparseFile.open(p, f.bytes);
+            opened += 1;
+        }
+        self.files_open = true;
+    }
+
+    /// Starts a check of every piece against a second source.
+    pub fn startCheck(self: *Job) !void
+    {
+        try self.openFiles();
+        self.done.store(0, .monotonic);
+        self.replaced.store(0, .monotonic);
+        @memset(self.got, 0);
+        self.setPhase(.checking);
+    }
+
+    /// Fetches every piece again from Hugging Face, replacing what differs; run on its own thread.
+    pub fn checkHf(self: *Job) void
+    {
+        var arena: std.heap.ArenaAllocator = .init(std.heap.smp_allocator);
+        defer arena.deinit();
+        self.say("checking every piece against Hugging Face", .{});
+        for (self.rec.pieces) |p|
+        {
+            _ = arena.reset(.retain_capacity);
+            const a = arena.allocator();
+            const u = self.url(a, p.file) catch |err| return self.fail("cannot check: {t}", .{err});
+            var w: Writer = .{ .job = self, .file = p.file, .at = p.offset, .check = true };
+            _ = fetch.get(a, u, .{ .offset = p.offset, .len = p.len }, self.token, .{ .ctx = &w, .write = Writer.write }) catch |err|
+            {
+                return self.fail("checking against Hugging Face failed: {t}", .{err});
+            };
+        }
+        self.finishCheck();
+    }
+
+    fn finishCheck(self: *Job) void
+    {
+        for (self.out) |f|
+        {
+            f.sync();
+        }
+        self.say("checked every piece; {d} bytes differed and were replaced", .{self.replaced.load(.monotonic)});
+        self.setPhase(.checked);
+    }
+
+    /// Continues the relay's hash over `ranges` of `file` and returns its new state.
+    pub fn hashRanges(self: *Job, file: u32, state_text: []const u8, ranges: []const [2]u64, out: *[share.state_text_max]u8) ![]const u8
+    {
+        if (file >= self.out.len)
+        {
+            return error.BadFile;
+        }
+        try self.openFiles();
+        var h = try share.decodeState(state_text);
+        for (ranges) |r|
+        {
+            if (!self.rec.covers(file, r[0], r[1]))
+            {
+                return error.NotHeld;
+            }
+        }
+        try hashFile(&h, self.out[file], ranges);
+        return share.encodeState(h, out);
+    }
+
+    /// Hashes each piece, writes the index of this rank's experts, and marks the share verified.
+    pub fn seal(self: *Job) !void
+    {
+        const gpa = std.heap.smp_allocator;
+        self.setPhase(.sealing);
+        self.say("hashing each piece and indexing this rank's experts", .{});
+        try self.openFiles();
+        const buf = try gpa.alloc(u8, 4 << 20);
+        defer gpa.free(buf);
+        for (self.rec.pieces) |*p|
+        {
+            var h = share.Sha256.init(.{});
+            var at = p.offset;
+            while (at < p.offset + p.len)
+            {
+                const n: usize = @intCast(@min(buf.len, p.offset + p.len - at));
+                try self.out[p.file].readAt(at, buf[0..n]);
+                h.update(buf[0..n]);
+                at += n;
+            }
+            var d: [32]u8 = undefined;
+            h.final(&d);
+            p.sha256 = d;
+        }
+        self.closeFiles();
+        const path = try self.modelPath();
+        const file = try mf.File.open(path);
+        defer file.close();
+        var st = try mf.openModel(gpa, path, file, null);
+        defer st.deinit(gpa);
+        const owner = try gpa.alloc(u8, st.model.experts);
+        defer gpa.free(owner);
+        for (owner, 0..) |*o, e|
+        {
+            o.* = @intCast(ownerOf(e, st.model.experts, self.rec.ranks));
+        }
+        _ = try mf.writeIndex(gpa, path, file, st.model, null, .{ .owner = owner, .rank = @intCast(self.rec.rank) });
+        self.rec.state = .verified;
+        try self.writeRecord();
+        self.say("verified: {d:.2} GB held on disk", .{@as(f64, @floatFromInt(self.rec.heldBytes())) / 1e9});
+        self.setPhase(.verified);
+    }
+
+    /// The job as JSON, for a report.
+    pub fn writeJson(self: *Job, a: std.mem.Allocator, out: *std.ArrayList(u8)) !void
+    {
+        try out.appendSlice(a, "{\"model\":");
+        try proc.jsonString(a, out, self.rec.model);
+        try out.print(a, ",\"rank\":{d},\"ranks\":{d},\"phase\":\"{t}\",\"done\":{d},\"total\":{d},\"replaced\":{d},\"message\":", .{ self.rec.rank, self.rec.ranks, self.getPhase(), self.done.load(.monotonic), self.total, self.replaced.load(.monotonic) });
+        self.mutex.acquire();
+        const msg = try a.dupe(u8, self.message_buf[0..self.message_len]);
+        self.mutex.release();
+        try proc.jsonString(a, out, msg);
+        try out.append(a, '}');
+    }
+};
+
+/// Continues `h` over `ranges` of an open file.
+pub fn hashFile(h: *share.Sha256, f: share.SparseFile, ranges: []const [2]u64) !void
+{
+    const gpa = std.heap.smp_allocator;
+    const buf = try gpa.alloc(u8, 4 << 20);
+    defer gpa.free(buf);
+    for (ranges) |r|
+    {
+        var at = r[0];
+        while (at < r[0] + r[1])
+        {
+            const n: usize = @intCast(@min(buf.len, r[0] + r[1] - at));
+            try f.readAt(at, buf[0..n]);
+            h.update(buf[0..n]);
+            at += n;
+        }
+    }
+}
+
+/// The share records in a models folder, as a JSON array for a report.
+pub fn writeSharesJson(a: std.mem.Allocator, models: []const u8, out: *std.ArrayList(u8)) !void
+{
+    try out.append(a, '[');
+    var first = true;
+    for (proc.fileNames(a, models) catch &.{}) |name|
+    {
+        if (!std.mem.endsWith(u8, name, ".share"))
+        {
+            continue;
+        }
+        const text = proc.readSmall(a, try std.fmt.allocPrint(a, "{s}/{s}", .{ models, name })) orelse continue;
+        const r = share.Record.parse(a, text) catch continue;
+        try out.appendSlice(a, if (first) "{\"model\":" else ",{\"model\":");
+        first = false;
+        try proc.jsonString(a, out, r.model);
+        try out.print(a, ",\"rank\":{d},\"ranks\":{d},\"state\":\"{t}\",\"held\":{d}}}", .{ r.rank, r.ranks, r.state, r.heldBytes() });
+    }
+    try out.append(a, ']');
+}
+
+/// The share record for `model` in `models`, if there is one.
+pub fn readRecord(a: std.mem.Allocator, models: []const u8, model: []const u8) ?share.Record
+{
+    const text = proc.readSmall(a, std.fmt.allocPrint(a, "{s}/{s}.share", .{ models, model }) catch return null) orelse return null;
+    return share.Record.parse(a, text) catch null;
+}
+
+test "a share plan gives each byte of a file one holder, and each rank its experts and the headers" {
+    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    // Two layers' worth of three projections, four experts, each expert 100 bytes, after a 1000-byte header.
+    const m = try loader.Model.alloc(a, 2, 4, 8, 8);
+    for (m.weights, 0..) |*w, i|
+    {
+        w.* = .{ .layer = 0, .proj = .gate, .expert = @intCast(i % 4), .rows = 1, .cols = 1, .layout = .gguf, .format = .f32, .parts = .{ .{ .offset = 1000 + i * 100, .len = 100 }, .{}, .{} } };
+    }
+    const files = [_]PlanFile{
+        .{ .base = 0, .bytes = 1000 + 24 * 100 + 50, .header = 1000, .relay = true },
+        .{ .base = null, .bytes = 30, .header = 0, .relay = false },
+    };
+    const p = try plan(a, &files, m, 2);
+    // Rank 1 owns experts 2 and 3: six runs of 200 bytes, the header, and the small file.
+    var r1: u64 = 0;
+    for (p.pieces[1]) |pc|
+    {
+        if (pc.file == 0)
+        {
+            r1 += pc.len;
+        }
+    }
+    try std.testing.expectEqual(@as(u64, 1000 + 6 * 200), r1);
+    try std.testing.expectEqual(@as(u64, 30), p.pieces[1][p.pieces[1].len - 1].len);
+    // Rank 0 holds everything else of file 0, including the trailing bytes.
+    var r0: u64 = 0;
+    for (p.pieces[0]) |pc|
+    {
+        if (pc.file == 0)
+        {
+            r0 += pc.len;
+        }
+    }
+    try std.testing.expectEqual(files[0].bytes - 6 * 200, r0);
+    // The relay covers file 0 once, in order, alternating holders.
+    var at: u64 = 0;
+    for (p.relay[0]) |s|
+    {
+        try std.testing.expectEqual(at, s.offset);
+        at += s.len;
+    }
+    try std.testing.expectEqual(files[0].bytes, at);
+    try std.testing.expectEqual(@as(usize, 13), p.relay[0].len);
+    try std.testing.expectEqual(@as(usize, 0), p.relay[1].len);
+    try std.testing.expectEqual(@as(u16, 1), ownerOf(3, 4, 2));
+}
+
+test "a node refuses a share command that names a path, and keeps its strings once the link buffer is reused" {
+    const gpa = std.testing.allocator;
+    const tmp = if (@import("builtin").os.tag == .windows) plat.env("TEMP") orelse return error.SkipZigTest else "/tmp";
+    const models = try std.fmt.allocPrintSentinel(gpa, "{s}/tf-share-cmd", .{tmp}, 0);
+    defer gpa.free(models);
+    plat.makeDir(models);
+    const hash = "sha256:abababababababababababababababababababababababababababababababab";
+    const bad = [_][]const u8{
+        "{\"model\":\"../x.gguf\",\"repo\":\"o/r\",\"revision\":\"0123456789012345678901234567890123456789\",\"rank\":1,\"ranks\":2,\"files\":[{\"name\":\"../x.gguf\",\"path\":\"x.gguf\",\"bytes\":1000,\"hash\":\"" ++ hash ++ "\"}],\"pieces\":[[0,0,1000]]}",
+        "{\"model\":\"x.gguf\",\"repo\":\"o/r\",\"revision\":\"0123456789012345678901234567890123456789\",\"rank\":1,\"ranks\":2,\"files\":[{\"name\":\"x.gguf\",\"path\":\"../x.gguf\",\"bytes\":1000,\"hash\":\"" ++ hash ++ "\"}],\"pieces\":[[0,0,1000]]}",
+        "{\"model\":\"x.gguf\",\"repo\":\"o/r\",\"revision\":\"0123456789012345678901234567890123456789\",\"rank\":1,\"ranks\":2,\"files\":[{\"name\":\"x.gguf\",\"path\":\"/etc/x.gguf\",\"bytes\":1000,\"hash\":\"" ++ hash ++ "\"}],\"pieces\":[[0,0,1000]]}",
+        "{\"model\":\"x.gguf\",\"repo\":\"o/r\",\"revision\":\"0123456789012345678901234567890123456789\",\"rank\":1,\"ranks\":2,\"files\":[{\"name\":\"x.gguf\",\"path\":\"x.gguf\",\"bytes\":1000,\"hash\":\"" ++ hash ++ "\"}],\"pieces\":[[0,900,200]]}",
+        "{\"model\":\"x.gguf\",\"repo\":\"o/r\",\"revision\":\"main\",\"rank\":1,\"ranks\":2,\"files\":[{\"name\":\"x.gguf\",\"path\":\"x.gguf\",\"bytes\":1000,\"hash\":\"" ++ hash ++ "\"}],\"pieces\":[[0,0,1000]]}",
+    };
+    for (bad) |cmd|
+    {
+        try std.testing.expectError(error.BadCommand, Job.begin(gpa, models, cmd));
+    }
+    const good = "{\"model\":\"x.gguf\",\"repo\":\"o/r\",\"revision\":\"0123456789012345678901234567890123456789\",\"rank\":1,\"ranks\":2,\"files\":[{\"name\":\"x.gguf\",\"path\":\"sub/x.gguf\",\"bytes\":1000,\"hash\":\"" ++ hash ++ "\"}],\"pieces\":[[0,0,1000]]}";
+    const buf = try gpa.dupe(u8, good);
+    defer gpa.free(buf);
+    const j = try Job.begin(gpa, models, buf);
+    @memset(buf, 'z');
+    try std.testing.expectEqualStrings("x.gguf", j.rec.files[0].name);
+    try std.testing.expectEqualStrings("sub/x.gguf", j.repo_paths[0]);
+    try std.testing.expectEqualStrings("hf", j.source);
+    j.deinit(gpa);
+    for ([_][]const u8{ "x.gguf", "x.gguf.share" }) |name|
+    {
+        const p = try std.fmt.allocPrintSentinel(gpa, "{s}/{s}", .{ models, name }, 0);
+        defer gpa.free(p);
+        plat.deleteFile(p);
+    }
+}

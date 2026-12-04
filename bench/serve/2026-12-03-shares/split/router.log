@@ -1,0 +1,5 @@
+load: non-expert weights and 32 of 64 experts, 2.13 GB in 0.67 s, expert CRC32C OK
+gpu: NVIDIA GB10 (compute 12.1), weights used in place (shared memory) (2.13 GB in 0.06 s)
+tcp: OpenAI-compatible API at http://127.0.0.1:18098/v1 (model "model.shard-00001-of-00050", prompts from the model's chat template, context 4096 tokens)
+tcp: chat page with the live diagram at http://127.0.0.1:18098/
+tcp: request 1: 25 prompt tokens (0 reused), 8 generated in 0.18 s, first token 90 ms, 78.0 tokens/s decoding, finish stop

@@ -1,0 +1,7 @@
+gx10-02 (Linux, ext4)
+7359943136	olmoe-1b-7b-0924-instruct-q8_0.gguf
+2248036352	olmoe-1b-7b-0924-instruct-q8_0.gguf
+
+WSL2 (Linux, ext4)
+7359943136	olmoe-1b-7b-0924-instruct-q8_0.gguf
+2248036352	olmoe-1b-7b-0924-instruct-q8_0.gguf

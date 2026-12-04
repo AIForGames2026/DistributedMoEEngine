@@ -85,6 +85,10 @@ test {
     _ = @import("sock.zig");
     _ = @import("safetensors.zig");
     _ = @import("loader.zig");
+    _ = @import("model_file.zig");
+    _ = @import("share.zig");
+    _ = @import("fetch.zig");
+    _ = @import("share_node.zig");
     _ = @import("olmoe.zig");
     _ = @import("kv_format.zig");
     _ = @import("expert_cache.zig");

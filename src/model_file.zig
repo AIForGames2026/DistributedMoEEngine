@@ -74,8 +74,59 @@ pub const File = struct {
         {
             return openFolder(path);
         }
+        if (splitCount(path)) |n|
+        {
+            return openParts(path, n);
+        }
+        return openSingle(path);
+    }
+
+    /// One file, even the first part of a split GGUF.
+    pub fn openSingle(path: [:0]const u8) !File {
         const one = try openOne(path);
         return .{ .fd = one.fd, .bytes = one.bytes };
+    }
+
+    /// True for a Hugging Face folder, false for a GGUF, split or not.
+    pub fn isFolder(self: File) bool {
+        return self.made != null;
+    }
+
+    /// Every part of the split GGUF whose first part is `first`, in order.
+    fn openParts(first: [:0]const u8, n: u32) !File {
+        const gpa = std.heap.smp_allocator;
+        if (n > max_shards)
+        {
+            return error.TooManyParts;
+        }
+        const shards = try gpa.alloc(Shard, n);
+        var opened: usize = 0;
+        errdefer
+        {
+            for (shards[0..opened]) |sh|
+            {
+                closeFd(sh.fd);
+                gpa.free(sh.path);
+            }
+            gpa.free(shards);
+        }
+        for (shards, 1..) |*sh, part|
+        {
+            const path = try splitPart(gpa, first, @intCast(part));
+            if (!exists(path))
+            {
+                gpa.free(path);
+                return error.FileNotFound;
+            }
+            const one = openOne(path) catch |err|
+            {
+                gpa.free(path);
+                return err;
+            };
+            sh.* = .{ .fd = one.fd, .bytes = one.bytes, .path = path };
+            opened += 1;
+        }
+        return .{ .fd = shards[0].fd, .bytes = shardBase(n), .shards = shards };
     }
 
     fn openOne(path: [:0]const u8) !struct { fd: Fd, bytes: u64 } {
@@ -312,6 +363,8 @@ pub const ModelState = struct {
     meta_prefix: ?[]u8 = null,
     /// A Hugging Face folder's tensor names and keys, which the header points into.
     hf_arena: ?*std.heap.ArenaAllocator = null,
+    /// A split GGUF's later parts' headers, which the combined header points into.
+    part_prefixes: ?[][]u8 = null,
 
     pub fn deinit(self: *ModelState, gpa: std.mem.Allocator) void {
         self.model.deinit(gpa);
@@ -326,6 +379,14 @@ pub const ModelState = struct {
         {
             a.deinit();
             gpa.destroy(a);
+        }
+        if (self.part_prefixes) |ps|
+        {
+            for (ps) |p|
+            {
+                gpa.free(p);
+            }
+            gpa.free(ps);
         }
     }
 };
@@ -350,7 +411,7 @@ fn readGgufHeader(gpa: std.mem.Allocator, file: File) !struct { h: gguf.Header, 
 }
 
 /// The path of part `part` of the split GGUF that `path` belongs to (`...-00002-of-00002.gguf`).
-fn splitPart(gpa: std.mem.Allocator, path: []const u8, part: u32) ![:0]u8 {
+pub fn splitPart(gpa: std.mem.Allocator, path: []const u8, part: u32) ![:0]u8 {
     const at = std.mem.lastIndexOf(u8, path, "-of-") orelse return error.NotSplitName;
     if (at < 5)
     {
@@ -359,6 +420,40 @@ fn splitPart(gpa: std.mem.Allocator, path: []const u8, part: u32) ![:0]u8 {
     const out = try gpa.dupeSentinel(u8, path, 0);
     _ = std.fmt.bufPrint(out[at - 5 .. at], "{d:0>5}", .{part}) catch return error.NotSplitName;
     return out;
+}
+
+/// True if `name` is a later part of a split GGUF, which its first part names.
+pub fn laterSplitPart(name: []const u8) bool
+{
+    if (!std.mem.endsWith(u8, name, ".gguf") or name.len < "-00002-of-00002.gguf".len)
+    {
+        return false;
+    }
+    const tail = name[name.len - "-00002-of-00002.gguf".len ..];
+    if (tail[0] != '-' or !std.mem.eql(u8, tail[6..10], "-of-"))
+    {
+        return false;
+    }
+    const part = std.fmt.parseInt(u32, tail[1..6], 10) catch return false;
+    _ = std.fmt.parseInt(u32, tail[10..15], 10) catch return false;
+    return part > 1;
+}
+
+/// The part count if `path` names the first part of a split GGUF (`...-00001-of-00003.gguf`).
+pub fn splitCount(path: []const u8) ?u32
+{
+    const name = std.fs.path.basename(path);
+    if (!std.mem.endsWith(u8, name, ".gguf") or name.len < "-00001-of-00002.gguf".len)
+    {
+        return null;
+    }
+    const tail = name[name.len - "-00001-of-00002.gguf".len ..];
+    if (!std.mem.startsWith(u8, tail, "-00001-of-"))
+    {
+        return null;
+    }
+    const n = std.fmt.parseInt(u32, tail[10..15], 10) catch return null;
+    return if (n >= 2) n else null;
 }
 
 /// llama.cpp splits a large GGUF so that the first part holds the metadata and
@@ -380,7 +475,7 @@ fn addSplitMetadata(gpa: std.mem.Allocator, path: []const u8, h: *gguf.Header) !
     }
     const first = try splitPart(gpa, path, 1);
     defer gpa.free(first);
-    const f = try File.open(first);
+    const f = try File.openSingle(first);
     defer f.close();
     var meta = try readGgufHeader(gpa, f);
     defer meta.h.deinit(gpa);
@@ -400,6 +495,10 @@ fn addSplitMetadata(gpa: std.mem.Allocator, path: []const u8, h: *gguf.Header) !
 /// Reads as much of the file start as the header needs and builds the model.
 /// For a split GGUF, `path` names the part with the tensors.
 pub fn openModel(gpa: std.mem.Allocator, path: []const u8, file: File, config_path: ?[]const u8) !ModelState {
+    if (file.shards.len > 0 and !file.isFolder())
+    {
+        return openSplitGguf(gpa, file);
+    }
     if (file.shards.len > 0)
     {
         const hf = try hf_model.open(gpa, path, file);
@@ -433,6 +532,75 @@ pub fn openModel(gpa: std.mem.Allocator, path: []const u8, file: File, config_pa
     });
     defer gpa.free(config);
     return .{ .kind = "safetensors (ModelOpt NVFP4)", .model = try loader.Model.fromSafetensors(gpa, h, config), .prefix = prefix, .st_header = h };
+}
+
+/// A GGUF split over parts as one header: the first part's keys, and every part's
+/// tensors at their offsets in the parts' shared offset space.
+fn openSplitGguf(gpa: std.mem.Allocator, file: File) !ModelState {
+    const n = file.shards.len;
+    const prefixes = try gpa.alloc([]u8, n);
+    defer gpa.free(prefixes);
+    var got: usize = 0;
+    defer for (prefixes[0..got]) |p|
+    {
+        gpa.free(p);
+    };
+    var headers: std.ArrayList(gguf.Header) = .empty;
+    defer
+    {
+        for (headers.items) |*h|
+        {
+            h.deinit(gpa);
+        }
+        headers.deinit(gpa);
+    }
+    var kv_count: usize = 0;
+    var tensor_count: usize = 0;
+    for (file.shards) |sh|
+    {
+        const part: File = .{ .fd = sh.fd, .bytes = sh.bytes };
+        const r = try readGgufHeader(gpa, part);
+        prefixes[got] = r.prefix;
+        got += 1;
+        try headers.append(gpa, r.h);
+        kv_count += r.h.kvs.len;
+        tensor_count += r.h.tensors.len;
+    }
+    const first = headers.items[0];
+    if (first.getString("general.architecture") == null or (first.getInt("split.count") orelse 0) != n)
+    {
+        return error.BadSplit;
+    }
+    if (first.getInt("split.tensors.count")) |all|
+    {
+        if (all != tensor_count)
+        {
+            return error.BadSplit;
+        }
+    }
+    const kvs = try gpa.alloc(gguf.KV, kv_count);
+    errdefer gpa.free(kvs);
+    const tensors = try gpa.alloc(gguf.TensorInfo, tensor_count);
+    errdefer gpa.free(tensors);
+    var k: usize = 0;
+    var t: usize = 0;
+    for (headers.items, 0..) |h, i|
+    {
+        @memcpy(kvs[k..][0..h.kvs.len], h.kvs);
+        k += h.kvs.len;
+        for (h.tensors) |ti|
+        {
+            tensors[t] = ti;
+            tensors[t].offset += shardBase(i);
+            t += 1;
+        }
+    }
+    const h: gguf.Header = .{ .version = first.version, .kvs = kvs, .tensors = tensors, .alignment = first.alignment, .data_offset = first.data_offset };
+    const model = try loader.Model.fromGguf(gpa, h);
+    const rest = try gpa.dupe([]u8, prefixes[1..]);
+    const prefix = prefixes[0];
+    got = 0;
+    return .{ .kind = "GGUF (split)", .model = model, .prefix = prefix, .gguf_header = h, .part_prefixes = rest };
 }
 
 pub fn describe(m: loader.Model, path: []const u8, kind: []const u8) void {
@@ -611,12 +779,24 @@ pub const IndexProgress = struct {
     total: std.atomic.Value(u64) = .init(0),
 };
 
-/// Writes `path`.tfsum, the CRC32C of every expert weight, reading one stacked
+/// The experts one rank holds, for a share's index (TASK-55).
+pub const Owned = struct { owner: []const u8, rank: u8 };
+
+/// Writes `path`.tfsum, the CRC32C of every expert weight (or only `only`'s), reading one stacked
 /// tensor at a time. The index appears only once whole, so a half-written one is never loaded.
-pub fn writeIndex(gpa: std.mem.Allocator, path: [:0]const u8, file: File, m: loader.Model, progress: ?*IndexProgress) !struct { weights: usize, bytes: u64, ns: u64 } {
+pub fn writeIndex(gpa: std.mem.Allocator, path: [:0]const u8, file: File, m: loader.Model, progress: ?*IndexProgress, only: ?Owned) !struct { weights: usize, bytes: u64, ns: u64 } {
     var total: u64 = 0;
+    var kept: usize = 0;
     for (m.weights) |w|
     {
+        if (only) |o|
+        {
+            if (o.owner[w.expert] != o.rank)
+            {
+                continue;
+            }
+        }
+        kept += 1;
         for (w.parts) |r|
         {
             total += r.len;
@@ -633,9 +813,19 @@ pub fn writeIndex(gpa: std.mem.Allocator, path: [:0]const u8, file: File, m: loa
     const start = nowNs();
     var read: u64 = 0;
     var group: usize = 0;
+    var picked: std.ArrayList(loader.ExpertWeight) = .empty;
+    defer picked.deinit(gpa);
     while (group < m.layers * 3) : (group += 1)
     {
-        const ws = m.weights[group * m.experts ..][0..m.experts];
+        picked.clearRetainingCapacity();
+        for (m.weights[group * m.experts ..][0..m.experts]) |w|
+        {
+            if (only == null or only.?.owner[w.expert] == only.?.rank)
+            {
+                try picked.append(gpa, w);
+            }
+        }
+        const ws = picked.items;
         var plan = try loader.Plan.make(gpa, ws, alignment, max_gap, file.bytes);
         defer plan.deinit(gpa);
         if (plan.region_bytes > 0)
@@ -661,7 +851,7 @@ pub fn writeIndex(gpa: std.mem.Allocator, path: [:0]const u8, file: File, m: loa
         plat.deleteFile(tmp_path);
         return error.CannotWriteIndex;
     }
-    return .{ .weights = m.weights.len, .bytes = read, .ns = nowNs() - start };
+    return .{ .weights = kept, .bytes = read, .ns = nowNs() - start };
 }
 
 pub fn nowNs() u64 {
@@ -672,4 +862,115 @@ pub fn nowNs() u64 {
     var ts: c.timespec = undefined;
     _ = c.clock_gettime(c.CLOCK.MONOTONIC, &ts);
     return @as(u64, @intCast(ts.sec)) * std.time.ns_per_s + @as(u64, @intCast(ts.nsec));
+}
+
+/// Appends a GGUF u64 key to raw metadata bytes.
+fn appendU64Key(a: std.mem.Allocator, out: *std.ArrayList(u8), key: []const u8, v: u64) !void
+{
+    try out.appendSlice(a, std.mem.asBytes(&@as(u64, key.len)));
+    try out.appendSlice(a, key);
+    try out.appendSlice(a, std.mem.asBytes(&@as(u32, 10)));
+    try out.appendSlice(a, std.mem.asBytes(&v));
+}
+
+/// One part of a split GGUF made from `file`: the metadata `kv` (count `n_kv`), then `tensors` and their bytes.
+fn testPart(a: std.mem.Allocator, file: []const u8, h: gguf.Header, kv: []const u8, n_kv: u64, tensors: []const gguf.TensorInfo) ![]u8
+{
+    var out: std.ArrayList(u8) = .empty;
+    try out.appendSlice(a, "GGUF");
+    try out.appendSlice(a, std.mem.asBytes(&@as(u32, 3)));
+    try out.appendSlice(a, std.mem.asBytes(&@as(u64, tensors.len)));
+    try out.appendSlice(a, std.mem.asBytes(&n_kv));
+    try out.appendSlice(a, kv);
+    var rel: u64 = 0;
+    for (tensors) |t|
+    {
+        try out.appendSlice(a, std.mem.asBytes(&@as(u64, t.name.len)));
+        try out.appendSlice(a, t.name);
+        try out.appendSlice(a, std.mem.asBytes(&t.ndim));
+        for (t.dims[0..t.ndim]) |d|
+        {
+            try out.appendSlice(a, std.mem.asBytes(&d));
+        }
+        try out.appendSlice(a, std.mem.asBytes(&t.ggml_type));
+        try out.appendSlice(a, std.mem.asBytes(&rel));
+        rel = std.mem.alignForward(u64, rel + t.bytes, h.alignment);
+    }
+    try out.appendNTimes(a, 0, @intCast(std.mem.alignForward(u64, out.items.len, h.alignment) - out.items.len));
+    for (tensors) |t|
+    {
+        try out.appendSlice(a, file[@intCast(t.offset)..][0..@intCast(t.bytes)]);
+        try out.appendNTimes(a, 0, @intCast(std.mem.alignForward(u64, out.items.len, h.alignment) - out.items.len));
+    }
+    return out.items;
+}
+
+test "a GGUF split over two parts opens from its first part as one model" {
+    const gpa = std.testing.allocator;
+    var arena: std.heap.ArenaAllocator = .init(gpa);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const file = @embedFile("quant_tiny.gguf");
+    var h = try gguf.parse(gpa, file, file.len);
+    defer h.deinit(gpa);
+    var whole = try loader.Model.fromGguf(gpa, h);
+    defer whole.deinit(gpa);
+
+    // As llama.cpp's gguf-split writes it: the first part has the metadata and the first tensors.
+    const table = @intFromPtr(h.tensors[0].name.ptr) - @intFromPtr(file.ptr) - 8;
+    const half = h.tensors.len / 2;
+    var kv1: std.ArrayList(u8) = .empty;
+    try kv1.appendSlice(a, file[24..table]);
+    try appendU64Key(a, &kv1, "split.no", 0);
+    try appendU64Key(a, &kv1, "split.count", 2);
+    try appendU64Key(a, &kv1, "split.tensors.count", h.tensors.len);
+    var kv2: std.ArrayList(u8) = .empty;
+    try appendU64Key(a, &kv2, "split.no", 1);
+    try appendU64Key(a, &kv2, "split.count", 2);
+    try appendU64Key(a, &kv2, "split.tensors.count", h.tensors.len);
+    const parts = [_][]u8{
+        try testPart(a, file, h, kv1.items, h.kvs.len + 3, h.tensors[0..half]),
+        try testPart(a, file, h, kv2.items, 3, h.tensors[half..]),
+    };
+
+    const tmp = if (is_windows) plat.env("TEMP") orelse return error.SkipZigTest else "/tmp";
+    var paths: [2][:0]u8 = undefined;
+    for (&paths, parts, 1..) |*p, bytes, i|
+    {
+        p.* = try std.fmt.allocPrintSentinel(a, "{s}/tf-split-test-{d:0>5}-of-00002.gguf", .{ tmp, i }, 0);
+        try plat.writeFile(p.*, bytes);
+    }
+    defer for (paths) |p|
+    {
+        plat.deleteFile(p);
+    };
+    try std.testing.expectEqual(@as(?u32, 2), splitCount(paths[0]));
+    try std.testing.expectEqual(@as(?u32, null), splitCount(paths[1]));
+    try std.testing.expect(laterSplitPart(std.fs.path.basename(paths[1])));
+    try std.testing.expect(!laterSplitPart(std.fs.path.basename(paths[0])));
+
+    const f = try File.open(paths[0]);
+    defer f.close();
+    try std.testing.expectEqual(@as(usize, 2), f.shards.len);
+    try std.testing.expect(!f.isFolder());
+    var state = try openModel(gpa, paths[0], f, null);
+    defer state.deinit(gpa);
+    try std.testing.expectEqual(whole.weights.len, state.model.weights.len);
+    var later = false;
+    for (whole.weights, state.model.weights) |w0, w1|
+    {
+        for (w0.parts, w1.parts) |r0, r1|
+        {
+            try std.testing.expectEqual(r0.len, r1.len);
+            if (r1.len == 0)
+            {
+                continue;
+            }
+            later = later or shardOf(r1.offset) == 1;
+            const got = try a.alloc(u8, @intCast(r1.len));
+            try f.readAt(r1.offset, got);
+            try std.testing.expectEqualSlices(u8, file[@intCast(r0.offset)..][0..@intCast(r0.len)], got);
+        }
+    }
+    try std.testing.expect(later); // some experts are in the second part
 }

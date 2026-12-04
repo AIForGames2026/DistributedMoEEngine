@@ -52,6 +52,18 @@ pub const GENERIC_READ: DWORD = 0x80000000;
 pub const GENERIC_WRITE: DWORD = 0x40000000;
 pub const FILE_SHARE_READ: DWORD = 0x1;
 pub const CREATE_ALWAYS: DWORD = 2;
+pub const OPEN_ALWAYS: DWORD = 4;
+pub const FSCTL_SET_SPARSE: DWORD = 0x900C4;
+pub const FileEndOfFileInfo: c_int = 6;
+
+pub const FILE_END_OF_FILE_INFO = extern struct {
+    end: i64,
+};
+
+pub extern "kernel32" fn DeviceIoControl(h: HANDLE, code: DWORD, in: ?*const anyopaque, in_len: DWORD, out: ?*anyopaque, out_len: DWORD, returned: ?*DWORD, overlapped: ?*OVERLAPPED) callconv(.winapi) BOOL;
+pub extern "kernel32" fn SetFileInformationByHandle(h: HANDLE, class: c_int, info: *anyopaque, len: DWORD) callconv(.winapi) BOOL;
+pub extern "kernel32" fn GetCompressedFileSizeW(name: [*:0]const u16, high: *DWORD) callconv(.winapi) DWORD;
+pub extern "kernel32" fn FlushFileBuffers(h: HANDLE) callconv(.winapi) BOOL;
 pub const OPEN_EXISTING: DWORD = 3;
 pub const FILE_ATTRIBUTE_NORMAL: DWORD = 0x80;
 

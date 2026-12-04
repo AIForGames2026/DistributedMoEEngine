@@ -84,6 +84,74 @@ pub fn listenTcp(addr: u32, port: u16, backlog: c_int) !Fd
     return fd;
 }
 
+extern "ws2_32" fn getsockopt(s: win32.SOCKET, level: c_int, name: c_int, value: *anyopaque, len: *c_int) callconv(.winapi) c_int;
+
+/// Connects to `addr` (network byte order) and `port`, giving up after `timeout_ms`, as for a peer
+/// behind NAT whose packets go nowhere (TASK-57). The socket blocks again once connected.
+pub fn connectWithin(addr: u32, port: u16, timeout_ms: c_int) !Fd
+{
+    try startup();
+    if (is_windows)
+    {
+        const fd = win32.socket(ws.AF.INET, ws.SOCK.STREAM, ws.IPPROTO.TCP);
+        if (fd == win32.INVALID_SOCKET)
+        {
+            return error.SystemResources;
+        }
+        errdefer close(fd);
+        var one: c_ulong = 1;
+        _ = ioctlsocket(fd, FIONBIO, &one);
+        const sa: ws.sockaddr.in = .{ .port = std.mem.nativeToBig(u16, port), .addr = addr };
+        if (win32.connect(fd, &sa, @sizeOf(ws.sockaddr.in)) != 0 and win32.WSAGetLastError() != WSAEWOULDBLOCK)
+        {
+            return error.ConnectionRefused;
+        }
+        var pfd = [1]PollFd{.{ .fd = fd, .events = POLL_OUT, .revents = 0 }};
+        if (win32.WSAPoll(&pfd, 1, timeout_ms) <= 0 or pfd[0].revents & POLL_OUT == 0)
+        {
+            return error.ConnectTimeout;
+        }
+        var soerr: c_int = 0;
+        var len: c_int = @sizeOf(c_int);
+        if (getsockopt(fd, ws.SOL.SOCKET, ws.SO.ERROR, &soerr, &len) != 0 or soerr != 0)
+        {
+            return error.ConnectionRefused;
+        }
+        var zero: c_ulong = 0;
+        _ = ioctlsocket(fd, FIONBIO, &zero);
+        const nd: c_int = 1;
+        _ = win32.setsockopt(fd, ws.IPPROTO.TCP, ws.TCP.NODELAY, &nd, @sizeOf(c_int));
+        return fd;
+    }
+    const fd = c.socket(c.AF.INET, c.SOCK.STREAM | c.SOCK.CLOEXEC | c.SOCK.NONBLOCK, 0);
+    if (fd < 0)
+    {
+        return error.SystemResources;
+    }
+    errdefer _ = c.close(fd);
+    var sa: c.sockaddr.in = .{ .port = std.mem.nativeToBig(u16, port), .addr = addr };
+    if (c.connect(fd, @ptrCast(&sa), @sizeOf(c.sockaddr.in)) != 0 and c._errno().* != @intFromEnum(c.E.INPROGRESS))
+    {
+        return error.ConnectionRefused;
+    }
+    var pfd = [1]PollFd{.{ .fd = fd, .events = POLL_OUT, .revents = 0 }};
+    if (c.poll(&pfd, 1, timeout_ms) <= 0)
+    {
+        return error.ConnectTimeout;
+    }
+    var soerr: c_int = 0;
+    var len: c.socklen_t = @sizeOf(c_int);
+    if (c.getsockopt(fd, c.SOL.SOCKET, c.SO.ERROR, @ptrCast(&soerr), &len) != 0 or soerr != 0)
+    {
+        return error.ConnectionRefused;
+    }
+    const flags = c.fcntl(fd, c.F.GETFL);
+    _ = c.fcntl(fd, c.F.SETFL, flags & ~@as(c_int, @bitCast(c.O{ .NONBLOCK = true })));
+    const nd: c_int = 1;
+    _ = c.setsockopt(fd, c.IPPROTO.TCP, c.TCP.NODELAY, &nd, @sizeOf(c_int));
+    return fd;
+}
+
 /// The port a socket is bound to, as for one listening on port 0.
 pub fn localPort(fd: Fd) ?u16
 {

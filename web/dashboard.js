@@ -251,6 +251,7 @@ function render(s) {
   renderRun(s);
   renderEndpoint(s);
   renderShare(s);
+  renderRebalance(s);
 }
 
 function renderShare(s) {
@@ -275,6 +276,52 @@ function renderShare(s) {
   $("shareverify").disabled = busy || !run || !run.model;
   $("sharemsg").textContent = run ? (run.model ? run.model + ": " : "") + run.message : "No share made since the dashboard started.";
   $("sharemsg").className = "message" + (run && run.failed ? " error" : "");
+}
+
+// A rebalance of a shared model (TASK-57): what it would move, and how it is going.
+function renderRebalance(s) {
+  const rb = s.rebalance;
+  const busy = !!(rb && rb.busy);
+  $("rbplan").disabled = busy;
+  $("rbgo").disabled = busy;
+  if (!$("rbmodel").value && s.run.model) {
+    $("rbmodel").placeholder = s.run.model;
+  }
+  if (!rb) {
+    $("rbmsg").textContent = "";
+    return;
+  }
+  const steps = rb.steps > 1 ? ", step " + rb.step + " of " + rb.steps : "";
+  $("rbmsg").textContent = rb.model + steps + ": " + rb.message;
+  $("rbmsg").className = "message" + (rb.failed ? " error" : "");
+}
+
+function rebalanceBody(dry) {
+  const model = $("rbmodel").value.trim() || $("rbmodel").placeholder;
+  const list = $("rbnodes").value.split(",").map((n) => n.trim()).filter((n) => n);
+  const body = { model, dry };
+  if (list.length > 0) {
+    body.nodes = list;
+  }
+  return body;
+}
+
+function planText(p) {
+  const cost = p.cost_now >= 0 ? "; expected cost per expert call " + p.cost_now.toFixed(2) + " now, " + p.cost_new.toFixed(2) + " after" : "";
+  const moves = p.nodes.filter((n) => n.in > 0 || n.out > 0).map((n) => n.name + " takes " + size(n.in) + " and gives " + size(n.out) + (n.after ? "" : " (leaves)"));
+  const head = p.units === 0 && p.bytes === 0 ? "Nothing would move" : "Would move " + p.units + " units, " + size(p.bytes) + ", in " + p.steps + " step" + (p.steps === 1 ? "" : "s");
+  return head + cost + (moves.length ? ". " + moves.join("; ") + "." : ".");
+}
+
+async function rebalanceAct(dry) {
+  $("rberror").textContent = "";
+  try {
+    const p = await api("/api/shares/rebalance", rebalanceBody(dry));
+    $("rbplanmsg").textContent = planText(p);
+  } catch (e) {
+    $("rberror").textContent = e.message;
+  }
+  refresh();
 }
 
 async function shareAct(path, body) {
@@ -608,6 +655,8 @@ $("sharego").addEventListener("click", () => {
   shareAct("/api/shares", { repo: $("sharerepo").value.trim(), file: $("sharefile").value.trim(), revision: $("sharerev").value.trim() || "main", source: $("sharesource").value, nodes });
 });
 $("shareverify").addEventListener("click", () => shareAct("/api/shares/verify", {}));
+$("rbplan").addEventListener("click", () => rebalanceAct(true));
+$("rbgo").addEventListener("click", () => rebalanceAct(false));
 
 $("send").addEventListener("click", async () => {
   const text = $("prompt").value.trim();

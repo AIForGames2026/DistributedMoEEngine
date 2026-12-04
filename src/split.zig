@@ -840,7 +840,7 @@ pub const SplitMoe = struct {
             const p = &self.peers[owner[e] - 1];
             for (0..chunks) |ch|
             {
-                const flags: u16 = if (last[owner[e] - 1] == s) wire.flag_last else 0;
+                const flags: u16 = wire.flag_marks | if (last[owner[e] - 1] == s) wire.flag_last else 0;
                 self.pkt.header = .{ .token_id = s, .generation = 0, .src_rank = 0, .layer = @intCast(layer), .expert = @intCast(e), .flags = flags, .gate_weight = w[s], .payload_len = 0 };
                 try wire.encodeChunk(self.pkt, self.enc, x[(s / k) * d ..][0..d], ch);
                 var blocked = false;
@@ -1268,6 +1268,10 @@ pub const Server = struct {
                 return error.BadDispatch;
             }
             const chunks = wire.chunkCount(wire.encodingOf(hdr), d);
+            if (hdr.flags & wire.flag_marks != 0)
+            {
+                marked = true;
+            }
             if (have == 0)
             {
                 // A call of another layer, or no room: run the gathered ones first.

@@ -1,0 +1,2 @@
+04:44:36 busy step 1 of 1: moving 156 units, 1.04 GB, while the model keeps serving
+04:44:41 idle done: 156 units, 1.04 GB moved in 1 step: 0.00 GB from peers, 0.00 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check and came from another source

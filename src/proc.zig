@@ -213,12 +213,18 @@ fn tailFrom(gpa: std.mem.Allocator, bytes: []const u8, start: usize) ![]u8
 /// end instead of trusting the size, which is 0 for /proc and /sys files.
 pub fn readSmall(gpa: std.mem.Allocator, path: []const u8) ?[]u8
 {
+    return readUpTo(gpa, path, 1 << 20);
+}
+
+/// The file's first `max` bytes, or all of it if shorter; null if it cannot be opened.
+pub fn readUpTo(gpa: std.mem.Allocator, path: []const u8, max: usize) ?[]u8
+{
     if (is_windows)
     {
         const h = win32.openFile(path, win32.GENERIC_READ, win32.OPEN_EXISTING) orelse return null;
         defer _ = win32.CloseHandle(h);
         var wout: std.ArrayList(u8) = .empty;
-        while (wout.items.len < 1 << 20)
+        while (wout.items.len < max)
         {
             wout.ensureUnusedCapacity(gpa, 16 << 10) catch break;
             const n = win32.readAt(h, wout.items.len, wout.unusedCapacitySlice()) orelse break;
@@ -239,7 +245,7 @@ pub fn readSmall(gpa: std.mem.Allocator, path: []const u8) ?[]u8
     }
     defer _ = c.close(fd);
     var out: std.ArrayList(u8) = .empty;
-    while (out.items.len < 1 << 20)
+    while (out.items.len < max)
     {
         out.ensureUnusedCapacity(gpa, 16 << 10) catch break;
         const n = c.read(fd, out.unusedCapacitySlice().ptr, out.unusedCapacitySlice().len);

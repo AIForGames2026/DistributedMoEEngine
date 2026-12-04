@@ -1,0 +1,16 @@
+load: non-expert weights and 0 of 1024 experts held, 0.51 GB in 0.12 s, expert CRC32C OK
+gpu: NVIDIA GB10 (compute 12.1), weights used in place (shared memory) (0.51 GB in 0.01 s)
+tcp: expert cache: 64 slots (0.43 GB), 2 loader threads, 0 experts of layers below 1 loaded and kept in 0.01 s; cached experts run on the GPU
+tcp: context 256 tokens + 24 generated, chunks of 64; KV cache all in memory, f32, 262144 bytes per token: 0.08 GB in memory (all of it would be 0.07 GB), GPU attention on
+tcp: prefill 64 of 256 positions, 1.7 s
+tcp: prefill 128 of 256 positions, 2.1 s
+tcp: prefill 192 of 256 positions, 2.3 s
+tcp: prefill time: projections 0.1 s, QK norm and rope 0.0 s, attention 0.0 s, Gated DeltaNet 0.0 s, output 0.1 s, router 0.0 s, experts 2.3 s, LM head 0.0 s
+tcp: decode time: projections 0.1 s, QK norm and rope 0.0 s, attention 0.0 s, Gated DeltaNet 0.0 s, output 0.0 s, router 0.0 s, experts 0.2 s, LM head 0.0 s
+tcp: time to first token 2.509 s (102 tokens/s prefill); decode 0.015 s per token (68.40 tokens/s) over 23 steps from position 256; resident memory 1174 MB
+tcp: PASS: all 24 generated tokens and their logits match base.bin bit for bit
+tcp: 32915 expert calls sent to 2 peers, 2797 run locally; payload f32
+tcp: rank 1 (127.0.0.1): 16554 expert calls
+tcp: rank 2 (127.0.0.1): 16361 expert calls
+tcp: expert cache: 388 expert calls: 85.8% already loaded, 0.0% loaded by a hint in time, 0.0% hinted but still loading, 14.2% missed; 666 calls set aside while others ran; 66.3 ms with nothing to run but loads; 55 loads (0 for hints, 0.37 GB, 2.71 ms each); 0 hinted experts evicted unused; 0 hints dropped as stale, 0 for a full queue
+tcp: heap: 173 allocations, 173 frees, peak 112.9 MB, 0 bytes still allocated at exit (balanced)

@@ -89,6 +89,8 @@ test {
     _ = @import("share.zig");
     _ = @import("fetch.zig");
     _ = @import("share_node.zig");
+    _ = @import("move.zig");
+    _ = @import("rebalance.zig");
     _ = @import("placement.zig");
     _ = @import("olmoe.zig");
     _ = @import("kv_format.zig");

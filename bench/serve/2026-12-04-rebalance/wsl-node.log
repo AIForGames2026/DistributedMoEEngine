@@ -1,0 +1,12 @@
+node: wsl, engine /home/luke/tfs-scratch/out57/bin/tfswarm, models in /home/luke/t57wsl/models, dashboard 127.0.0.1:47388
+node: serving share pieces to peers on port 47323
+node: linked to the dashboard as wsl
+move olmoe-1b-7b-0924-instruct-q8_0.gguf: fetching 157 units, 1.04 GB, from 2 peers, the dashboard or Hugging Face
+move olmoe-1b-7b-0924-instruct-q8_0.gguf: peer n1 at 127.0.0.1:47321 cannot be reached (ConnectionRefused); its units come from the next source
+move olmoe-1b-7b-0924-instruct-q8_0.gguf: peer n1 did not give unit 2147483648: ConnectionRefused
+move olmoe-1b-7b-0924-instruct-q8_0.gguf: peer n2 at 127.0.0.1:47322 cannot be reached (ConnectionRefused); its units come from the next source
+move olmoe-1b-7b-0924-instruct-q8_0.gguf: peer n2 did not give unit 700: ConnectionRefused
+move olmoe-1b-7b-0924-instruct-q8_0.gguf: hashing the new share's 12 pieces
+move olmoe-1b-7b-0924-instruct-q8_0.gguf: prepared: 0.00 GB from peers, 1.04 GB from the dashboard, 0.00 GB from Hugging Face, 0 units failed a check
+move olmoe-1b-7b-0924-instruct-q8_0.gguf: committed: rank 3 of 4, 1.04 GB held, 0.00 GB freed
+node: link to the dashboard ended: LinkClosed

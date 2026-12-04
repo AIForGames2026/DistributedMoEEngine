@@ -784,6 +784,8 @@ pub const IndexProgress = struct {
 pub const Owned = struct {
     owner: []const u8,
     rank: u8,
+    /// Writes `.tfsum.next`, which a rebalance puts in place when it commits (TASK-57).
+    next: bool = false,
 
     fn has(self: Owned, m: loader.Model, w: loader.ExpertWeight) bool
     {
@@ -852,7 +854,8 @@ pub fn writeIndex(gpa: std.mem.Allocator, path: [:0]const u8, file: File, m: loa
             p.done.store(read, .monotonic);
         }
     }
-    const sum_path = try std.fmt.allocPrintSentinel(gpa, "{s}.tfsum", .{path}, 0);
+    const ext: []const u8 = if (only != null and only.?.next) ".tfsum.next" else ".tfsum";
+    const sum_path = try std.fmt.allocPrintSentinel(gpa, "{s}{s}", .{ path, ext }, 0);
     defer gpa.free(sum_path);
     const tmp_path = try std.fmt.allocPrintSentinel(gpa, "{s}.tfsum.{d}.tmp", .{ path, plat.pid() }, 0); // a dashboard and agent may share a folder
     defer gpa.free(tmp_path);

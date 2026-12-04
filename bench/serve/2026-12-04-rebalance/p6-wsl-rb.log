@@ -1,0 +1,21 @@
+04:37:29 busy step 1 of 1: moving 157 units, 1.05 GB, while the model keeps serving
+04:37:49 busy step 1 of 1: 0.04 of 1.04 GB checked; 0.00 GB from peers, 0.04 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check
+04:38:09 busy step 1 of 1: 0.10 of 1.04 GB checked; 0.00 GB from peers, 0.10 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check
+04:38:29 busy step 1 of 1: 0.16 of 1.04 GB checked; 0.00 GB from peers, 0.16 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check
+04:38:49 busy step 1 of 1: 0.21 of 1.04 GB checked; 0.00 GB from peers, 0.21 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check
+04:39:09 busy step 1 of 1: 0.27 of 1.04 GB checked; 0.00 GB from peers, 0.27 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check
+04:39:29 busy step 1 of 1: 0.32 of 1.04 GB checked; 0.00 GB from peers, 0.32 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check
+04:39:49 busy step 1 of 1: 0.37 of 1.04 GB checked; 0.00 GB from peers, 0.37 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check
+04:40:09 busy step 1 of 1: 0.43 of 1.04 GB checked; 0.00 GB from peers, 0.43 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check
+04:40:29 busy step 1 of 1: 0.48 of 1.04 GB checked; 0.00 GB from peers, 0.48 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check
+04:40:49 busy step 1 of 1: 0.54 of 1.04 GB checked; 0.00 GB from peers, 0.54 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check
+04:41:09 busy step 1 of 1: 0.59 of 1.04 GB checked; 0.00 GB from peers, 0.59 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check
+04:41:29 busy step 1 of 1: 0.64 of 1.04 GB checked; 0.00 GB from peers, 0.64 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check
+04:41:49 busy step 1 of 1: 0.70 of 1.04 GB checked; 0.00 GB from peers, 0.70 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check
+04:42:09 busy step 1 of 1: 0.76 of 1.04 GB checked; 0.00 GB from peers, 0.76 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check
+04:42:29 busy step 1 of 1: 0.81 of 1.04 GB checked; 0.00 GB from peers, 0.81 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check
+04:42:49 busy step 1 of 1: 0.86 of 1.04 GB checked; 0.00 GB from peers, 0.86 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check
+04:43:09 busy step 1 of 1: 0.92 of 1.04 GB checked; 0.00 GB from peers, 0.92 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check
+04:43:29 busy step 1 of 1: 0.96 of 1.04 GB checked; 0.00 GB from peers, 0.96 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check
+04:43:49 busy step 1 of 1: 1.02 of 1.04 GB checked; 0.00 GB from peers, 1.02 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check
+04:44:09 idle done: 157 units, 1.05 GB moved in 1 step: 0.00 GB from peers, 1.04 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check and came from another source

@@ -205,6 +205,25 @@ main.single { grid-template-columns: minmax(0, 1fr); max-width: 760px; }
       </div>
       <div class="message" id="sharemsg"></div>
     </section>
+
+    <section>
+      <h2>Rebalance a share <span class="sub">only what moves is copied, mostly from node to node</span></h2>
+      <div class="form">
+        <label class="wide">Shared model
+          <input id="rbmodel" placeholder="olmoe-1b-7b-0924-instruct-q8_0.gguf">
+        </label>
+        <label class="wide">Nodes after, in rank order (empty keeps today's; add one to join, leave one out to remove it)
+          <input id="rbnodes" placeholder="spark-a, spark-b">
+        </label>
+      </div>
+      <div class="row">
+        <button id="rbplan">Plan</button>
+        <button class="primary" id="rbgo">Rebalance</button>
+        <span id="rberror" class="error"></span>
+      </div>
+      <div class="message" id="rbplanmsg"></div>
+      <div class="message" id="rbmsg"></div>
+    </section>
   </div>
 
   <div class="col">

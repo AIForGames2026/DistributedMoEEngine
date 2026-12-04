@@ -188,6 +188,10 @@ pub const flag_prefetch: u16 = 1 << 6;
 /// so the rank runs the layer's calls in one job however they arrive in time.
 pub const flag_last: u16 = 1 << 7;
 
+/// Bit 8 of `flags` (TASK-57): on every call from a router that sets `flag_last`, so the rank
+/// never runs calls on a pause, even before its first marked call; jobs then never depend on timing.
+pub const flag_marks: u16 = 1 << 8;
+
 pub fn isPrefetch(h: Header) bool
 {
     return h.flags & flag_prefetch != 0;
@@ -236,7 +240,7 @@ pub fn decodePayload(pkt: *const Packet, out: []f32) error{BadPayload}!void {
 
 fn decodeInto(pkt: *const Packet, out: []f32) error{BadPayload}!void {
     const enc = encodingOf(pkt.header);
-    if (pkt.header.flags & ~(@as(u16, 0x3F) | flag_last) != 0 or pkt.header.payload_len != out.len * enc.bytesPer() or out.len > enc.maxValues()) return error.BadPayload;
+    if (pkt.header.flags & ~(@as(u16, 0x3F) | flag_last | flag_marks) != 0 or pkt.header.payload_len != out.len * enc.bytesPer() or out.len > enc.maxValues()) return error.BadPayload;
     switch (enc) {
         .f32 => for (out, 0..) |*o, i| {
             o.* = @bitCast(std.mem.readInt(u32, pkt.payload[i * 4 ..][0..4], .little));

@@ -109,20 +109,8 @@ pub fn plan(a: std.mem.Allocator, files: []const PlanFile, m: loader.Model, rank
             {
                 continue;
             }
-            const base = mf.shardBase(mf.shardOf(part.offset));
-            const fi = for (files, 0..) |f, i|
-            {
-                if (f.base != null and f.base.? == base)
-                {
-                    break i;
-                }
-            } else return error.ConvertedExperts;
-            const local = part.offset - base;
-            if (local + part.len > files[fi].bytes)
-            {
-                return error.BadRange;
-            }
-            try runs[r][fi].append(a, .{ .offset = local, .len = part.len });
+            const at = try fileOf(files, part.offset, part.len);
+            try runs[r][at.file].append(a, .{ .offset = at.offset, .len = part.len });
         }
     }
     for (runs) |per|
@@ -207,6 +195,120 @@ pub fn plan(a: std.mem.Allocator, files: []const PlanFile, m: loader.Model, rank
         out.* = segs.items;
     }
     return .{ .pieces = pieces, .relay = relay };
+}
+
+/// The file holding [offset, offset + len) of the model's offset space, and the offset in it.
+fn fileOf(files: []const PlanFile, offset: u64, len: u64) !struct { file: u32, offset: u64 }
+{
+    const base = mf.shardBase(mf.shardOf(offset));
+    const fi = for (files, 0..) |f, i|
+    {
+        if (f.base != null and f.base.? == base)
+        {
+            break i;
+        }
+    } else return error.ConvertedExperts;
+    const local = offset - base;
+    if (local + len > files[fi].bytes)
+    {
+        return error.BadRange;
+    }
+    return .{ .file = @intCast(fi), .offset = local };
+}
+
+/// Every unit of a share (TASK-57): each (layer, expert)'s ranges in weight order, then
+/// each file's header, or a small file whole.
+pub fn units(a: std.mem.Allocator, files: []const PlanFile, m: loader.Model) ![]share.Unit
+{
+    const lists = try a.alloc(std.ArrayList(share.Range), m.layers * m.experts);
+    @memset(lists, .empty);
+    for (m.weights) |w|
+    {
+        for (w.parts) |part|
+        {
+            if (part.len == 0)
+            {
+                continue;
+            }
+            const at = try fileOf(files, part.offset, part.len);
+            try lists[w.layer * m.experts + w.expert].append(a, .{ .file = at.file, .offset = at.offset, .len = part.len });
+        }
+    }
+    var out: std.ArrayList(share.Unit) = .empty;
+    for (lists, 0..) |l, k|
+    {
+        if (l.items.len > 0)
+        {
+            try out.append(a, .{ .key = @intCast(k), .ranges = l.items });
+        }
+    }
+    for (files, 0..) |f, fi|
+    {
+        const len = if (f.base == null) f.bytes else @min(f.header, f.bytes);
+        if (len > 0)
+        {
+            const r = try a.alloc(share.Range, 1);
+            r[0] = .{ .file = @intCast(fi), .offset = 0, .len = len };
+            try out.append(a, .{ .key = share.file_unit | @as(u32, @intCast(fi)), .ranges = r });
+        }
+    }
+    return out.items;
+}
+
+/// Pieces covering `have` and `add` but not `drop`, sorted and merged; hashes are left out.
+pub fn pieceUnion(a: std.mem.Allocator, have: []const share.Piece, add: []const share.Range, drop: []const share.Range, files: usize) ![]share.Piece
+{
+    var out: std.ArrayList(share.Piece) = .empty;
+    for (0..files) |fi|
+    {
+        var runs: std.ArrayList(Run) = .empty;
+        for (have) |p|
+        {
+            if (p.file == fi)
+            {
+                try runs.append(a, .{ .offset = p.offset, .len = p.len });
+            }
+        }
+        for (add) |r|
+        {
+            if (r.file == fi)
+            {
+                try runs.append(a, .{ .offset = r.offset, .len = r.len });
+            }
+        }
+        mergeRuns(&runs);
+        var cut: std.ArrayList(Run) = .empty;
+        for (drop) |r|
+        {
+            if (r.file == fi)
+            {
+                try cut.append(a, .{ .offset = r.offset, .len = r.len });
+            }
+        }
+        mergeRuns(&cut);
+        for (runs.items) |run|
+        {
+            var at = run.offset;
+            const end = run.offset + run.len;
+            for (cut.items) |d|
+            {
+                if (d.offset + d.len <= at or d.offset >= end)
+                {
+                    continue;
+                }
+                if (d.offset > at)
+                {
+                    try out.append(a, .{ .file = @intCast(fi), .offset = at, .len = d.offset - at });
+                }
+                at = @max(at, d.offset + d.len);
+            }
+            if (at < end)
+            {
+                try out.append(a, .{ .file = @intCast(fi), .offset = at, .len = end - at });
+            }
+        }
+    }
+    return out.items;
 }
 
 fn addSegment(a: std.mem.Allocator, segs: *std.ArrayList(Segment), s: Segment) !void
@@ -763,6 +865,27 @@ pub const Job = struct {
         try self.writeRecord();
         self.say("verified: {d:.2} GB held on disk", .{@as(f64, @floatFromInt(self.rec.heldBytes())) / 1e9});
         self.setPhase(.verified);
+    }
+
+    /// Hashes the units the dashboard asks for at a seal (TASK-57), each one held whole here.
+    pub fn hashUnits(self: *Job, a: std.mem.Allocator, asked: []const share.Unit) ![]share.Unit
+    {
+        try self.openFiles();
+        defer self.closeFiles();
+        const buf = try a.alloc(u8, 4 << 20);
+        const out = try a.alloc(share.Unit, asked.len);
+        for (asked, out) |u, *o|
+        {
+            for (u.ranges) |r|
+            {
+                if (!self.rec.covers(r.file, r.offset, r.len))
+                {
+                    return error.NotHeld;
+                }
+            }
+            o.* = .{ .key = u.key, .kind = .hashed, .sha256 = try share.hashUnit(self.out, u, buf) };
+        }
+        return out;
     }
 
     /// The job as JSON, for a report.

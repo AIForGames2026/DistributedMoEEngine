@@ -27,6 +27,7 @@
 //!   POST /api/stop                                               (signed in)
 //!   POST /api/shares             {"repo", "revision", "file", "nodes", "source"}  (signed in, TASK-55)
 //!   POST /api/shares/verify      runs the share's relay again    (signed in)
+//!   POST /api/shares/rebalance   {"model", "nodes", "dry"}       (signed in, TASK-57)
 //!   GET  /live, /telemetry       the router's live diagram       (signed in)
 //!   GET  /api/settings, POST /api/settings, POST /api/restart  (signed in, TASK-44)
 //!   POST /api/login-link         a one-time sign-in link        (admin token, not from a page)
@@ -55,6 +56,8 @@ const fetch = @import("fetch.zig");
 const mf = @import("model_file.zig");
 const loader = @import("loader.zig");
 const placement = @import("placement.zig");
+const move = @import("move.zig");
+const rebalance = @import("rebalance.zig");
 const build_options = @import("build_options");
 
 const page_html = @embedFile("dashboard.html");
@@ -106,6 +109,8 @@ const Node = struct {
     seen_ns: u64 = 0,
     /// The kernel's round trip on its link, for the placement planner.
     rtt_us: u32 = 0,
+    /// Units it sent with its last seal answer (TASK-57), packed.
+    units: std.ArrayList(u8) = .empty,
 
     fn name(self: *const Node) []const u8
     {
@@ -157,6 +162,12 @@ const State = struct {
     stop_requested: bool = false,
     restart_requested: bool = false,
     router_pid: ?i32 = null,
+    /// A rebalance is switching placements: `/v1` requests wait instead of failing (TASK-57).
+    switching: bool = false,
+    /// `/v1` requests under way, which a switch lets finish before it stops the ranks.
+    in_flight: u32 = 0,
+    /// The last load's request, to load again on the new placement after a rebalance.
+    last_load: ?[]u8 = null,
 
     fn lock(self: *State) void
     {
@@ -543,6 +554,30 @@ fn nodeConn(fd: sock.Fd, addr: u32) void
             continue;
         }
         n.seen_ns = proc.monoNs();
+        if (f.?.kind == .units)
+        {
+            n.units.appendSlice(gpa, f.?.body) catch {};
+            state.unlock();
+            continue;
+        }
+        if (f.?.kind == .want and validJson(f.?.body))
+        {
+            state.unlock();
+            const who = gpa.dupe(u8, name) catch continue;
+            const body = gpa.dupe(u8, f.?.body) catch
+            {
+                gpa.free(who);
+                continue;
+            };
+            const t = std.Thread.spawn(.{}, wantMain, .{ who, body }) catch
+            {
+                gpa.free(who);
+                gpa.free(body);
+                continue;
+            };
+            t.detach();
+            continue;
+        }
         if (f.?.kind == .answer and validJson(f.?.body))
         {
             if (gpa.dupe(u8, f.?.body) catch null) |cp|
@@ -601,6 +636,25 @@ const Report = struct {
     gpu: ?[]const u8 = null,
     tiers: proc.Tiers = .{},
     limits: node_agent.Limits = .{},
+    peer_port: u16 = 0,
+    move_job: ?MoveReport = null,
+};
+
+/// A node's part in a rebalance, as it reports it (TASK-57).
+const MoveReport = struct {
+    model: []const u8 = "",
+    step: u32 = 0,
+    rank: u16 = 0,
+    ranks: u16 = 0,
+    phase: []const u8 = "",
+    done: u64 = 0,
+    total: u64 = 0,
+    peer: u64 = 0,
+    dashboard: u64 = 0,
+    hf: u64 = 0,
+    bad: u32 = 0,
+    @"unreachable": u32 = 0,
+    message: []const u8 = "",
 };
 
 fn parseReport(a: std.mem.Allocator, body: []const u8) ?Report
@@ -707,6 +761,8 @@ fn handle(a: std.mem.Allocator, fd: sock.Fd) !void
                 return sendOpenAiError(fd, 401, "This endpoint needs the API key as a Bearer token.", "authentication_error");
             }
         }
+        enterV1();
+        defer leaveV1();
         if (!routerUp())
         {
             return sendOpenAiError(fd, 503, "No model is loaded; load one from the dashboard first.", "server_error");
@@ -827,6 +883,10 @@ fn handle(a: std.mem.Allocator, fd: sock.Fd) !void
     if (std.mem.eql(u8, path, "/api/shares/verify"))
     {
         return verifyShare(fd);
+    }
+    if (std.mem.eql(u8, path, "/api/shares/rebalance"))
+    {
+        return startRebalance(a, fd, body);
     }
     if (std.mem.eql(u8, path, "/api/restart"))
     {
@@ -1156,6 +1216,11 @@ fn load(a: std.mem.Allocator, fd: sock.Fd, body: []const u8) !void
     handed = true;
     state.run = .starting;
     state.since_ns = proc.monoNs();
+    if (state.last_load) |old|
+    {
+        gpa_global.free(old);
+    }
+    state.last_load = gpa_global.dupe(u8, body) catch null;
     state.say("loading {s} on {d} process{s}", .{ plan.model, plan.nodes.len + 1, if (plan.nodes.len == 0) "" else "es" });
     return sendSimple(fd, 202, "application/json", "{\"ok\":true}", "");
 }
@@ -1675,6 +1740,48 @@ fn routerUp() bool
     return state.run == .running;
 }
 
+/// Counts a `/v1` request in, first waiting while a rebalance switches placements, up to three minutes.
+fn enterV1() void
+{
+    var waited: u32 = 0;
+    while (true) : (waited += 100)
+    {
+        state.lock();
+        if (!state.switching or waited >= 180_000)
+        {
+            state.in_flight += 1;
+            state.unlock();
+            return;
+        }
+        state.unlock();
+        proc.sleepMs(100);
+    }
+}
+
+fn leaveV1() void
+{
+    state.lock();
+    defer state.unlock();
+    state.in_flight -= 1;
+}
+
+/// Lets the `/v1` requests already under way finish, up to two minutes.
+fn drainV1() void
+{
+    var waited: u32 = 0;
+    while (waited < 120_000) : (waited += 100)
+    {
+        state.lock();
+        const n = state.in_flight;
+        state.unlock();
+        if (n == 0)
+        {
+            return;
+        }
+        proc.sleepMs(100);
+    }
+}
+
 /// The page's view of everything.
 fn stateJson(a: std.mem.Allocator) ![]const u8
 {
@@ -1744,6 +1851,8 @@ fn stateJson(a: std.mem.Allocator) ![]const u8
         }
         try out.appendSlice(a, "],\"share\":");
         try shareJson(a, &out);
+        try out.appendSlice(a, ",\"rebalance\":");
+        try rebalanceJson(a, &out);
         try out.print(a, ",\"run\":{{\"state\":\"{t}\",\"since_s\":{d:.1},\"message\":", .{ state.run, if (state.since_ns == 0) 0 else @as(f64, @floatFromInt(now - state.since_ns)) / 1e9 });
         try proc.jsonString(a, &out, state.message.items);
         const shown = state.pending orelse state.plan;
@@ -2233,6 +2342,9 @@ const ShareRun = struct {
     local: ?*share_node.Job = null,
     /// Each (layer, expert)'s rank, one digit each, from the placement planner (TASK-56).
     owners: []const u8 = "",
+    /// The same, one rank per entry, and every unit of the model with its ranges (TASK-57).
+    owner: []const u8 = &.{},
+    units: []share.Unit = &.{},
     busy: bool = true,
     failed: bool = false,
     message: std.ArrayList(u8) = .empty,
@@ -2582,6 +2694,7 @@ fn shareSteps(run: *ShareRun, revision: []const u8, file: []const u8) !void
     const ranks: u16 = @intCast(run.nodes.len + 1);
     const owner = try shareOwners(a, run, st.model, local_whole);
     run.owners = try placement.encodeOwners(a, owner);
+    run.owner = owner;
     const owners_path = try std.fmt.allocPrintSentinel(a, "{s}.owners", .{model_path}, 0);
     _ = plat.replaceFile(try std.fmt.allocPrintSentinel(a, "{s}.tmp", .{owners_path}, 0), owners_path, run.owners);
     const p = share_node.plan(a, run.files, st.model, ranks, owner) catch |err|
@@ -2593,6 +2706,7 @@ fn shareSteps(run: *ShareRun, revision: []const u8, file: []const u8) !void
         return err;
     };
     run.plan = p;
+    run.units = try share_node.units(a, run.files, st.model);
     // Rank 0's own share, unless the dashboard holds the whole model.
     if (!local_whole)
     {
@@ -2787,7 +2901,7 @@ fn sendTo(name: []const u8, kind: auth.Kind, body: []const u8) !void
     state.lock();
     const n = state.find(name);
     const cn = if (n) |x| x.conn else null;
-    if (n != null and kind != .piece)
+    if (n != null and kind != .piece and kind != .units and kind != .answer)
     {
         if (n.?.answer) |old|
         {
@@ -3196,8 +3310,22 @@ fn checkAndSeal(run: *ShareRun) !void
         }
     }
     run.say("the relay matches Hugging Face; sealing every share", .{});
-    for (run.nodes) |name|
+    var arena: std.heap.ArenaAllocator = .init(gpa_global);
+    defer arena.deinit();
+    const a = arena.allocator();
+    // Each node also hashes the (layer, expert)s it owns, for later transfers (TASK-57).
+    for (run.nodes, 1..) |name, r|
     {
+        state.lock();
+        if (state.find(name)) |n|
+        {
+            n.units.clearRetainingCapacity();
+        }
+        state.unlock();
+        for (try share.encodeUnits(a, try ownedUnits(a, run, @intCast(r)), auth.max_body)) |f|
+        {
+            try sendTo(name, .units, f);
+        }
         try sendTo(name, .seal, "{}");
     }
     if (run.local) |j|
@@ -3208,12 +3336,12 @@ fn checkAndSeal(run: *ShareRun) !void
             return err;
         };
     }
-    var arena: std.heap.ArenaAllocator = .init(gpa_global);
-    defer arena.deinit();
-    const a = arena.allocator();
+    // Rank 0 hashes its own (layer, expert)s, and every header and small file.
+    var hashes: std.ArrayList(share.UnitHash) = .empty;
+    try hashes.appendSlice(a, try hashLocal(a, run, try ownedUnits(a, run, 0)));
     const dir = try std.fmt.allocPrintSentinel(a, "{s}/shares", .{opts_global.log_dir}, 0);
     plat.makeDir(dir);
-    for (run.nodes) |name|
+    for (run.nodes, 1..) |name, r|
     {
         const ans = try waitAnswer(a, name, 60 * 60 * 1000);
         const A = struct { record: ?[]const u8 = null, @"error": ?[]const u8 = null };
@@ -3226,7 +3354,26 @@ fn checkAndSeal(run: *ShareRun) !void
         // The dashboard keeps each node's piece hashes for later transfers.
         const path = try std.fmt.allocPrintSentinel(a, "{s}/{s}.{s}.share", .{ dir, run.model, name }, 0);
         plat.writeFile(path, got.record orelse "") catch {};
+        state.lock();
+        const packed_units = if (state.find(name)) |n| a.dupe(u8, n.units.items) catch null else null;
+        state.unlock();
+        const units = try share.decodeUnits(a, packed_units orelse return error.OutOfMemory);
+        const asked = try ownedUnits(a, run, @intCast(r));
+        if (units.len != asked.len)
+        {
+            run.say("node {s} hashed {d} of its {d} units", .{ name, units.len, asked.len });
+            return error.NodeFailed;
+        }
+        for (units, asked) |u, w|
+        {
+            if (u.kind != .hashed or u.key != w.key)
+            {
+                return error.BadAnswer;
+            }
+            try hashes.append(a, .{ .key = u.key, .sha256 = u.sha256 });
+        }
     }
+    try writeMap(a, run, hashes.items);
     run.say("{s} is shared and verified on this machine and {d} node{s}; load it with the same nodes in the same order", .{ run.model, run.nodes.len, if (run.nodes.len == 1) "" else "s" });
 }
 
@@ -3248,4 +3395,1040 @@ fn shareJson(a: std.mem.Allocator, out: *std.ArrayList(u8)) !void
         try proc.jsonString(a, out, n);
     }
     try out.appendSlice(a, "]}");
+}
+
+/// The units rank `r` holds in a new share, to hash at the seal: its (layer, expert)s, and for rank 0 every header and small file.
+fn ownedUnits(a: std.mem.Allocator, run: *ShareRun, r: u16) ![]share.Unit
+{
+    var out: std.ArrayList(share.Unit) = .empty;
+    for (run.units) |u|
+    {
+        const mine = if (u.key & share.file_unit != 0) r == 0 else run.owner[u.key] == r;
+        if (mine)
+        {
+            var cu = u;
+            cu.kind = .hash;
+            try out.append(a, cu);
+        }
+    }
+    return out.items;
+}
+
+/// Hashes units from rank 0's files: its share, or the whole model.
+fn hashLocal(a: std.mem.Allocator, run: *ShareRun, units: []const share.Unit) ![]share.UnitHash
+{
+    const files = try a.alloc(?mf.File, run.entries.len);
+    @memset(files, null);
+    defer for (files) |f|
+    {
+        if (f) |x|
+        {
+            x.close();
+        }
+    };
+    const buf = try a.alloc(u8, 4 << 20);
+    const out = try a.alloc(share.UnitHash, units.len);
+    for (units, out) |u, *o|
+    {
+        var h = share.Sha256.init(.{});
+        for (u.ranges) |r|
+        {
+            if (files[r.file] == null)
+            {
+                files[r.file] = try mf.File.openSingle(try localPath(a, run, r.file));
+            }
+            var at = r.offset;
+            while (at < r.offset + r.len)
+            {
+                const n: usize = @intCast(@min(buf.len, r.offset + r.len - at));
+                try files[r.file].?.readAt(at, buf[0..n]);
+                h.update(buf[0..n]);
+                at += n;
+            }
+        }
+        o.* = .{ .key = u.key, .sha256 = undefined };
+        h.final(&o.sha256);
+    }
+    return out;
+}
+
+fn mapPath(a: std.mem.Allocator, model: []const u8) ![:0]u8
+{
+    return std.fmt.allocPrintSentinel(a, "{s}/shares/{s}.map", .{ opts_global.log_dir, model }, 0);
+}
+
+fn saveMap(a: std.mem.Allocator, m: share.Map) !void
+{
+    var w: std.Io.Writer.Allocating = .init(a);
+    try m.write(&w.writer);
+    const path = try mapPath(a, m.model);
+    if (!plat.replaceFile(try std.fmt.allocPrintSentinel(a, "{s}.tmp", .{path}, 0), path, w.written()))
+    {
+        return error.CannotWriteMap;
+    }
+}
+
+/// Keeps the share's map: its files, nodes and every unit's hash, which later transfers are checked against.
+fn writeMap(a: std.mem.Allocator, run: *ShareRun, hashes: []share.UnitHash) !void
+{
+    const files = try a.alloc(share.MapFile, run.entries.len);
+    for (files, run.entries, run.files, run.repo_paths) |*f, e, pf, rp|
+    {
+        f.* = .{ .entry = e, .base = pf.base, .header = pf.header, .path = rp };
+    }
+    std.mem.sort(share.UnitHash, hashes, {}, struct {
+        fn lt(_: void, x: share.UnitHash, y: share.UnitHash) bool
+        {
+            return x.key < y.key;
+        }
+    }.lt);
+    try saveMap(a, .{ .model = run.model, .repo = run.repo, .revision = run.commit, .folder = run.folder, .nodes = run.nodes, .files = files, .units = hashes });
+}
+
+fn readMap(a: std.mem.Allocator, model: []const u8) ?share.Map
+{
+    const text = proc.readUpTo(a, mapPath(a, model) catch return null, 256 << 20) orelse return null;
+    return share.Map.parse(a, text) catch null;
+}
+
+/// A file of a share on this machine, as the engine opens it.
+fn localFile(a: std.mem.Allocator, m: share.Map, file: u32) ![:0]u8
+{
+    if (m.folder)
+    {
+        return std.fmt.allocPrintSentinel(a, "{s}/{s}/{s}", .{ opts_global.models, m.model, m.files[file].entry.name }, 0);
+    }
+    return std.fmt.allocPrintSentinel(a, "{s}/{s}", .{ opts_global.models, m.files[file].entry.name }, 0);
+}
+
+fn sendPiece(name: []const u8, bytes: []const u8) anyerror!void
+{
+    try sendTo(name, .piece, bytes);
+}
+
+/// A node's `want` (TASK-57): bytes of a share from this machine's copy, or through it from Hugging Face.
+fn wantMain(name: []u8, body: []u8) void
+{
+    defer gpa_global.free(name);
+    defer gpa_global.free(body);
+    var arena: std.heap.ArenaAllocator = .init(gpa_global);
+    defer arena.deinit();
+    const a = arena.allocator();
+    serveWant(a, name, body) catch |err|
+    {
+        var buf: [96]u8 = undefined;
+        sendTo(name, .answer, std.fmt.bufPrint(&buf, "{{\"kind\":\"want\",\"error\":\"{t}\"}}", .{err}) catch "{}") catch {};
+        return;
+    };
+    sendTo(name, .answer, "{\"kind\":\"want\",\"ok\":true}") catch {};
+}
+
+fn serveWant(a: std.mem.Allocator, name: []const u8, body: []const u8) !void
+{
+    const w = try std.json.parseFromSliceLeaky(move.Want, a, body, .{ .ignore_unknown_fields = true, .allocate = .alloc_always });
+    if (!proc.validModelName(w.model))
+    {
+        return error.BadModel;
+    }
+    const m = readMap(a, w.model) orelse return error.NoMap;
+    if (w.file >= m.files.len or w.len == 0 or w.offset > m.files[w.file].entry.bytes or w.len > m.files[w.file].entry.bytes - w.offset)
+    {
+        return error.BadRange;
+    }
+    const frame = try a.alloc(u8, 12 + (192 << 10));
+    if (!w.hf)
+    {
+        // Only verified bytes: rank 0's share, or the whole model this dashboard indexed.
+        if (share_node.readRecord(a, opts_global.models, w.model)) |rec|
+        {
+            if (rec.state != .verified or !rec.covers(w.file, w.offset, w.len))
+            {
+                return error.NotHeld;
+            }
+        }
+        else if (proc.modelSize(a, opts_global.models, w.model) == null)
+        {
+            return error.NotHeld;
+        }
+        const f = try mf.File.openSingle(try localFile(a, m, w.file));
+        defer f.close();
+        try move.sendRange(f, w.file, w.offset, w.len, frame, name, sendPiece);
+        return;
+    }
+    const url = try fetch.resolveUrl(a, m.repo, m.revision, m.files[w.file].path);
+    var fw: Forward = .{ .name = name, .file = w.file, .at = w.offset, .frame = frame };
+    _ = try fetch.get(a, url, .{ .offset = w.offset, .len = w.len }, hf_token, .{ .ctx = &fw, .write = Forward.write });
+    try fw.flush();
+}
+
+/// What `POST /api/shares/rebalance` asks for: the shared model, and its nodes after (default the same).
+const RebalanceRequest = struct {
+    model: []const u8,
+    nodes: ?[]const []const u8 = null,
+    /// Only plan it, and say what it would move.
+    dry: bool = false,
+};
+
+/// A rebalance being planned or run (TASK-57).
+const Rebalance = struct {
+    arena: std.heap.ArenaAllocator,
+    model: []const u8 = "",
+    map: share.Map = undefined,
+    /// Holder names: rank 0 ("") first, then the share's nodes in rank order, then joining ones.
+    holders: [][]const u8 = &.{},
+    /// The holders that are nodes after the rebalance, in rank order.
+    keep: []u8 = &.{},
+    /// Each (layer, expert)'s holder now and after.
+    old: []u8 = &.{},
+    new: []u8 = &.{},
+    items: []rebalance.Item = &.{},
+    steps: [][]rebalance.Item = &.{},
+    units: []share.Unit = &.{},
+    /// Each (layer, expert)'s index in `units`.
+    unit_of: []u32 = &.{},
+    /// Rank 0 holds the whole model, so it needs nothing and gives anything.
+    whole: bool = false,
+    /// Bytes each holder takes in before anything, as a joining node's headers do.
+    first: []u64 = &.{},
+    cost_now: f64 = -1,
+    cost_new: f64 = 0,
+    bytes: u64 = 0,
+    step: usize = 0,
+    busy: bool = true,
+    failed: bool = false,
+    message: std.ArrayList(u8) = .empty,
+    /// Bytes from each source over every step, for the page and the write-up.
+    from_peer: u64 = 0,
+    from_dashboard: u64 = 0,
+    from_hf: u64 = 0,
+    bad: u64 = 0,
+
+    fn say(self: *Rebalance, comptime fmt: []const u8, args: anytype) void
+    {
+        state.lock();
+        defer state.unlock();
+        self.message.clearRetainingCapacity();
+        self.message.print(gpa_global, fmt, args) catch {};
+        var t: [16]u8 = undefined;
+        std.debug.print("{s} dashboard: rebalance: {s}\n", .{ stamp(&t), self.message.items });
+    }
+
+    fn holderOf(self: *Rebalance, name: []const u8) ?u8
+    {
+        for (self.holders, 0..) |h, i|
+        {
+            if (std.mem.eql(u8, h, name))
+            {
+                return @intCast(i);
+            }
+        }
+        return null;
+    }
+};
+
+var rebalance_run: ?*Rebalance = null;
+
+fn startRebalance(a: std.mem.Allocator, fd: sock.Fd, body: []const u8) !void
+{
+    const req = std.json.parseFromSliceLeaky(RebalanceRequest, a, body, .{ .ignore_unknown_fields = true, .allocate = .alloc_always }) catch {
+        return apiError(fd, 400, "The rebalance request is malformed.");
+    };
+    const rb = gpa_global.create(Rebalance) catch return apiError(fd, 500, "Out of memory.");
+    rb.* = .{ .arena = .init(gpa_global) };
+    var handed = false;
+    defer if (!handed)
+    {
+        rb.arena.deinit();
+        gpa_global.destroy(rb);
+    };
+    var why: std.ArrayList(u8) = .empty;
+    state.lock();
+    defer state.unlock();
+    if (rebalance_run) |r|
+    {
+        if (r.busy)
+        {
+            return apiError(fd, 409, "A rebalance is already under way.");
+        }
+    }
+    if (share_run) |r|
+    {
+        if (r.busy)
+        {
+            return apiError(fd, 409, "A share is being made or checked.");
+        }
+    }
+    if (state.run == .starting or state.run == .stopping or state.pending != null)
+    {
+        return apiError(fd, 409, "A load or stop is under way.");
+    }
+    planRebalance(rb, req, &why) catch |err|
+    {
+        if (err == error.Refused)
+        {
+            return apiError(fd, 400, why.items);
+        }
+        var t: [16]u8 = undefined;
+        std.debug.print("{s} dashboard: rebalance: planning failed: {t}\n", .{ stamp(&t), err });
+        return apiError(fd, 500, "Could not plan the rebalance.");
+    };
+    var out: std.ArrayList(u8) = .empty;
+    try planJson(a, rb, &out);
+    if (req.dry)
+    {
+        return sendSimple(fd, 200, "application/json", out.items, "");
+    }
+    if (rb.items.len == 0 and sameNodes(rb))
+    {
+        return apiError(fd, 409, "The placement already matches the use counts and nodes; nothing would move.");
+    }
+    if (rebalance_run) |old|
+    {
+        old.arena.deinit();
+        old.message.deinit(gpa_global);
+        gpa_global.destroy(old);
+    }
+    rebalance_run = rb;
+    handed = true;
+    const t = std.Thread.spawn(.{}, rebalanceMain, .{rb}) catch {
+        rb.busy = false;
+        rb.failed = true;
+        return apiError(fd, 500, "Could not start the rebalance.");
+    };
+    t.detach();
+    return sendSimple(fd, 202, "application/json", out.items, "");
+}
+
+/// True if the nodes after are the share's nodes, in the same order.
+fn sameNodes(rb: *Rebalance) bool
+{
+    if (rb.keep.len != rb.map.nodes.len)
+    {
+        return false;
+    }
+    for (rb.keep, 1..) |h, r|
+    {
+        if (h != r)
+        {
+            return false;
+        }
+    }
+    return true;
+}
+
+/// The node `name`'s report, parsed; call with the lock held.
+fn reportOf(a: std.mem.Allocator, name: []const u8) ?Report
+{
+    const n = state.find(name) orelse return null;
+    if (n.conn == null)
+    {
+        return null;
+    }
+    const text = a.dupe(u8, n.report orelse return null) catch return null;
+    return parseReport(a, text);
+}
+
+/// Plans a rebalance of a shared model onto `req.nodes`; call with the lock held.
+fn planRebalance(rb: *Rebalance, req: RebalanceRequest, why: *std.ArrayList(u8)) !void
+{
+    const a = rb.arena.allocator();
+    const opts = opts_global;
+    if (!proc.validModelName(req.model))
+    {
+        return refuse(why, "That is not a model name.", .{});
+    }
+    rb.model = try a.dupe(u8, req.model);
+    rb.map = readMap(a, rb.model) orelse return refuse(why, "No map of {s}'s share is kept here. Shares made before TASK-57, or by another dashboard, have none; share it again to rebalance it.", .{rb.model});
+    const old_nodes = rb.map.nodes;
+    const new_nodes = req.nodes orelse old_nodes;
+    if (new_nodes.len == 0 or new_nodes.len > 63)
+    {
+        return refuse(why, "Choose 1 to 63 nodes.", .{});
+    }
+    var holders: std.ArrayList([]const u8) = .empty;
+    try holders.append(a, "");
+    try holders.appendSlice(a, old_nodes);
+    for (new_nodes, 0..) |name, i|
+    {
+        for (new_nodes[0..i]) |seen|
+        {
+            if (std.mem.eql(u8, seen, name))
+            {
+                return refuse(why, "Node {s} is listed twice.", .{name});
+            }
+        }
+        const n = state.find(name) orelse return refuse(why, "No node is named {s}.", .{name});
+        if (!n.approved or n.conn == null or n.report == null)
+        {
+            return refuse(why, "Node {s} must be approved and online.", .{name});
+        }
+        var known = false;
+        for (holders.items) |h|
+        {
+            known = known or std.mem.eql(u8, h, name);
+        }
+        if (!known)
+        {
+            try holders.append(a, try a.dupe(u8, name));
+        }
+    }
+    rb.holders = holders.items;
+    rb.keep = try a.alloc(u8, new_nodes.len);
+    for (new_nodes, rb.keep) |name, *k|
+    {
+        k.* = rb.holderOf(name).?;
+    }
+    // The nodes that stay must still hold the share the map says they do.
+    for (old_nodes, 1..) |name, r|
+    {
+        if (std.mem.indexOfScalar(u8, rb.keep, @intCast(r)) == null)
+        {
+            continue;
+        }
+        const rep_ = reportOf(a, name) orelse return refuse(why, "Node {s} is offline.", .{name});
+        var ok = false;
+        for (rep_.shares) |sh|
+        {
+            ok = ok or (std.mem.eql(u8, sh.model, rb.model) and sh.rank == r and sh.ranks == old_nodes.len + 1 and std.mem.eql(u8, sh.state, "verified"));
+        }
+        if (!ok)
+        {
+            return refuse(why, "Node {s} does not hold a verified share of {s} for rank {d} of {d}, as the map says.", .{ name, rb.model, r, old_nodes.len + 1 });
+        }
+    }
+    if (share_node.readRecord(a, opts.models, rb.model)) |rec|
+    {
+        if (rec.state != .verified or rec.rank != 0 or rec.ranks != old_nodes.len + 1)
+        {
+            return refuse(why, "This machine's share of {s} is not rank 0 of {d}, verified.", .{ rb.model, old_nodes.len + 1 });
+        }
+    }
+    else
+    {
+        rb.whole = true;
+    }
+    const model_path = try std.fmt.allocPrintSentinel(a, "{s}/{s}", .{ opts.models, rb.model }, 0);
+    const files = try a.alloc(share_node.PlanFile, rb.map.files.len);
+    var size: u64 = 0;
+    for (files, rb.map.files) |*f, mfile|
+    {
+        f.* = .{ .base = mfile.base, .bytes = mfile.entry.bytes, .header = mfile.header, .relay = mfile.base != null };
+        size += mfile.entry.bytes;
+    }
+    var pm: placement.Model = undefined;
+    {
+        const file_h = mf.File.open(model_path) catch return refuse(why, "The engine cannot open {s}.", .{rb.model});
+        defer file_h.close();
+        var st = mf.openModel(gpa_global, model_path, file_h, null) catch return refuse(why, "The engine cannot read {s}.", .{rb.model});
+        defer st.deinit(gpa_global);
+        rb.units = try share_node.units(a, files, st.model);
+        pm = try plannerModel(a, st.model);
+    }
+    const keys = pm.layers * pm.experts;
+    rb.unit_of = try a.alloc(u32, keys);
+    @memset(rb.unit_of, std.math.maxInt(u32));
+    for (rb.units, 0..) |u, i|
+    {
+        if (u.key & share.file_unit == 0)
+        {
+            rb.unit_of[u.key] = @intCast(i);
+        }
+    }
+    for (rb.units) |u|
+    {
+        if (rb.map.hashOf(u.key) == null)
+        {
+            return refuse(why, "The map of {s} has no hash for unit {d}; share it again.", .{ rb.model, u.key });
+        }
+    }
+    // Holder per key now: the map's ranks are holders 0 to N in order.
+    const old_ranks = old_nodes.len + 1;
+    const owners_text = proc.readSmall(a, try std.fmt.allocPrint(a, "{s}/{s}.owners", .{ opts.models, rb.model })) orelse "";
+    const trimmed = std.mem.trim(u8, owners_text, " \r\n\t");
+    rb.old = if (trimmed.len > 0) placement.decodeOwners(a, trimmed, old_ranks) catch return refuse(why, "{s}.owners does not match the share.", .{rb.model}) else try a.alloc(u8, keys);
+    if (trimmed.len == 0)
+    {
+        for (rb.old, 0..) |*o, k|
+        {
+            o.* = @intCast(share_node.ownerOf(k % pm.experts, pm.experts, old_ranks));
+        }
+    }
+    if (rb.old.len != keys)
+    {
+        return refuse(why, "{s}.owners does not match the model.", .{rb.model});
+    }
+    var expert_bytes: u64 = 0;
+    for (pm.bytes) |b|
+    {
+        expert_bytes += b;
+    }
+    const gpu_run = build_options.gpu and (opts.gpu orelse true);
+    // The machines after, rank 0 first, and what each can give.
+    const ranks_after = try a.alloc(u8, new_nodes.len + 1);
+    ranks_after[0] = 0;
+    @memcpy(ranks_after[1..], rb.keep);
+    const rooms = try a.alloc(placement.Room, ranks_after.len);
+    for (ranks_after, rooms, 0..) |h, *room, r|
+    {
+        var mc: Machine = undefined;
+        if (r == 0)
+        {
+            mc = try localMachine(a, opts.models);
+        }
+        else
+        {
+            const name = rb.holders[h];
+            const rep_ = reportOf(a, name).?;
+            const n = state.find(name).?;
+            mc = .{ .name = name, .mem_available_mb = rep_.mem_available_mb, .gpu = rep_.gpu != null, .tiers = rep_.tiers, .limits = rep_.limits, .rtt_ms = @as(f64, @floatFromInt(n.rtt_us)) / 1000 };
+        }
+        room.* = roomOf(mc, opts.placement, gpu_run, if (r == 0) size -| expert_bytes else 0);
+        if (r > 0 or !rb.whole)
+        {
+            var held: u64 = 0;
+            for (rb.old, pm.bytes) |o, b|
+            {
+                held += if (o == h) b else 0;
+            }
+            room.disk = @min(room.disk, ((mc.tiers.disk_free_mb -| mc.limits.keep_disk_mb) << 20) + held);
+        }
+    }
+    const current = try a.alloc(u8, keys);
+    for (rb.old, current) |h, *cur|
+    {
+        cur.* = if (std.mem.indexOfScalar(u8, ranks_after, h)) |r| @intCast(r) else std.math.maxInt(u8);
+    }
+    const use_text = proc.readSmall(a, try std.fmt.allocPrint(a, "{s}/{s}.use", .{ opts.models, rb.model }));
+    const use: ?[]const u64 = if (use_text) |t| placement.parseUse(a, t, pm.layers, pm.experts) catch null else null;
+    const policy = std.meta.stringToEnum(placement.Policy, opts.placement.policy) orelse .tiered;
+    const po: placement.Options = .{ .policy = policy, .latency_weight = opts.placement.latency_weight, .cache_slots = opts.placement.cache_slots, .use = use, .current = current };
+    const p = placement.plan(a, pm, rooms, po) catch |err|
+    {
+        if (err == error.NoRoom)
+        {
+            return refuse(why, "{s} does not fit on these machines after their limits and the caps.", .{rb.model});
+        }
+        return err;
+    };
+    rb.new = try a.alloc(u8, keys);
+    for (rb.new, p.owner) |*n, r|
+    {
+        n.* = ranks_after[r];
+    }
+    rb.cost_new = placement.expectedCost(pm, rooms, po, p);
+    // Today's cost, with today's owners on today's machines, if they are all online.
+    now: {
+        const now_rooms = try a.alloc(placement.Room, old_ranks);
+        for (now_rooms, 0..) |*room, r|
+        {
+            if (std.mem.indexOfScalar(u8, ranks_after, @intCast(r))) |i|
+            {
+                room.* = rooms[i];
+                room.disk = std.math.maxInt(u64);
+                continue;
+            }
+            const name = rb.holders[r];
+            const rep_ = reportOf(a, name) orelse break :now;
+            const n = state.find(name).?;
+            room.* = roomOf(.{ .name = name, .mem_available_mb = rep_.mem_available_mb, .gpu = rep_.gpu != null, .tiers = rep_.tiers, .limits = rep_.limits, .rtt_ms = @as(f64, @floatFromInt(n.rtt_us)) / 1000 }, opts.placement, gpu_run, 0);
+            room.disk = std.math.maxInt(u64);
+        }
+        const q = placement.plan(a, pm, now_rooms, .{ .policy = policy, .latency_weight = po.latency_weight, .cache_slots = po.cache_slots, .use = use, .owners = rb.old }) catch break :now;
+        rb.cost_now = placement.expectedCost(pm, now_rooms, po, q);
+    }
+    rb.items = try rebalance.diff(a, rb.old, rb.new, pm.bytes);
+    // Each holder's free disk, and what a joining node needs first: every header and small file.
+    const free = try a.alloc(u64, rb.holders.len);
+    rb.first = try a.alloc(u64, rb.holders.len);
+    @memset(rb.first, 0);
+    var file_bytes: u64 = 0;
+    for (rb.units) |u|
+    {
+        if (u.key & share.file_unit != 0)
+        {
+            file_bytes += u.bytes();
+        }
+    }
+    for (rb.holders, free, rb.first, 0..) |name, *f, *first, h|
+    {
+        if (h == 0)
+        {
+            const t = proc.tiers(a, opts.models);
+            f.* = if (rb.whole) rebalance.unlimited else t.disk_free_mb << 20;
+            continue;
+        }
+        const rep_ = reportOf(a, name) orelse
+        {
+            f.* = 0;
+            continue;
+        };
+        f.* = (rep_.tiers.disk_free_mb -| rep_.limits.keep_disk_mb) << 20;
+        if (h > old_nodes.len)
+        {
+            first.* = file_bytes;
+        }
+    }
+    rb.steps = rebalance.steps(a, rb.items, free, rb.first) catch |err|
+    {
+        if (err == error.NoRoom)
+        {
+            return refuse(why, "A node is short of disk even for one unit at a time, after what it keeps free; free some space or raise its limit.", .{});
+        }
+        return err;
+    };
+    rb.bytes = 0;
+    for (rb.items) |it|
+    {
+        rb.bytes += it.bytes;
+    }
+    for (rb.first) |x|
+    {
+        rb.bytes += x;
+    }
+}
+
+/// What a rebalance would do, for the page.
+fn planJson(a: std.mem.Allocator, rb: *Rebalance, out: *std.ArrayList(u8)) !void
+{
+    try out.appendSlice(a, "{\"model\":");
+    try proc.jsonString(a, out, rb.model);
+    try out.print(a, ",\"units\":{d},\"bytes\":{d},\"steps\":{d},\"cost_now\":{d:.3},\"cost_new\":{d:.3},\"nodes\":[", .{ rb.items.len, rb.bytes, rb.steps.len, rb.cost_now, rb.cost_new });
+    for (rb.holders, 0..) |name, h|
+    {
+        var in: u64 = rb.first[h];
+        var gone: u64 = 0;
+        for (rb.items) |it|
+        {
+            in += if (it.to == h) it.bytes else 0;
+            gone += if (it.from == h) it.bytes else 0;
+        }
+        try out.appendSlice(a, if (h == 0) "{\"name\":" else ",{\"name\":");
+        try proc.jsonString(a, out, if (h == 0) "this machine" else name);
+        try out.print(a, ",\"in\":{d},\"out\":{d},\"after\":{}}}", .{ in, gone, h == 0 or std.mem.indexOfScalar(u8, rb.keep, @intCast(h)) != null });
+    }
+    try out.appendSlice(a, "]}");
+}
+
+/// The rebalance as JSON, for the page; call with the lock held.
+fn rebalanceJson(a: std.mem.Allocator, out: *std.ArrayList(u8)) !void
+{
+    const rb = rebalance_run orelse return out.appendSlice(a, "null");
+    try out.appendSlice(a, "{\"model\":");
+    try proc.jsonString(a, out, rb.model);
+    try out.print(a, ",\"busy\":{},\"failed\":{},\"step\":{d},\"steps\":{d},\"bytes\":{d},\"peer\":{d},\"dashboard\":{d},\"hf\":{d},\"bad\":{d},\"message\":", .{ rb.busy, rb.failed, rb.step, rb.steps.len, rb.bytes, rb.from_peer, rb.from_dashboard, rb.from_hf, rb.bad });
+    try proc.jsonString(a, out, rb.message.items);
+    try out.append(a, '}');
+}
+
+fn rebalanceMain(rb: *Rebalance) void
+{
+    rebalanceSteps(rb) catch |err|
+    {
+        state.lock();
+        const last = gpa_global.dupe(u8, rb.message.items) catch "";
+        state.unlock();
+        defer gpa_global.free(last);
+        rb.say("{s}; the rebalance stopped ({t}) and the share is as the last committed step left it", .{ last, err });
+        state.lock();
+        rb.failed = true;
+        state.unlock();
+    };
+    state.lock();
+    state.switching = false;
+    rb.busy = false;
+    state.unlock();
+}
+
+/// Where a node's peer server is reached, if it serves; call with the lock held.
+fn peerAddr(a: std.mem.Allocator, name: []const u8) ?struct { host: []const u8, port: u16 }
+{
+    const n = state.find(name) orelse return null;
+    const r = reportOf(a, name) orelse return null;
+    if (r.peer_port == 0)
+    {
+        return null;
+    }
+    var ib: [16]u8 = undefined;
+    const host = if (r.advertise) |ip| ip else proc.formatIp4(n.addr, &ib);
+    _ = tcp.parseIp4(host) catch return null;
+    return .{ .host = a.dupe(u8, host) catch return null, .port = r.peer_port };
+}
+
+fn rebalanceSteps(rb: *Rebalance) !void
+{
+    const holders = try rb.arena.allocator().dupe(u8, rb.old);
+    const models = opts_global.models;
+    const old_count = rb.map.nodes.len;
+    for (rb.steps, 0..) |step, si|
+    {
+        var arena: std.heap.ArenaAllocator = .init(gpa_global);
+        defer arena.deinit();
+        const a = arena.allocator();
+        state.lock();
+        rb.step = si + 1;
+        state.unlock();
+        var step_bytes: u64 = 0;
+        for (step) |it|
+        {
+            step_bytes += it.bytes;
+        }
+        rb.say("step {d} of {d}: moving {d} units, {d:.2} GB, while the model keeps serving", .{ si + 1, rb.steps.len, step.len, @as(f64, @floatFromInt(step_bytes)) / 1e9 });
+        rebalance.apply(holders, step);
+        const ranks = try rebalance.ranksAfter(a, holders, rb.keep);
+        const owner = try rebalance.ownersFor(a, holders, ranks);
+        const owners_text = try placement.encodeOwners(a, owner);
+        // Peers: every node that held units before this step and serves its share.
+        var sources: std.ArrayList(u8) = .empty;
+        const src_of = try a.alloc(u16, rb.holders.len);
+        @memset(src_of, share.no_source);
+        var src_json: std.ArrayList(u8) = .empty;
+        try src_json.append(a, '[');
+        state.lock();
+        for (rb.holders, 0..) |name, h|
+        {
+            // Joining nodes hold nothing until the first step's commit.
+            const held_before = si > 0 or h <= old_count;
+            if (h == 0 or !held_before)
+            {
+                continue;
+            }
+            const addr = peerAddr(a, name) orelse continue;
+            src_of[h] = @intCast(sources.items.len);
+            try src_json.appendSlice(a, if (sources.items.len == 0) "{\"name\":" else ",{\"name\":");
+            try proc.jsonString(a, &src_json, name);
+            try src_json.print(a, ",\"host\":\"{s}\",\"port\":{d}}}", .{ addr.host, addr.port });
+            try sources.append(a, @intCast(h));
+        }
+        state.unlock();
+        try src_json.append(a, ']');
+        // Commands for every node that is a rank after this step.
+        var waiting: std.ArrayList(u8) = .empty;
+        for (ranks[1..], 1..) |h, r|
+        {
+            const name = rb.holders[h];
+            const join = si == 0 and h > old_count;
+            const units = try stepUnits(a, rb, step, @intCast(h), join, src_of, sources.items);
+            for (try share.encodeUnits(a, units, auth.max_body)) |f|
+            {
+                try sendTo(name, .units, f);
+            }
+            try sendTo(name, .move, try moveJson(a, rb, @intCast(r), ranks.len, owners_text, si + 1, src_json.items, join));
+            try waiting.append(a, @intCast(h));
+        }
+        var local: ?*move.Move = null;
+        defer if (local) |m|
+        {
+            m.deinit(gpa_global);
+        };
+        if (!rb.whole)
+        {
+            const units = try stepUnits(a, rb, step, 0, false, src_of, sources.items);
+            const packed_units = try share.encodeUnits(a, units, std.math.maxInt(usize));
+            const t = proc.tiers(a, models);
+            local = try move.Move.begin(gpa_global, models, node_secret, "dashboard", try moveJson(a, rb, 0, ranks.len, owners_text, si + 1, src_json.items, false), if (packed_units.len > 0) packed_units[0] else "", t.disk_free_mb << 20);
+            local.?.token = hf_token;
+            const th = try std.Thread.spawn(.{}, move.Move.run, .{local.?});
+            th.detach();
+        }
+        try waitPrepared(rb, waiting.items, ranks.len, si + 1, local);
+        try switchStep(rb, a, ranks, owners_text, local);
+    }
+    rb.say("done: {d} units, {d:.2} GB moved in {d} step{s}: {d:.2} GB from peers, {d:.2} GB from the dashboard, {d:.2} GB from Hugging Face; {d} failed a check and came from another source", .{
+        rb.items.len, @as(f64, @floatFromInt(rb.bytes)) / 1e9, rb.steps.len, if (rb.steps.len == 1) "" else "s",
+        @as(f64, @floatFromInt(rb.from_peer)) / 1e9, @as(f64, @floatFromInt(rb.from_dashboard)) / 1e9, @as(f64, @floatFromInt(rb.from_hf)) / 1e9, rb.bad,
+    });
+}
+
+/// The units holder `h` fetches and drops in a step, each fetched one with its hash and first source.
+fn stepUnits(a: std.mem.Allocator, rb: *Rebalance, step: []const rebalance.Item, h: u8, join: bool, src_of: []const u16, sources: []const u8) ![]share.Unit
+{
+    var out: std.ArrayList(share.Unit) = .empty;
+    if (join)
+    {
+        // Headers and small files: every holder has them, so any peer will do.
+        const from: u16 = if (sources.len > 0) 0 else share.no_source;
+        for (rb.units) |u|
+        {
+            if (u.key & share.file_unit != 0)
+            {
+                var cu = u;
+                cu.kind = .fetch;
+                cu.from = from;
+                cu.sha256 = rb.map.hashOf(u.key).?;
+                try out.append(a, cu);
+            }
+        }
+    }
+    for (step) |it|
+    {
+        const u = rb.units[rb.unit_of[it.key]];
+        if (it.to == h)
+        {
+            var cu = u;
+            cu.kind = .fetch;
+            cu.from = src_of[it.from];
+            cu.sha256 = rb.map.hashOf(u.key).?;
+            try out.append(a, cu);
+        }
+        else if (it.from == h)
+        {
+            var cu = u;
+            cu.kind = .drop;
+            try out.append(a, cu);
+        }
+    }
+    return out.items;
+}
+
+fn moveJson(a: std.mem.Allocator, rb: *Rebalance, rank: u16, ranks: usize, owners: []const u8, step: usize, sources: []const u8, join: bool) ![]const u8
+{
+    var out: std.ArrayList(u8) = .empty;
+    try out.appendSlice(a, "{\"model\":");
+    try proc.jsonString(a, &out, rb.model);
+    try out.print(a, ",\"rank\":{d},\"ranks\":{d},\"step\":{d},\"owners\":\"{s}\",\"sources\":{s},\"gated\":{},\"join\":{},\"repo\":\"{s}\",\"revision\":\"{s}\",\"paths\":[", .{ rank, ranks, step, owners, sources, hf_token != null, join, rb.map.repo, rb.map.revision });
+    for (rb.map.files, 0..) |f, i|
+    {
+        if (i > 0)
+        {
+            try out.append(a, ',');
+        }
+        try proc.jsonString(a, &out, f.path);
+    }
+    try out.appendSlice(a, "],\"files\":[");
+    for (rb.map.files, 0..) |f, i|
+    {
+        try out.appendSlice(a, if (i == 0) "{\"name\":" else ",{\"name\":");
+        try proc.jsonString(a, &out, f.entry.name);
+        try out.print(a, ",\"bytes\":{d},\"hash\":\"{f}\"}}", .{ f.entry.bytes, f.entry.hash });
+    }
+    try out.appendSlice(a, "]}");
+    return out.items;
+}
+
+/// Waits for every rank of a step to fetch and prepare its share, showing progress.
+fn waitPrepared(rb: *Rebalance, waiting: []const u8, ranks: usize, step: usize, local: ?*move.Move) !void
+{
+    var shown: u64 = std.math.maxInt(u64);
+    while (true)
+    {
+        proc.sleepMs(500);
+        var arena: std.heap.ArenaAllocator = .init(gpa_global);
+        defer arena.deinit();
+        const a = arena.allocator();
+        var ready: usize = 0;
+        var done: u64 = 0;
+        var total: u64 = 0;
+        var peer: u64 = 0;
+        var dash: u64 = 0;
+        var hf: u64 = 0;
+        var bad: u64 = 0;
+        if (local) |m|
+        {
+            switch (m.getPhase())
+            {
+                .failed =>
+                {
+                    rb.say("rank 0's move stopped: {s}", .{m.message_buf[0..m.message_len]});
+                    return error.LocalFailed;
+                },
+                .prepared => ready += 1,
+                else => {},
+            }
+            done += m.done.load(.monotonic);
+            total += m.total;
+            peer += m.from_peer.load(.monotonic);
+            dash += m.from_dashboard.load(.monotonic);
+            hf += m.from_hf.load(.monotonic);
+            bad += m.bad.load(.monotonic);
+        }
+        for (waiting) |h|
+        {
+            const name = rb.holders[h];
+            state.lock();
+            const r = reportOf(a, name);
+            state.unlock();
+            const rep_ = r orelse
+            {
+                rb.say("node {s} went offline during the move", .{name});
+                return error.NodeOffline;
+            };
+            const j = rep_.move_job orelse continue;
+            if (!std.mem.eql(u8, j.model, rb.model) or j.step != step or j.ranks != ranks)
+            {
+                continue;
+            }
+            if (std.mem.eql(u8, j.phase, "failed"))
+            {
+                rb.say("node {s}'s move stopped: {s}", .{ name, j.message });
+                return error.NodeFailed;
+            }
+            ready += @intFromBool(std.mem.eql(u8, j.phase, "prepared"));
+            done += j.done;
+            total += j.total;
+            peer += j.peer;
+            dash += j.dashboard;
+            hf += j.hf;
+            bad += j.bad;
+        }
+        if (ready == waiting.len + @intFromBool(local != null))
+        {
+            state.lock();
+            rb.from_peer += peer;
+            rb.from_dashboard += dash;
+            rb.from_hf += hf;
+            rb.bad += bad;
+            state.unlock();
+            return;
+        }
+        if (done != shown)
+        {
+            shown = done;
+            rb.say("step {d} of {d}: {d:.2} of {d:.2} GB checked; {d:.2} GB from peers, {d:.2} GB from the dashboard, {d:.2} GB from Hugging Face; {d} failed a check", .{
+                step, rb.steps.len, @as(f64, @floatFromInt(done)) / 1e9, @as(f64, @floatFromInt(total)) / 1e9,
+                @as(f64, @floatFromInt(peer)) / 1e9, @as(f64, @floatFromInt(dash)) / 1e9, @as(f64, @floatFromInt(hf)) / 1e9, bad,
+            });
+        }
+    }
+}
+
+/// Stops the model, commits every rank's new share, and loads the model again on it.
+fn switchStep(rb: *Rebalance, a: std.mem.Allocator, ranks: []const u8, owners_text: []const u8, local: ?*move.Move) !void
+{
+    state.lock();
+    const was_running = state.run == .running;
+    const last = if (state.last_load) |l| try a.dupe(u8, l) else null;
+    state.switching = true;
+    state.unlock();
+    // Requests stop waiting whether the switch works or fails.
+    defer
+    {
+        state.lock();
+        state.switching = false;
+        state.unlock();
+    }
+    rb.say("switching: holding new requests while the ranks restart on the new owners", .{});
+    if (was_running)
+    {
+        drainV1();
+        state.lock();
+        state.stop_requested = state.run == .running;
+        state.unlock();
+        var waited: u32 = 0;
+        while (waited < 120_000) : (waited += 100)
+        {
+            proc.sleepMs(100);
+            state.lock();
+            const stopped = state.plan == null and state.run != .stopping and !state.stop_requested;
+            state.unlock();
+            if (stopped)
+            {
+                break;
+            }
+        }
+    }
+    const dir = try std.fmt.allocPrintSentinel(a, "{s}/shares", .{opts_global.log_dir}, 0);
+    plat.makeDir(dir);
+    const names = try a.alloc([]const u8, ranks.len - 1);
+    for (ranks[1..], names) |h, *n|
+    {
+        n.* = rb.holders[h];
+        try sendTo(n.*, .commit, "{}");
+    }
+    if (local) |m|
+    {
+        m.commit() catch |err|
+        {
+            rb.say("rank 0 could not commit its share: {t}", .{err});
+            return err;
+        };
+    }
+    for (names) |name|
+    {
+        const ans = try waitAnswer(a, name, 10 * 60 * 1000);
+        const A = struct { record: ?[]const u8 = null, @"error": ?[]const u8 = null };
+        const got = std.json.parseFromSliceLeaky(A, a, ans, .{ .ignore_unknown_fields = true }) catch return error.BadAnswer;
+        if (got.@"error") |why|
+        {
+            rb.say("node {s} could not commit its share: {s}", .{ name, why });
+            return error.NodeFailed;
+        }
+        const path = try std.fmt.allocPrintSentinel(a, "{s}/{s}.{s}.share", .{ dir, rb.model, name }, 0);
+        plat.writeFile(path, got.record orelse "") catch {};
+    }
+    const kept = try rb.arena.allocator().alloc([]const u8, names.len);
+    for (kept, names) |*k, n|
+    {
+        k.* = try rb.arena.allocator().dupe(u8, n);
+    }
+    rb.map.nodes = kept;
+    try saveMap(a, rb.map);
+    const owners_path = try std.fmt.allocPrintSentinel(a, "{s}/{s}.owners", .{ opts_global.models, rb.model }, 0);
+    _ = plat.replaceFile(try std.fmt.allocPrintSentinel(a, "{s}.tmp", .{owners_path}, 0), owners_path, owners_text);
+    if (was_running and last != null)
+    {
+        try reload(rb, a, last.?, names);
+    }
+}
+
+/// Loads the model again with the last load's settings, on the nodes after the step.
+fn reload(rb: *Rebalance, a: std.mem.Allocator, last: []const u8, names: []const []const u8) !void
+{
+    var req = try std.json.parseFromSliceLeaky(LoadRequest, a, last, .{ .ignore_unknown_fields = true, .allocate = .alloc_always });
+    if (!std.mem.eql(u8, req.model, rb.model))
+    {
+        return;
+    }
+    req.nodes = names;
+    const plan = try gpa_global.create(Plan);
+    plan.* = .{ .arena = .init(gpa_global), .model = "", .nodes = &.{}, .starts = &.{}, .router_argv = &.{}, .settings = "" };
+    var why: std.ArrayList(u8) = .empty;
+    // The nodes report their new shares within a few seconds of the commit.
+    var tries: usize = 0;
+    while (true) : (tries += 1)
+    {
+        state.lock();
+        defer state.unlock();
+        if (buildPlan(plan, req, &why))
+        {
+            state.pending = plan;
+            state.run = .starting;
+            state.since_ns = proc.monoNs();
+            state.say("loading {s} again on the rebalanced share", .{plan.model});
+            break;
+        }
+        else |err|
+        {
+            if (err != error.Refused or tries >= 40)
+            {
+                plan.arena.deinit();
+                gpa_global.destroy(plan);
+                rb.say("the new placement could not be loaded: {s}", .{if (err == error.Refused) why.items else @errorName(err)});
+                return error.ReloadFailed;
+            }
+            _ = plan.arena.reset(.free_all);
+        }
+        state.unlock();
+        proc.sleepMs(500);
+        state.lock();
+    }
+    rb.say("loading {s} again on the new owners", .{rb.model});
+    var waited: u32 = 0;
+    while (waited < 30 * 60 * 1000) : (waited += 200)
+    {
+        proc.sleepMs(200);
+        state.lock();
+        const run = state.run;
+        const pending = state.pending != null;
+        state.unlock();
+        if (!pending and run == .running)
+        {
+            return;
+        }
+        if (!pending and run == .failed)
+        {
+            rb.say("the model did not load on the new placement; see the run panel", .{});
+            return error.ReloadFailed;
+        }
+    }
+    return error.Timeout;
 }

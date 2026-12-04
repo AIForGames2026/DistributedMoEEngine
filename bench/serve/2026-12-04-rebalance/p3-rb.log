@@ -1,0 +1,25 @@
+{"model":"olmoe-1b-7b-0924-instruct-q8_0.gguf","units":252,"bytes":1684537344,"steps":2,"cost_now":19.585,"cost_new":1.040,"nodes":[{"name":"this machine","in":561512448,"out":561512448,"after":true},{"name":"n1","in":561512448,"out":561512448,"after":true},{"name":"n2","in":561512448,"out":561512448,"after":true}]}
+03:36:01 busy step 1 of 2: moving 214 units, 1.43 GB, while the model keeps serving
+03:36:06 busy step 1 of 2: 0.87 of 0.87 GB checked; 0.31 GB from peers, 0.56 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check
+03:36:11 busy step 2 of 2: 0.00 of 0.00 GB checked; 0.00 GB from peers, 0.00 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check
+03:36:16 idle node n2 went offline during the move; the rebalance stopped (NodeOffline) and the share is as the last committed step left it
+{"rebalance": {"model": "olmoe-1b-7b-0924-instruct-q8_0.gguf", "busy": false, "failed": true, "step": 2, "steps": 2, "bytes": 1684537344, "peer": 307494912, "dashboard": 561512448, "hf": 0, "bad": 0, "message": "node n2 went offline during the move; the rebalance stopped (NodeOffline) and the share is as the last committed step left it"}, "run": {"state": "failed", "since_s": 6.0, "message": "node n2 went offline, so its rank is gone", "router_log": "load: non-expert weights and 0 of 1024 experts held, 0.51 GB in 0.24 s, expert CRC32C OK\ngpu: NVIDIA GB10 (compute 12.1), weights used in place (shared memory) (0.51 GB in 0.01 s)\ntcp: expert cache: 64 slots (0.43 GB), 2 loader threads, 0 experts of layers below 1 loaded and kept in 0.01 s; cached experts run on the GPU\ntcp: OpenAI-compatible API at http://127.0.0.1:18097/v1 (model \"olmoe-1b-7b-0924-instruct-q8_0\", prompts from the model's chat template, context 4096 tokens, reusing shared prompt prefixes)\ntcp: chat page with the live diagram at http://127.0.0.1:18097/\ntcp: request 1: 22 prompt tokens (0 reused), 32 generated in 0.95 s, first token 431 ms, 60.0 tokens/s decoding, finish length\n"}}
+answers during the rebalance:
+      2                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+      2            ^^^^^^^^^^^^^^^^
+      2            ^^^^^^^^^^^^^^^^^^^^^^^^^^
+      3 '1. Earth: Earth is the third planet from the sun and is the only known'
+      3 'A beacon in the night,\nGuiding ships through stormy seas,\nA lighthouse'
+      6 'A hash table is a data structure that uses a hash function to map keys'
+    302 {'error': {'message': 'No model is loaded; load one from the dashboard first.', 'type': 'server_error', 'param': None, 'code': None}}
+      2   File "<string>", line 1, in <module>
+      2   File "/usr/lib/python3.12/json/decoder.py", line 337, in decode
+      2   File "/usr/lib/python3.12/json/decoder.py", line 355, in raw_decode
+      2   File "/usr/lib/python3.12/json/__init__.py", line 293, in load
+      2   File "/usr/lib/python3.12/json/__init__.py", line 346, in loads
+      2 json.decoder.JSONDecodeError: Expecting value: line 1 column 1 (char 0)
+      2     obj, end = self.raw_decode(s, idx=_w(s, 0).end())
+      2     raise JSONDecodeError("Expecting value", s, err.value) from None
+      2     return _default_decoder.decode(s)
+      2     return loads(fp.read(),
+      2 Traceback (most recent call last):

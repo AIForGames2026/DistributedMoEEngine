@@ -56,6 +56,13 @@ pub const CREATE_ALWAYS: DWORD = 2;
 pub const OPEN_ALWAYS: DWORD = 4;
 pub const FSCTL_SET_SPARSE: DWORD = 0x900C4;
 pub const FileEndOfFileInfo: c_int = 6;
+pub const FSCTL_SET_ZERO_DATA: DWORD = 0x980C8;
+
+/// The range FSCTL_SET_ZERO_DATA frees in a sparse file.
+pub const FILE_ZERO_DATA_INFORMATION = extern struct {
+    offset: i64,
+    beyond: i64,
+};
 
 pub const FILE_END_OF_FILE_INFO = extern struct {
     end: i64,

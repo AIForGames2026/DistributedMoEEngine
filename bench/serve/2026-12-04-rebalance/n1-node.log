@@ -1,0 +1,20 @@
+node: n1, engine /home/admin/lukehinojosa/src/engine/zig-out-57/bin/tfswarm, models in /home/admin/lukehinojosa/t57/n1/models, dashboard 127.0.0.1:47397
+node: serving share pieces to peers on port 47321
+node: linked to the dashboard as n1
+node: started rank 1 of 3 (olmoe-1b-7b-0924-instruct-q8_0.gguf over tcp, port 47470) as pid 3992896, log /home/admin/lukehinojosa/t57/n1/logs/rank1.log
+node: stopping rank 1
+node: started rank 1 of 3 (olmoe-1b-7b-0924-instruct-q8_0.gguf over tcp, port 47470) as pid 3993298, log /home/admin/lukehinojosa/t57/n1/logs/rank1.log
+node: stopping rank 1
+move olmoe-1b-7b-0924-instruct-q8_0.gguf: fetching 0 units, 0.00 GB, from 2 peers, the dashboard or Hugging Face
+move olmoe-1b-7b-0924-instruct-q8_0.gguf: hashing the new share's 14 pieces
+move olmoe-1b-7b-0924-instruct-q8_0.gguf: prepared: 0.00 GB from peers, 0.00 GB from the dashboard, 0.00 GB from Hugging Face, 0 units failed a check
+move olmoe-1b-7b-0924-instruct-q8_0.gguf: fetching 0 units, 0.00 GB, from 2 peers, the dashboard or Hugging Face
+move olmoe-1b-7b-0924-instruct-q8_0.gguf: hashing the new share's 14 pieces
+move olmoe-1b-7b-0924-instruct-q8_0.gguf: prepared: 0.00 GB from peers, 0.00 GB from the dashboard, 0.00 GB from Hugging Face, 0 units failed a check
+move olmoe-1b-7b-0924-instruct-q8_0.gguf: committed: rank 1 of 4, 2.62 GB held, 0.00 GB freed
+move olmoe-1b-7b-0924-instruct-q8_0.gguf: fetching 0 units, 0.00 GB, from 3 peers, the dashboard or Hugging Face
+move olmoe-1b-7b-0924-instruct-q8_0.gguf: hashing the new share's 14 pieces
+move olmoe-1b-7b-0924-instruct-q8_0.gguf: prepared: 0.00 GB from peers, 0.00 GB from the dashboard, 0.00 GB from Hugging Face, 0 units failed a check
+move olmoe-1b-7b-0924-instruct-q8_0.gguf: committed: rank 1 of 3, 2.62 GB held, 0.00 GB freed
+node: started rank 1 of 3 (olmoe-1b-7b-0924-instruct-q8_0.gguf over tcp, port 47470) as pid 4004637, log /home/admin/lukehinojosa/t57/n1/logs/rank1.log
+node: stopping rank 1

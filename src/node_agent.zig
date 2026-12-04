@@ -2,11 +2,14 @@
 //!
 //!   tfswarm node --dashboard IP[:PORT] --secret-file F --models DIR
 //!              [--engine PATH] [--name NAME] [--log-dir DIR] [--advertise IP]
-//!              [--keep-vram MB] [--keep-ram MB] [--keep-disk MB] [--no-hdd] [--no-stream]
+//!              [--keep-vram MB] [--keep-ram MB] [--keep-disk MB] [--no-hdd] [--no-stream] [--peer-port P]
 //!   tfswarm node --settings FILE [options]
 //!
 //! The `--keep` options and `--no-hdd`/`--no-stream` are the node's own limits on what the
 //! dashboard's planner may give its experts (TASK-56).
+//!
+//! Other nodes fetch pieces of this node's verified shares on the peer port (47320 by
+//! default), over a link signed with the node secret (TASK-57).
 //!
 //! With `--settings` (TASK-44, as the Windows tray launcher starts it) the
 //! options come from that file's "node" part, and the secret and logs sit beside it.
@@ -29,6 +32,9 @@ const indexer = @import("indexer.zig");
 const share_node = @import("share_node.zig");
 const plat = @import("plat.zig");
 const placement = @import("placement.zig");
+const move = @import("move.zig");
+const share = @import("share.zig");
+const sock = @import("sock.zig");
 
 pub const default_port: u16 = 47310;
 
@@ -43,6 +49,8 @@ const Options = struct {
     /// The address the router dials for this node's rank over TCP; default the one the dashboard sees.
     advertise: ?[]const u8 = null,
     limits: Limits = .{},
+    /// Where other nodes fetch pieces of this node's shares (TASK-57); 0 serves none.
+    peer_port: u16 = move.default_peer_port,
 };
 
 /// What a node keeps for itself (TASK-56): memory and disk the planner leaves free, and storage it may not stream from.
@@ -95,10 +103,15 @@ var job: ?*share_node.Job = null;
 var job_busy: std.atomic.Value(bool) = .init(false);
 var out_global: ?*Out = null;
 var out_mutex: plat.Mutex = .{};
+/// The rebalance this node is part of (TASK-57); it outlives a link, like the share job.
+var move_job: ?*move.Move = null;
+var move_busy: std.atomic.Value(bool) = .init(false);
+/// Units the dashboard sent ahead of a seal or a move.
+var units_in: std.ArrayList(u8) = .empty;
 
 const usage =
     \\usage: tfswarm node --dashboard IP[:PORT] --models DIR [--secret-file F] [--engine PATH] [--name NAME] [--log-dir DIR] [--advertise IP]
-    \\                    [--keep-vram MB] [--keep-ram MB] [--keep-disk MB] [--no-hdd] [--no-stream]
+    \\                    [--keep-vram MB] [--keep-ram MB] [--keep-disk MB] [--no-hdd] [--no-stream] [--peer-port P]
     \\       tfswarm node --settings FILE [options]
     \\
 ;
@@ -196,6 +209,13 @@ pub fn main(gpa: std.mem.Allocator, args: []const []const u8) !void
                 opts.limits.keep_disk_mb = mb;
             }
         }
+        else if (std.mem.eql(u8, args[i], "--peer-port"))
+        {
+            opts.peer_port = std.fmt.parseInt(u16, v, 10) catch {
+                std.debug.print("node: --peer-port takes a port number, or 0 for none\n", .{});
+                std.process.exit(2);
+            };
+        }
         else if (std.mem.eql(u8, args[i], "--settings"))
         {
             // Already read, before the other options.
@@ -233,6 +253,19 @@ pub fn main(gpa: std.mem.Allocator, args: []const []const u8) !void
     @import("plat.zig").makeDir(log_z);
     std.debug.print("node: {s}, engine {s}, models in {s}, dashboard {s}:{d}\n", .{ name, engine, opts.models, opts.host, opts.port });
     try indexer.start(opts.models);
+    if (opts.peer_port != 0)
+    {
+        if (sock.listenTcp(0, opts.peer_port, 16)) |lfd|
+        {
+            const t = try std.Thread.spawn(.{}, move.servePeers, .{ lfd, opts.models, secret });
+            t.detach();
+            std.debug.print("node: serving share pieces to peers on port {d}\n", .{opts.peer_port});
+        }
+        else |err|
+        {
+            std.debug.print("node: cannot listen for peers on port {d} ({t}); other nodes fetch this node's pieces elsewhere\n", .{ opts.peer_port, err });
+        }
+    }
 
     var rank: ?Rank = null;
     while (true)
@@ -267,6 +300,7 @@ fn applySettings(gpa: std.mem.Allocator, opts: *Options, path: []const u8) !void
     opts.name = if (n.name.len > 0) n.name else null;
     opts.advertise = if (n.advertise.len > 0) n.advertise else null;
     opts.limits = .{ .keep_vram_mb = n.keep_vram_mb, .keep_ram_mb = n.keep_ram_mb, .keep_disk_mb = n.keep_disk_mb, .no_hdd = n.no_hdd, .no_stream = n.no_stream };
+    opts.peer_port = n.peer_port;
     opts.secret_file = try settings.beside(gpa, path, "node.secret");
     opts.log_dir = try settings.beside(gpa, path, "node-logs");
 }
@@ -322,7 +356,8 @@ fn session(gpa: std.mem.Allocator, opts: Options, name: []const u8, secret: []co
             last_report = now;
             changed = false;
         }
-        const f = (try link.recv(if (job != null and job.?.getPhase() != .verified) 50 else 250)) orelse continue;
+        const busy = (job != null and job.?.getPhase() != .verified) or move_busy.load(.acquire);
+        const f = (try link.recv(if (busy) 50 else 250)) orelse continue;
         switch (f.kind)
         {
             .start =>
@@ -348,7 +383,48 @@ fn session(gpa: std.mem.Allocator, opts: Options, name: []const u8, secret: []co
                 std.debug.print("node: the dashboard closed the link: {s}\n", .{f.body[0..@min(f.body.len, 200)]});
                 return error.Refused;
             },
-            .share, .piece, .hash, .recheck, .seal =>
+            .piece, .answer =>
+            {
+                // Bytes the dashboard sends for a move's `want`, or a share's pieces.
+                if (move_job != null and move_busy.load(.acquire))
+                {
+                    if (f.kind == .answer)
+                    {
+                        move_job.?.wantDone(f.body);
+                    }
+                    else
+                    {
+                        move_job.?.putWanted(f.body) catch |err|
+                        {
+                            std.debug.print("node: a piece for the move did not fit what was asked: {t}\n", .{err});
+                        };
+                    }
+                    continue;
+                }
+                if (f.kind == .answer)
+                {
+                    continue;
+                }
+                onShare(gpa, opts, &out, f.kind, f.body) catch |err|
+                {
+                    std.debug.print("node: share command failed: {t}\n", .{err});
+                };
+            },
+            .units =>
+            {
+                try units_in.appendSlice(gpa, f.body);
+            },
+            .move, .commit =>
+            {
+                onMove(gpa, opts, name, secret, f.kind, f.body) catch |err|
+                {
+                    std.debug.print("node: move command failed: {t}\n", .{err});
+                    var buf: [160]u8 = undefined;
+                    out.send(.answer, std.fmt.bufPrint(&buf, "{{\"kind\":\"{t}\",\"error\":\"{t}\"}}", .{ f.kind, err }) catch "{}") catch {};
+                };
+                changed = true;
+            },
+            .share, .hash, .recheck, .seal =>
             {
                 onShare(gpa, opts, &out, f.kind, f.body) catch |err|
                 {
@@ -515,9 +591,103 @@ fn onShare(gpa: std.mem.Allocator, opts: Options, out: *Out, kind: auth.Kind, bo
                 j.say("checking every piece against the dashboard's copy", .{});
             }
         },
-        .seal => try runThread(sealThread, .{j}),
+        .seal =>
+        {
+            const asked = try std.heap.smp_allocator.dupe(u8, units_in.items);
+            units_in.clearRetainingCapacity();
+            errdefer std.heap.smp_allocator.free(asked);
+            try runThread(sealThread, .{ j, asked });
+        },
         else => return error.UnexpectedFrame,
     }
+}
+
+/// A move or its commit (TASK-57); the work runs on its own thread, which answers when done.
+fn onMove(gpa: std.mem.Allocator, opts: Options, name: []const u8, secret: []const u8, kind: auth.Kind, body: []const u8) !void
+{
+    if (move_busy.load(.acquire))
+    {
+        return error.MoveBusy;
+    }
+    if (kind == .move)
+    {
+        defer units_in.clearRetainingCapacity();
+        if (job_busy.load(.acquire))
+        {
+            return error.ShareBusy;
+        }
+        if (move_job) |old|
+        {
+            old.deinit(gpa);
+            move_job = null;
+        }
+        var arena: std.heap.ArenaAllocator = .init(gpa);
+        defer arena.deinit();
+        const t = proc.tiers(arena.allocator(), opts.models);
+        const room = (t.disk_free_mb -| opts.limits.keep_disk_mb) << 20;
+        const m = try move.Move.begin(gpa, opts.models, secret, name, body, units_in.items, room);
+        m.want = sendWant;
+        move_job = m;
+        // A share job held for this model would read the old record; the move replaces it.
+        if (job) |j|
+        {
+            if (std.mem.eql(u8, j.rec.model, m.rec.model))
+            {
+                j.deinit(gpa);
+                job = null;
+            }
+        }
+        move_busy.store(true, .release);
+        const th = std.Thread.spawn(.{}, moveThread, .{m}) catch |err|
+        {
+            move_busy.store(false, .release);
+            return err;
+        };
+        th.detach();
+        return;
+    }
+    const m = move_job orelse return error.NoMove;
+    move_busy.store(true, .release);
+    const th = std.Thread.spawn(.{}, commitThread, .{m}) catch |err|
+    {
+        move_busy.store(false, .release);
+        return err;
+    };
+    th.detach();
+}
+
+fn sendWant(body: []const u8) anyerror!void
+{
+    out_mutex.acquire();
+    defer out_mutex.release();
+    const o = out_global orelse return error.NoLink;
+    try o.send(.want, body);
+}
+
+fn moveThread(m: *move.Move) void
+{
+    defer move_busy.store(false, .release);
+    m.run();
+}
+
+fn commitThread(m: *move.Move) void
+{
+    defer move_busy.store(false, .release);
+    var arena: std.heap.ArenaAllocator = .init(std.heap.smp_allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    m.commit() catch |err|
+    {
+        m.say("the commit failed: {t}", .{err});
+        return answer(std.fmt.allocPrint(a, "{{\"kind\":\"commit\",\"error\":\"{t}\"}}", .{err}) catch "{}");
+    };
+    var w: std.Io.Writer.Allocating = .init(a);
+    m.rec.write(&w.writer) catch {};
+    var o: std.ArrayList(u8) = .empty;
+    o.appendSlice(a, "{\"kind\":\"commit\",\"record\":") catch {};
+    proc.jsonString(a, &o, w.written()) catch {};
+    o.append(a, '}') catch {};
+    answer(o.items);
 }
 
 fn runThread(comptime f: anytype, args: anytype) !void
@@ -529,6 +699,16 @@ fn runThread(comptime f: anytype, args: anytype) !void
     errdefer job_busy.store(false, .release);
     const t = try std.Thread.spawn(.{}, f, args);
     t.detach();
+}
+
+fn sendUnits(body: []const u8) void
+{
+    out_mutex.acquire();
+    defer out_mutex.release();
+    if (out_global) |o|
+    {
+        o.send(.units, body) catch {};
+    }
 }
 
 fn answer(body: []const u8) void
@@ -570,9 +750,10 @@ fn hashThread(j: *share_node.Job, body: []u8) void
     answer(std.fmt.allocPrint(a, "{{\"kind\":\"hash\",\"file\":{d},\"state\":\"{s}\"}}", .{ h.file, got }) catch "{}");
 }
 
-fn sealThread(j: *share_node.Job) void
+fn sealThread(j: *share_node.Job, asked_bytes: []u8) void
 {
     defer job_busy.store(false, .release);
+    defer std.heap.smp_allocator.free(asked_bytes);
     var arena: std.heap.ArenaAllocator = .init(std.heap.smp_allocator);
     defer arena.deinit();
     const a = arena.allocator();
@@ -581,6 +762,21 @@ fn sealThread(j: *share_node.Job) void
         j.fail("sealing failed: {t}", .{err});
         return answer(std.fmt.allocPrint(a, "{{\"error\":\"{t}\"}}", .{err}) catch "{}");
     };
+    // The hash of each (layer, expert) this rank owns, for the dashboard's map (TASK-57).
+    const hashed = hashed: {
+        const asked = share.decodeUnits(a, asked_bytes) catch |err| break :hashed err;
+        break :hashed j.hashUnits(a, asked);
+    };
+    const frames = if (hashed) |h| share.encodeUnits(a, h, auth.max_body) else |err| err;
+    const list = frames catch |err|
+    {
+        j.fail("hashing the units failed: {t}", .{err});
+        return answer(std.fmt.allocPrint(a, "{{\"error\":\"{t}\"}}", .{err}) catch "{}");
+    };
+    for (list) |f|
+    {
+        sendUnits(f);
+    }
     var w: std.Io.Writer.Allocating = .init(a);
     j.rec.write(&w.writer) catch {};
     var o: std.ArrayList(u8) = .empty;
@@ -659,6 +855,16 @@ fn sendReport(gpa: std.mem.Allocator, link: *Out, opts: Options, name: []const u
     {
         try out.appendSlice(a, "null");
     }
+    try out.appendSlice(a, ",\"move_job\":");
+    if (move_job) |m|
+    {
+        try m.writeJson(a, &out);
+    }
+    else
+    {
+        try out.appendSlice(a, "null");
+    }
+    try out.print(a, ",\"peer_port\":{d},\"peer_served\":{d}", .{ opts.peer_port, move.served.load(.monotonic) });
     try out.appendSlice(a, ",\"rank\":");
     if (rank) |r|
     {

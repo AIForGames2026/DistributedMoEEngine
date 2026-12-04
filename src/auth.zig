@@ -280,13 +280,24 @@ pub const Proofs = struct {
 
     pub fn compute(secret: []const u8, node_nonce: *const [nonce_len]u8, dash_nonce: *const [nonce_len]u8) Proofs
     {
+        return computeFor(dashboard_labels, secret, node_nonce, dash_nonce);
+    }
+
+    fn computeFor(l: Labels, secret: []const u8, node_nonce: *const [nonce_len]u8, dash_nonce: *const [nonce_len]u8) Proofs
+    {
         var p: Proofs = undefined;
-        macParts(&p.dashboard, secret, &.{ "tf-dashboard", node_nonce, dash_nonce });
-        macParts(&p.node, secret, &.{ "tf-node", dash_nonce, node_nonce });
-        macParts(&p.key, secret, &.{ "tf-key", node_nonce, dash_nonce });
+        macParts(&p.dashboard, secret, &.{ l.dashboard, node_nonce, dash_nonce });
+        macParts(&p.node, secret, &.{ l.node, dash_nonce, node_nonce });
+        macParts(&p.key, secret, &.{ l.key, node_nonce, dash_nonce });
         return p;
     }
 };
+
+/// What each proof is made over, so a proof from one kind of link is no use on another.
+const Labels = struct { dashboard: []const u8, node: []const u8, key: []const u8 };
+const dashboard_labels: Labels = .{ .dashboard = "tf-dashboard", .node = "tf-node", .key = "tf-key" };
+/// A peer link (TASK-57): the node that asks plays the agent's part, the one that serves the dashboard's.
+const peer_labels: Labels = .{ .dashboard = "tf-peer-server", .node = "tf-peer-client", .key = "tf-peer-key" };
 
 fn macParts(out: *[mac_len]u8, key: []const u8, parts: []const []const u8) void
 {
@@ -327,6 +338,16 @@ pub const Kind = enum(u8) {
     recheck = 13,
     /// Dashboard to agent: the relay passed; hash the pieces and index the share.
     seal = 14,
+    /// Either way: units of a share, packed by `share.encodeUnits` (TASK-57).
+    units = 15,
+    /// Dashboard to agent: fetch the units sent before it and prepare the new share (JSON).
+    move = 16,
+    /// Dashboard to agent: put the prepared share in place and free what moved away.
+    commit = 17,
+    /// Agent to dashboard: send these bytes of a share (JSON); pieces then an answer come back.
+    want = 18,
+    /// Peer to peer: send these bytes of a verified share (JSON); pieces then an answer come back.
+    get = 19,
     _,
 };
 
@@ -462,6 +483,23 @@ pub fn validName(name: []const u8) bool
 /// The agent's half of the handshake. Fails if the dashboard cannot prove it holds the secret.
 pub fn handshakeNode(link: *Link, secret: []const u8, name: []const u8) !void
 {
+    return clientHalf(link, secret, name, dashboard_labels);
+}
+
+/// The asking peer's half of a peer link (TASK-57); `link` is a node's end.
+pub fn handshakePeerClient(link: *Link, secret: []const u8, name: []const u8) !void
+{
+    return clientHalf(link, secret, name, peer_labels);
+}
+
+/// The serving peer's half; `link` is not a node's end, so frames cannot be reflected.
+pub fn handshakePeerServer(link: *Link, secret: []const u8, name_out: *[64]u8) ![]const u8
+{
+    return serverHalf(link, secret, name_out, peer_labels);
+}
+
+fn clientHalf(link: *Link, secret: []const u8, name: []const u8, labels: Labels) !void
+{
     var nn: [nonce_len]u8 = undefined;
     randomBytes(&nn);
     var hello: [nonce_len + 64]u8 = undefined;
@@ -479,7 +517,7 @@ pub fn handshakeNode(link: *Link, secret: []const u8, name: []const u8) !void
         return error.BadHandshake;
     }
     const nd = ch.body[0..nonce_len].*;
-    const p = Proofs.compute(secret, &nn, &nd);
+    const p = Proofs.computeFor(labels, secret, &nn, &nd);
     if (!std.crypto.timing_safe.eql([mac_len]u8, p.dashboard, ch.body[nonce_len..][0..mac_len].*))
     {
         return error.DashboardNotTrusted;
@@ -496,6 +534,11 @@ pub fn handshakeNode(link: *Link, secret: []const u8, name: []const u8) !void
 /// The dashboard's half. Returns the node's name, valid until the next `recv`.
 pub fn handshakeDashboard(link: *Link, secret: []const u8, name_out: *[64]u8) ![]const u8
 {
+    return serverHalf(link, secret, name_out, dashboard_labels);
+}
+
+fn serverHalf(link: *Link, secret: []const u8, name_out: *[64]u8, labels: Labels) ![]const u8
+{
     const hello = (try link.recv(10_000)) orelse return error.HandshakeTimeout;
     if (hello.kind != .hello or hello.body.len <= nonce_len or !validName(hello.body[nonce_len..]))
     {
@@ -506,7 +549,7 @@ pub fn handshakeDashboard(link: *Link, secret: []const u8, name_out: *[64]u8) ![
     @memcpy(name_out[0..name_len], hello.body[nonce_len..]);
     var nd: [nonce_len]u8 = undefined;
     randomBytes(&nd);
-    const p = Proofs.compute(secret, &nn, &nd);
+    const p = Proofs.computeFor(labels, secret, &nn, &nd);
     var ch: [nonce_len + mac_len]u8 = undefined;
     @memcpy(ch[0..nonce_len], &nd);
     @memcpy(ch[nonce_len..], &p.dashboard);
@@ -663,6 +706,44 @@ test "the handshake succeeds with one secret and fails with two" {
         {
             try std.testing.expect(std.meta.isError(r));
             try std.testing.expect(node_err != null);
+        }
+    }
+}
+
+fn peerThread(link: *Link, secret: []const u8, err: *?anyerror) void
+{
+    handshakePeerClient(link, secret, "node-b") catch |e| {
+        err.* = e;
+        sock.shutdownBoth(link.fd);
+    };
+}
+
+test "a peer link needs the secret, and its proofs are no use on a dashboard link" {
+    const gpa = std.testing.allocator;
+    // A peer and a peer server; then a peer that dials a dashboard.
+    for ([_]bool{ true, false }) |to_peer|
+    {
+        const fds = try sock.socketPair();
+        defer sock.close(fds[0]);
+        var client = try Link.init(gpa, fds[0], true);
+        defer client.deinit(gpa);
+        var server = try Link.init(gpa, fds[1], false);
+        defer server.deinit(gpa);
+        var client_err: ?anyerror = null;
+        const t = try std.Thread.spawn(.{}, peerThread, .{ &client, "the-shared-secret", &client_err });
+        var name: [64]u8 = undefined;
+        const r = if (to_peer) handshakePeerServer(&server, "the-shared-secret", &name) else handshakeDashboard(&server, "the-shared-secret", &name);
+        sock.close(fds[1]);
+        t.join();
+        if (to_peer)
+        {
+            try std.testing.expectEqualStrings("node-b", try r);
+            try std.testing.expect(client_err == null);
+        }
+        else
+        {
+            try std.testing.expect(std.meta.isError(r));
+            try std.testing.expect(client_err != null);
         }
     }
 }

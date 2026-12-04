@@ -410,7 +410,13 @@ pub const Options = struct {
     use: ?[]const u64 = null,
     /// Owners to keep (a share already made for them): only tiers are chosen.
     owners: ?[]const u8 = null,
+    /// Where each (layer, expert) is held now (TASK-57): it stays there unless another rank is
+    /// clearly cheaper, so a rebalance moves only what pays; maxInt for a unit no rank keeps.
+    current: ?[]const u8 = null,
 };
+
+/// How much cheaper another rank must be before a held unit moves to it.
+pub const stay_band: f64 = 0.5;
 
 /// Relative cost of one expert call from each tier, before latency.
 pub fn tierCost(r: Room, t: Tier) f64
@@ -619,7 +625,21 @@ fn fillTiered(a: std.mem.Allocator, m: Model, rooms: []const Room, o: Options, l
                 break x;
             }
         } else return error.NoRoom;
-        if (s.tier.streamed())
+        var stayed = false;
+        if (o.current) |cur|
+        {
+            for (slots.items) |c|
+            {
+                const lc = &left[c.rank];
+                if (c.rank == cur[k] and c.cost <= s.cost + stay_band and lc.tier[@intFromEnum(c.tier)] >= b and lc.disk >= b)
+                {
+                    s = c;
+                    stayed = true;
+                    break;
+                }
+            }
+        }
+        if (s.tier.streamed() and !stayed)
         {
             for (slots.items) |c|
             {
@@ -629,6 +649,9 @@ fn fillTiered(a: std.mem.Allocator, m: Model, rooms: []const Room, o: Options, l
                     s = c;
                 }
             }
+        }
+        if (s.tier.streamed())
+        {
             streamed[s.rank] += if (o.use) |u| u[k] + 1 else 1;
         }
         const l = &left[s.rank];
@@ -696,6 +719,21 @@ fn fillEqualByTier(a: std.mem.Allocator, m: Model, rooms: []const Room, left: []
     {
         return error.NoRoom;
     }
+}
+
+/// What a placement costs per call on average, weighting each (layer, expert) by its use (TASK-57).
+pub fn expectedCost(m: Model, rooms: []const Room, o: Options, p: Placement) f64
+{
+    var sum: f64 = 0;
+    var calls: f64 = 0;
+    for (m.dense_layers * m.experts..m.layers * m.experts) |k|
+    {
+        const w: f64 = @floatFromInt(if (o.use) |u| u[k] + 1 else 1);
+        const r = rooms[p.owner[k]];
+        sum += w * (tierCost(r, p.tier[k]) + o.latency_weight * r.rtt_ms);
+        calls += w;
+    }
+    return if (calls > 0) sum / calls else 0;
 }
 
 /// Lowers `cap` to equal shares of `total` where it can: a rank that cannot take
@@ -914,6 +952,46 @@ test "the tiered plan shares streamed experts between ranks whose storage costs 
     defer p.deinit(a);
     try std.testing.expectEqual(@as(usize, 6), p.count(0, .nvme, 0));
     try std.testing.expectEqual(@as(usize, 6), p.count(1, .nvme, 0));
+}
+
+test "a replan keeps units with their holders unless another rank is clearly cheaper" {
+    const a = std.testing.allocator;
+    const bytes: [16]u64 = @splat(10);
+    const m: Model = .{ .layers = 2, .experts = 8, .bytes = &bytes };
+    // Two ranks that cost the same; a fresh plan fills rank 0 first.
+    const rooms = [_]Room{
+        .{ .vram = 80, .disk = std.math.maxInt(u64), .gpu = true, .unified = true },
+        .{ .vram = 80, .disk = std.math.maxInt(u64), .gpu = true, .unified = true, .rtt_ms = 0.01 },
+    };
+    var use: [16]u64 = undefined;
+    for (&use, 0..) |*u, i|
+    {
+        u.* = i;
+    }
+    const cur = [_]u8{ 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0 };
+    var p = try plan(a, m, &rooms, .{ .use = &use, .current = &cur, .cache_slots = 0 });
+    defer p.deinit(a);
+    try std.testing.expectEqualSlices(u8, &cur, p.owner);
+    // A third rank with only RAM, behind a GPU's VRAM: nothing moves to it.
+    const three = [_]Room{ rooms[0], rooms[1], .{ .ram = 80, .disk = std.math.maxInt(u64), .gpu = true } };
+    var q = try plan(a, m, &three, .{ .use = &use, .current = &cur, .cache_slots = 0 });
+    defer q.deinit(a);
+    try std.testing.expectEqualSlices(u8, &cur, q.owner);
+    // Halve the VRAM: the overflow moves, and only the overflow.
+    const small = [_]Room{ .{ .vram = 40, .disk = std.math.maxInt(u64), .gpu = true, .unified = true }, .{ .vram = 40, .disk = std.math.maxInt(u64), .gpu = true, .unified = true, .rtt_ms = 0.01 }, three[2] };
+    var r = try plan(a, m, &small, .{ .use = &use, .current = &cur, .cache_slots = 0 });
+    defer r.deinit(a);
+    var moved: usize = 0;
+    for (r.owner, cur) |o, c|
+    {
+        moved += @intFromBool(o != c);
+    }
+    try std.testing.expectEqual(@as(usize, 8), moved);
+    try std.testing.expectEqual(@as(usize, 8), r.count(2, null, 0));
+    // The coldest moved: each layer's four least-used experts.
+    try std.testing.expectEqual(@as(u8, 2), r.owner[0]);
+    try std.testing.expectEqual(cur[15], r.owner[15]);
+    try std.testing.expect(expectedCost(m, &small, .{ .use = &use }, r) > expectedCost(m, &rooms, .{ .use = &use }, p));
 }
 
 test "use counts round-trip" {

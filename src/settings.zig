@@ -37,6 +37,8 @@ pub const Node = struct {
     keep_disk_mb: u64 = 0,
     no_hdd: bool = false,
     no_stream: bool = false,
+    /// Where other nodes fetch pieces of this node's shares (TASK-57); 0 serves none.
+    peer_port: u16 = 47320,
 };
 
 /// The operator's cap on what one node gives each tier, in megabytes; null for no cap (TASK-56).

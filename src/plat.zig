@@ -304,6 +304,20 @@ pub fn replaceFile(tmp: [:0]const u8, dst: [:0]const u8, bytes: []const u8) bool
     return ok;
 }
 
+/// Moves `from` over `dst`, replacing it.
+pub fn renameFile(from: [:0]const u8, dst: [:0]const u8) bool
+{
+    if (is_windows)
+    {
+        var wf: [1024:0]u16 = undefined;
+        var wd: [1024:0]u16 = undefined;
+        const a = win32.widePath(from, &wf) orelse return false;
+        const b = win32.widePath(dst, &wd) orelse return false;
+        return win32.MoveFileExW(a, b, win32.MOVEFILE_REPLACE_EXISTING) != 0;
+    }
+    return c.rename(from, dst) == 0;
+}
+
 /// Size of a regular file; null for a folder or a missing file. Windows only (Linux uses `proc.statAt`).
 pub fn regularFileBytes(path: []const u8) ?u64
 {

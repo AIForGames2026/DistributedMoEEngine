@@ -1,0 +1,312 @@
+dashboard: 2 approved nodes from /home/admin/lukehinojosa/t57/dashboard.nodes
+dashboard: http://127.0.0.1:8097/ (sign in with the token in /home/admin/lukehinojosa/t57/dashboard.token); node agents link on port 47397 with the secret in /home/admin/lukehinojosa/t57/node.secret; engine /home/admin/lukehinojosa/src/engine/zig-out-57/bin/tfswarm
+dashboard: the OpenAI-compatible API is at http://127.0.0.1:8097/v1 once a model is loaded
+dashboard: settings from /home/admin/lukehinojosa/t57/settings.json
+dashboard: node n2 linked from 127.0.0.1
+dashboard: node n1 linked from 127.0.0.1
+dashboard: node n1 approved by the operator
+dashboard: node n2 approved by the operator
+09:09:41.686 dashboard: loading olmoe-1b-7b-0924-instruct-q8_0.gguf on 3 processes
+09:09:41.824 dashboard: starting rank 1 on node n1
+09:09:41.824 dashboard: starting rank 2 on node n2
+09:09:42.025 dashboard: the router (pid 3992897) is loading olmoe-1b-7b-0924-instruct-q8_0.gguf; its log is below
+09:09:43.527 dashboard: olmoe-1b-7b-0924-instruct-q8_0.gguf is loaded on 3 processes
+09:09:44.929 dashboard: stopping: stopped by the operator
+09:09:45.531 dashboard: stopped
+09:10:14.788 dashboard: loading olmoe-1b-7b-0924-instruct-q8_0.gguf on 3 processes
+09:10:14.789 dashboard: starting rank 1 on node n1
+09:10:14.789 dashboard: starting rank 2 on node n2
+09:10:15.190 dashboard: the router (pid 3993300) is loading olmoe-1b-7b-0924-instruct-q8_0.gguf; its log is below
+09:10:16.191 dashboard: olmoe-1b-7b-0924-instruct-q8_0.gguf is loaded on 3 processes
+dashboard: node wsl linked from 127.0.0.1, waiting for approval
+dashboard: node wsl approved by the operator
+09:12:47.532 dashboard: stopping: stopped by the operator
+09:12:48.135 dashboard: stopped
+dashboard: settings saved to /home/admin/lukehinojosa/t57/settings.json
+09:13:01.535 dashboard: rebalance: step 1 of 1: moving 157 units, 1.05 GB, while the model keeps serving
+09:13:02.036 dashboard: rebalance: step 1 of 1: 0.00 of 1.04 GB checked; 0.00 GB from peers, 0.00 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check
+09:13:04.036 dashboard: rebalance: step 1 of 1: 0.00 of 1.04 GB checked; 0.00 GB from peers, 0.00 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check
+09:13:06.038 dashboard: rebalance: step 1 of 1: 0.01 of 1.04 GB checked; 0.00 GB from peers, 0.01 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check
+09:13:08.039 dashboard: rebalance: step 1 of 1: 0.02 of 1.04 GB checked; 0.00 GB from peers, 0.02 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check
+09:13:12.041 dashboard: rebalance: step 1 of 1: 0.02 of 1.04 GB checked; 0.00 GB from peers, 0.02 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check
+09:13:14.042 dashboard: rebalance: step 1 of 1: 0.03 of 1.04 GB checked; 0.00 GB from peers, 0.03 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check
+09:13:16.043 dashboard: rebalance: step 1 of 1: 0.04 of 1.04 GB checked; 0.00 GB from peers, 0.04 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check
+09:13:18.044 dashboard: rebalance: step 1 of 1: 0.04 of 1.04 GB checked; 0.00 GB from peers, 0.04 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check
+09:13:22.047 dashboard: rebalance: step 1 of 1: 0.05 of 1.04 GB checked; 0.00 GB from peers, 0.05 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check
+09:13:24.048 dashboard: rebalance: step 1 of 1: 0.06 of 1.04 GB checked; 0.00 GB from peers, 0.06 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check
+09:13:26.049 dashboard: rebalance: step 1 of 1: 0.06 of 1.04 GB checked; 0.00 GB from peers, 0.06 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check
+09:13:28.050 dashboard: rebalance: step 1 of 1: 0.07 of 1.04 GB checked; 0.00 GB from peers, 0.07 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check
+09:13:30.551 dashboard: rebalance: step 1 of 1: 0.08 of 1.04 GB checked; 0.00 GB from peers, 0.08 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check
+09:13:34.552 dashboard: rebalance: step 1 of 1: 0.08 of 1.04 GB checked; 0.00 GB from peers, 0.08 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check
+09:13:36.553 dashboard: rebalance: step 1 of 1: 0.09 of 1.04 GB checked; 0.00 GB from peers, 0.09 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check
+09:13:38.554 dashboard: rebalance: step 1 of 1: 0.10 of 1.04 GB checked; 0.00 GB from peers, 0.10 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check
+09:13:40.554 dashboard: rebalance: step 1 of 1: 0.10 of 1.04 GB checked; 0.00 GB from peers, 0.10 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check
+09:13:42.555 dashboard: rebalance: step 1 of 1: 0.11 of 1.04 GB checked; 0.00 GB from peers, 0.11 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check
+09:13:46.557 dashboard: rebalance: step 1 of 1: 0.12 of 1.04 GB checked; 0.00 GB from peers, 0.12 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check
+09:13:48.557 dashboard: rebalance: step 1 of 1: 0.12 of 1.04 GB checked; 0.00 GB from peers, 0.12 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check
+09:13:51.059 dashboard: rebalance: step 1 of 1: 0.13 of 1.04 GB checked; 0.00 GB from peers, 0.13 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check
+09:13:53.059 dashboard: rebalance: step 1 of 1: 0.14 of 1.04 GB checked; 0.00 GB from peers, 0.14 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check
+09:13:55.060 dashboard: rebalance: step 1 of 1: 0.14 of 1.04 GB checked; 0.00 GB from peers, 0.14 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check
+09:13:59.063 dashboard: rebalance: step 1 of 1: 0.15 of 1.04 GB checked; 0.00 GB from peers, 0.15 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check
+09:14:01.064 dashboard: rebalance: step 1 of 1: 0.16 of 1.04 GB checked; 0.00 GB from peers, 0.16 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check
+09:14:03.065 dashboard: rebalance: step 1 of 1: 0.16 of 1.04 GB checked; 0.00 GB from peers, 0.16 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check
+09:14:05.066 dashboard: rebalance: step 1 of 1: 0.17 of 1.04 GB checked; 0.00 GB from peers, 0.17 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check
+09:14:09.068 dashboard: rebalance: step 1 of 1: 0.18 of 1.04 GB checked; 0.00 GB from peers, 0.18 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check
+09:14:11.069 dashboard: rebalance: step 1 of 1: 0.18 of 1.04 GB checked; 0.00 GB from peers, 0.18 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check
+09:14:13.070 dashboard: rebalance: step 1 of 1: 0.19 of 1.04 GB checked; 0.00 GB from peers, 0.19 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check
+09:14:15.071 dashboard: rebalance: step 1 of 1: 0.20 of 1.04 GB checked; 0.00 GB from peers, 0.20 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check
+09:14:17.071 dashboard: rebalance: step 1 of 1: 0.20 of 1.04 GB checked; 0.00 GB from peers, 0.20 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check
+09:14:21.574 dashboard: rebalance: step 1 of 1: 0.21 of 1.04 GB checked; 0.00 GB from peers, 0.21 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check
+09:14:23.576 dashboard: rebalance: step 1 of 1: 0.22 of 1.04 GB checked; 0.00 GB from peers, 0.22 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check
+09:14:25.577 dashboard: rebalance: step 1 of 1: 0.22 of 1.04 GB checked; 0.00 GB from peers, 0.22 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check
+09:14:27.578 dashboard: rebalance: step 1 of 1: 0.23 of 1.04 GB checked; 0.00 GB from peers, 0.23 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check
+09:14:29.579 dashboard: rebalance: step 1 of 1: 0.24 of 1.04 GB checked; 0.00 GB from peers, 0.24 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check
+09:14:33.581 dashboard: rebalance: step 1 of 1: 0.24 of 1.04 GB checked; 0.00 GB from peers, 0.24 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check
+09:14:35.582 dashboard: rebalance: step 1 of 1: 0.25 of 1.04 GB checked; 0.00 GB from peers, 0.25 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check
+09:14:37.583 dashboard: rebalance: step 1 of 1: 0.26 of 1.04 GB checked; 0.00 GB from peers, 0.26 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check
+09:14:39.584 dashboard: rebalance: step 1 of 1: 0.26 of 1.04 GB checked; 0.00 GB from peers, 0.26 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check
+09:14:41.584 dashboard: rebalance: step 1 of 1: 0.27 of 1.04 GB checked; 0.00 GB from peers, 0.27 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check
+09:14:45.587 dashboard: rebalance: step 1 of 1: 0.28 of 1.04 GB checked; 0.00 GB from peers, 0.28 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check
+09:14:47.588 dashboard: rebalance: step 1 of 1: 0.28 of 1.04 GB checked; 0.00 GB from peers, 0.28 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check
+09:14:50.090 dashboard: rebalance: step 1 of 1: 0.29 of 1.04 GB checked; 0.00 GB from peers, 0.29 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check
+09:14:52.090 dashboard: rebalance: step 1 of 1: 0.30 of 1.04 GB checked; 0.00 GB from peers, 0.30 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check
+09:14:54.092 dashboard: rebalance: step 1 of 1: 0.30 of 1.04 GB checked; 0.00 GB from peers, 0.30 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check
+09:14:58.093 dashboard: rebalance: step 1 of 1: 0.31 of 1.04 GB checked; 0.00 GB from peers, 0.31 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check
+09:15:00.094 dashboard: rebalance: step 1 of 1: 0.32 of 1.04 GB checked; 0.00 GB from peers, 0.32 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check
+09:15:02.094 dashboard: rebalance: step 1 of 1: 0.32 of 1.04 GB checked; 0.00 GB from peers, 0.32 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check
+09:15:04.095 dashboard: rebalance: step 1 of 1: 0.33 of 1.04 GB checked; 0.00 GB from peers, 0.33 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check
+09:15:06.096 dashboard: rebalance: step 1 of 1: 0.34 of 1.04 GB checked; 0.00 GB from peers, 0.34 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check
+09:15:10.598 dashboard: rebalance: step 1 of 1: 0.34 of 1.04 GB checked; 0.00 GB from peers, 0.34 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check
+09:15:12.599 dashboard: rebalance: step 1 of 1: 0.35 of 1.04 GB checked; 0.00 GB from peers, 0.35 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check
+09:15:14.599 dashboard: rebalance: step 1 of 1: 0.36 of 1.04 GB checked; 0.00 GB from peers, 0.36 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check
+09:15:16.600 dashboard: rebalance: step 1 of 1: 0.36 of 1.04 GB checked; 0.00 GB from peers, 0.36 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check
+09:15:18.601 dashboard: rebalance: step 1 of 1: 0.37 of 1.04 GB checked; 0.00 GB from peers, 0.37 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check
+09:15:22.602 dashboard: rebalance: step 1 of 1: 0.38 of 1.04 GB checked; 0.00 GB from peers, 0.38 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check
+09:15:24.603 dashboard: rebalance: step 1 of 1: 0.38 of 1.04 GB checked; 0.00 GB from peers, 0.38 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check
+09:15:26.604 dashboard: rebalance: step 1 of 1: 0.39 of 1.04 GB checked; 0.00 GB from peers, 0.39 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check
+09:15:28.605 dashboard: rebalance: step 1 of 1: 0.40 of 1.04 GB checked; 0.00 GB from peers, 0.40 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check
+09:15:31.106 dashboard: rebalance: step 1 of 1: 0.40 of 1.04 GB checked; 0.00 GB from peers, 0.40 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check
+09:15:35.108 dashboard: rebalance: step 1 of 1: 0.41 of 1.04 GB checked; 0.00 GB from peers, 0.41 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check
+09:15:37.108 dashboard: rebalance: step 1 of 1: 0.42 of 1.04 GB checked; 0.00 GB from peers, 0.42 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check
+09:15:39.110 dashboard: rebalance: step 1 of 1: 0.42 of 1.04 GB checked; 0.00 GB from peers, 0.42 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check
+09:15:41.110 dashboard: rebalance: step 1 of 1: 0.43 of 1.04 GB checked; 0.00 GB from peers, 0.43 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check
+09:15:43.111 dashboard: rebalance: step 1 of 1: 0.44 of 1.04 GB checked; 0.00 GB from peers, 0.44 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check
+09:15:47.113 dashboard: rebalance: step 1 of 1: 0.44 of 1.04 GB checked; 0.00 GB from peers, 0.44 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check
+09:15:49.114 dashboard: rebalance: step 1 of 1: 0.45 of 1.04 GB checked; 0.00 GB from peers, 0.45 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check
+09:15:51.615 dashboard: rebalance: step 1 of 1: 0.46 of 1.04 GB checked; 0.00 GB from peers, 0.46 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check
+09:15:53.616 dashboard: rebalance: step 1 of 1: 0.46 of 1.04 GB checked; 0.00 GB from peers, 0.46 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check
+09:15:55.616 dashboard: rebalance: step 1 of 1: 0.47 of 1.04 GB checked; 0.00 GB from peers, 0.47 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check
+09:15:59.618 dashboard: rebalance: step 1 of 1: 0.48 of 1.04 GB checked; 0.00 GB from peers, 0.48 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check
+09:16:01.621 dashboard: rebalance: step 1 of 1: 0.48 of 1.04 GB checked; 0.00 GB from peers, 0.48 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check
+09:16:03.621 dashboard: rebalance: step 1 of 1: 0.49 of 1.04 GB checked; 0.00 GB from peers, 0.49 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check
+09:16:05.623 dashboard: rebalance: step 1 of 1: 0.50 of 1.04 GB checked; 0.00 GB from peers, 0.50 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check
+09:16:07.624 dashboard: rebalance: step 1 of 1: 0.50 of 1.04 GB checked; 0.00 GB from peers, 0.50 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check
+09:16:12.127 dashboard: rebalance: step 1 of 1: 0.51 of 1.04 GB checked; 0.00 GB from peers, 0.51 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check
+09:16:14.129 dashboard: rebalance: step 1 of 1: 0.52 of 1.04 GB checked; 0.00 GB from peers, 0.52 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check
+09:16:16.130 dashboard: rebalance: step 1 of 1: 0.52 of 1.04 GB checked; 0.00 GB from peers, 0.52 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check
+09:16:18.131 dashboard: rebalance: step 1 of 1: 0.53 of 1.04 GB checked; 0.00 GB from peers, 0.53 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check
+09:16:22.133 dashboard: rebalance: step 1 of 1: 0.54 of 1.04 GB checked; 0.00 GB from peers, 0.54 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check
+09:16:24.134 dashboard: rebalance: step 1 of 1: 0.54 of 1.04 GB checked; 0.00 GB from peers, 0.54 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check
+09:16:26.135 dashboard: rebalance: step 1 of 1: 0.55 of 1.04 GB checked; 0.00 GB from peers, 0.55 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check
+09:16:28.136 dashboard: rebalance: step 1 of 1: 0.56 of 1.04 GB checked; 0.00 GB from peers, 0.56 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check
+09:16:30.137 dashboard: rebalance: step 1 of 1: 0.56 of 1.04 GB checked; 0.00 GB from peers, 0.56 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check
+09:16:34.139 dashboard: rebalance: step 1 of 1: 0.57 of 1.04 GB checked; 0.00 GB from peers, 0.57 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check
+09:16:36.140 dashboard: rebalance: step 1 of 1: 0.58 of 1.04 GB checked; 0.00 GB from peers, 0.58 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check
+09:16:38.142 dashboard: rebalance: step 1 of 1: 0.58 of 1.04 GB checked; 0.00 GB from peers, 0.58 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check
+09:16:40.643 dashboard: rebalance: step 1 of 1: 0.59 of 1.04 GB checked; 0.00 GB from peers, 0.59 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check
+09:16:42.644 dashboard: rebalance: step 1 of 1: 0.60 of 1.04 GB checked; 0.00 GB from peers, 0.60 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check
+09:16:46.646 dashboard: rebalance: step 1 of 1: 0.60 of 1.04 GB checked; 0.00 GB from peers, 0.60 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check
+09:16:48.647 dashboard: rebalance: step 1 of 1: 0.61 of 1.04 GB checked; 0.00 GB from peers, 0.61 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check
+09:16:50.648 dashboard: rebalance: step 1 of 1: 0.62 of 1.04 GB checked; 0.00 GB from peers, 0.62 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check
+09:16:52.649 dashboard: rebalance: step 1 of 1: 0.62 of 1.04 GB checked; 0.00 GB from peers, 0.62 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check
+09:16:54.651 dashboard: rebalance: step 1 of 1: 0.63 of 1.04 GB checked; 0.00 GB from peers, 0.63 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check
+09:16:58.652 dashboard: rebalance: step 1 of 1: 0.64 of 1.04 GB checked; 0.00 GB from peers, 0.64 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check
+09:17:01.154 dashboard: rebalance: step 1 of 1: 0.64 of 1.04 GB checked; 0.00 GB from peers, 0.64 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check
+09:17:03.155 dashboard: rebalance: step 1 of 1: 0.65 of 1.04 GB checked; 0.00 GB from peers, 0.65 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check
+09:17:05.156 dashboard: rebalance: step 1 of 1: 0.66 of 1.04 GB checked; 0.00 GB from peers, 0.66 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check
+09:17:07.156 dashboard: rebalance: step 1 of 1: 0.66 of 1.04 GB checked; 0.00 GB from peers, 0.66 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check
+09:17:11.158 dashboard: rebalance: step 1 of 1: 0.67 of 1.04 GB checked; 0.00 GB from peers, 0.67 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check
+09:17:13.158 dashboard: rebalance: step 1 of 1: 0.68 of 1.04 GB checked; 0.00 GB from peers, 0.68 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check
+09:17:15.159 dashboard: rebalance: step 1 of 1: 0.68 of 1.04 GB checked; 0.00 GB from peers, 0.68 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check
+09:17:17.161 dashboard: rebalance: step 1 of 1: 0.69 of 1.04 GB checked; 0.00 GB from peers, 0.69 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check
+09:17:19.662 dashboard: rebalance: step 1 of 1: 0.70 of 1.04 GB checked; 0.00 GB from peers, 0.70 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check
+09:17:23.664 dashboard: rebalance: step 1 of 1: 0.70 of 1.04 GB checked; 0.00 GB from peers, 0.70 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check
+09:17:25.665 dashboard: rebalance: step 1 of 1: 0.71 of 1.04 GB checked; 0.00 GB from peers, 0.71 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check
+09:17:27.667 dashboard: rebalance: step 1 of 1: 0.72 of 1.04 GB checked; 0.00 GB from peers, 0.72 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check
+09:17:35.674 dashboard: rebalance: step 1 of 1: 0.72 of 1.04 GB checked; 0.00 GB from peers, 0.72 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check
+09:17:37.675 dashboard: rebalance: node wsl's move stopped: no source gave a unit that passes its check (ShortRead)
+09:17:37.675 dashboard: rebalance: node wsl's move stopped: no source gave a unit that passes its check (ShortRead); the rebalance stopped (NodeFailed) and the share is as the last committed step left it
+dashboard: node wsl went offline (LinkClosed)
+dashboard: node wsl linked from 127.0.0.1
+09:37:29.133 dashboard: rebalance: step 1 of 1: moving 157 units, 1.05 GB, while the model keeps serving
+09:37:29.634 dashboard: rebalance: step 1 of 1: 0.00 of 1.04 GB checked; 0.00 GB from peers, 0.00 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check
+09:37:31.635 dashboard: rebalance: step 1 of 1: 0.00 of 1.04 GB checked; 0.00 GB from peers, 0.00 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check
+09:37:33.636 dashboard: rebalance: step 1 of 1: 0.01 of 1.04 GB checked; 0.00 GB from peers, 0.01 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check
+09:37:37.639 dashboard: rebalance: step 1 of 1: 0.02 of 1.04 GB checked; 0.00 GB from peers, 0.02 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check
+09:37:39.639 dashboard: rebalance: step 1 of 1: 0.02 of 1.04 GB checked; 0.00 GB from peers, 0.02 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check
+09:37:41.641 dashboard: rebalance: step 1 of 1: 0.03 of 1.04 GB checked; 0.00 GB from peers, 0.03 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check
+09:37:43.643 dashboard: rebalance: step 1 of 1: 0.04 of 1.04 GB checked; 0.00 GB from peers, 0.04 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check
+09:37:45.643 dashboard: rebalance: step 1 of 1: 0.04 of 1.04 GB checked; 0.00 GB from peers, 0.04 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check
+09:37:49.645 dashboard: rebalance: step 1 of 1: 0.05 of 1.04 GB checked; 0.00 GB from peers, 0.05 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check
+09:37:51.646 dashboard: rebalance: step 1 of 1: 0.06 of 1.04 GB checked; 0.00 GB from peers, 0.06 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check
+09:37:54.149 dashboard: rebalance: step 1 of 1: 0.06 of 1.04 GB checked; 0.00 GB from peers, 0.06 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check
+09:37:56.150 dashboard: rebalance: step 1 of 1: 0.07 of 1.04 GB checked; 0.00 GB from peers, 0.07 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check
+09:37:58.152 dashboard: rebalance: step 1 of 1: 0.08 of 1.04 GB checked; 0.00 GB from peers, 0.08 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check
+09:38:02.154 dashboard: rebalance: step 1 of 1: 0.08 of 1.04 GB checked; 0.00 GB from peers, 0.08 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check
+09:38:04.156 dashboard: rebalance: step 1 of 1: 0.09 of 1.04 GB checked; 0.00 GB from peers, 0.09 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check
+09:38:06.157 dashboard: rebalance: step 1 of 1: 0.10 of 1.04 GB checked; 0.00 GB from peers, 0.10 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check
+09:38:08.159 dashboard: rebalance: step 1 of 1: 0.10 of 1.04 GB checked; 0.00 GB from peers, 0.10 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check
+09:38:10.160 dashboard: rebalance: step 1 of 1: 0.11 of 1.04 GB checked; 0.00 GB from peers, 0.11 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check
+09:38:14.162 dashboard: rebalance: step 1 of 1: 0.12 of 1.04 GB checked; 0.00 GB from peers, 0.12 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check
+09:38:16.162 dashboard: rebalance: step 1 of 1: 0.12 of 1.04 GB checked; 0.00 GB from peers, 0.12 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check
+09:38:18.163 dashboard: rebalance: step 1 of 1: 0.13 of 1.04 GB checked; 0.00 GB from peers, 0.13 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check
+09:38:20.164 dashboard: rebalance: step 1 of 1: 0.14 of 1.04 GB checked; 0.00 GB from peers, 0.14 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check
+09:38:24.168 dashboard: rebalance: step 1 of 1: 0.14 of 1.04 GB checked; 0.00 GB from peers, 0.14 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check
+09:38:26.669 dashboard: rebalance: step 1 of 1: 0.15 of 1.04 GB checked; 0.00 GB from peers, 0.15 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check
+09:38:28.671 dashboard: rebalance: step 1 of 1: 0.16 of 1.04 GB checked; 0.00 GB from peers, 0.16 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check
+09:38:30.672 dashboard: rebalance: step 1 of 1: 0.16 of 1.04 GB checked; 0.00 GB from peers, 0.16 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check
+09:38:32.673 dashboard: rebalance: step 1 of 1: 0.17 of 1.04 GB checked; 0.00 GB from peers, 0.17 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check
+09:38:36.676 dashboard: rebalance: step 1 of 1: 0.18 of 1.04 GB checked; 0.00 GB from peers, 0.18 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check
+09:38:38.677 dashboard: rebalance: step 1 of 1: 0.18 of 1.04 GB checked; 0.00 GB from peers, 0.18 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check
+09:38:40.679 dashboard: rebalance: step 1 of 1: 0.19 of 1.04 GB checked; 0.00 GB from peers, 0.19 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check
+09:38:42.680 dashboard: rebalance: step 1 of 1: 0.20 of 1.04 GB checked; 0.00 GB from peers, 0.20 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check
+09:38:44.681 dashboard: rebalance: step 1 of 1: 0.20 of 1.04 GB checked; 0.00 GB from peers, 0.20 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check
+09:38:49.184 dashboard: rebalance: step 1 of 1: 0.21 of 1.04 GB checked; 0.00 GB from peers, 0.21 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check
+09:38:51.185 dashboard: rebalance: step 1 of 1: 0.22 of 1.04 GB checked; 0.00 GB from peers, 0.22 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check
+09:38:53.186 dashboard: rebalance: step 1 of 1: 0.22 of 1.04 GB checked; 0.00 GB from peers, 0.22 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check
+09:38:55.188 dashboard: rebalance: step 1 of 1: 0.23 of 1.04 GB checked; 0.00 GB from peers, 0.23 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check
+09:38:57.189 dashboard: rebalance: step 1 of 1: 0.24 of 1.04 GB checked; 0.00 GB from peers, 0.24 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check
+09:39:01.192 dashboard: rebalance: step 1 of 1: 0.24 of 1.04 GB checked; 0.00 GB from peers, 0.24 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check
+09:39:03.193 dashboard: rebalance: step 1 of 1: 0.25 of 1.04 GB checked; 0.00 GB from peers, 0.25 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check
+09:39:05.194 dashboard: rebalance: step 1 of 1: 0.26 of 1.04 GB checked; 0.00 GB from peers, 0.26 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check
+09:39:07.196 dashboard: rebalance: step 1 of 1: 0.26 of 1.04 GB checked; 0.00 GB from peers, 0.26 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check
+09:39:09.197 dashboard: rebalance: step 1 of 1: 0.27 of 1.04 GB checked; 0.00 GB from peers, 0.27 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check
+09:39:13.198 dashboard: rebalance: step 1 of 1: 0.28 of 1.04 GB checked; 0.00 GB from peers, 0.28 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check
+09:39:15.699 dashboard: rebalance: step 1 of 1: 0.28 of 1.04 GB checked; 0.00 GB from peers, 0.28 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check
+09:39:17.700 dashboard: rebalance: step 1 of 1: 0.29 of 1.04 GB checked; 0.00 GB from peers, 0.29 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check
+09:39:19.701 dashboard: rebalance: step 1 of 1: 0.30 of 1.04 GB checked; 0.00 GB from peers, 0.30 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check
+09:39:21.702 dashboard: rebalance: step 1 of 1: 0.30 of 1.04 GB checked; 0.00 GB from peers, 0.30 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check
+09:39:25.704 dashboard: rebalance: step 1 of 1: 0.31 of 1.04 GB checked; 0.00 GB from peers, 0.31 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check
+09:39:27.705 dashboard: rebalance: step 1 of 1: 0.32 of 1.04 GB checked; 0.00 GB from peers, 0.32 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check
+09:39:29.706 dashboard: rebalance: step 1 of 1: 0.32 of 1.04 GB checked; 0.00 GB from peers, 0.32 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check
+09:39:31.707 dashboard: rebalance: step 1 of 1: 0.33 of 1.04 GB checked; 0.00 GB from peers, 0.33 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check
+09:39:33.708 dashboard: rebalance: step 1 of 1: 0.34 of 1.04 GB checked; 0.00 GB from peers, 0.34 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check
+09:39:37.711 dashboard: rebalance: step 1 of 1: 0.34 of 1.04 GB checked; 0.00 GB from peers, 0.34 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check
+09:39:39.711 dashboard: rebalance: step 1 of 1: 0.35 of 1.04 GB checked; 0.00 GB from peers, 0.35 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check
+09:39:41.712 dashboard: rebalance: step 1 of 1: 0.36 of 1.04 GB checked; 0.00 GB from peers, 0.36 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check
+09:39:43.713 dashboard: rebalance: step 1 of 1: 0.36 of 1.04 GB checked; 0.00 GB from peers, 0.36 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check
+09:39:48.215 dashboard: rebalance: step 1 of 1: 0.37 of 1.04 GB checked; 0.00 GB from peers, 0.37 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check
+09:39:50.215 dashboard: rebalance: step 1 of 1: 0.38 of 1.04 GB checked; 0.00 GB from peers, 0.38 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check
+09:39:52.216 dashboard: rebalance: step 1 of 1: 0.38 of 1.04 GB checked; 0.00 GB from peers, 0.38 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check
+09:39:54.217 dashboard: rebalance: step 1 of 1: 0.39 of 1.04 GB checked; 0.00 GB from peers, 0.39 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check
+09:39:56.218 dashboard: rebalance: step 1 of 1: 0.40 of 1.04 GB checked; 0.00 GB from peers, 0.40 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check
+09:40:00.220 dashboard: rebalance: step 1 of 1: 0.40 of 1.04 GB checked; 0.00 GB from peers, 0.40 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check
+09:40:02.222 dashboard: rebalance: step 1 of 1: 0.41 of 1.04 GB checked; 0.00 GB from peers, 0.41 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check
+09:40:04.224 dashboard: rebalance: step 1 of 1: 0.42 of 1.04 GB checked; 0.00 GB from peers, 0.42 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check
+09:40:06.725 dashboard: rebalance: step 1 of 1: 0.42 of 1.04 GB checked; 0.00 GB from peers, 0.42 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check
+09:40:08.726 dashboard: rebalance: step 1 of 1: 0.43 of 1.04 GB checked; 0.00 GB from peers, 0.43 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check
+09:40:12.728 dashboard: rebalance: step 1 of 1: 0.44 of 1.04 GB checked; 0.00 GB from peers, 0.44 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check
+09:40:14.729 dashboard: rebalance: step 1 of 1: 0.44 of 1.04 GB checked; 0.00 GB from peers, 0.44 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check
+09:40:16.731 dashboard: rebalance: step 1 of 1: 0.45 of 1.04 GB checked; 0.00 GB from peers, 0.45 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check
+09:40:18.733 dashboard: rebalance: step 1 of 1: 0.46 of 1.04 GB checked; 0.00 GB from peers, 0.46 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check
+09:40:20.733 dashboard: rebalance: step 1 of 1: 0.46 of 1.04 GB checked; 0.00 GB from peers, 0.46 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check
+09:40:24.736 dashboard: rebalance: step 1 of 1: 0.47 of 1.04 GB checked; 0.00 GB from peers, 0.47 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check
+09:40:26.736 dashboard: rebalance: step 1 of 1: 0.48 of 1.04 GB checked; 0.00 GB from peers, 0.48 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check
+09:40:28.738 dashboard: rebalance: step 1 of 1: 0.48 of 1.04 GB checked; 0.00 GB from peers, 0.48 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check
+09:40:30.739 dashboard: rebalance: step 1 of 1: 0.49 of 1.04 GB checked; 0.00 GB from peers, 0.49 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check
+09:40:32.741 dashboard: rebalance: step 1 of 1: 0.50 of 1.04 GB checked; 0.00 GB from peers, 0.50 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check
+09:40:37.243 dashboard: rebalance: step 1 of 1: 0.50 of 1.04 GB checked; 0.00 GB from peers, 0.50 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check
+09:40:39.245 dashboard: rebalance: step 1 of 1: 0.51 of 1.04 GB checked; 0.00 GB from peers, 0.51 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check
+09:40:41.247 dashboard: rebalance: step 1 of 1: 0.52 of 1.04 GB checked; 0.00 GB from peers, 0.52 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check
+09:40:43.247 dashboard: rebalance: step 1 of 1: 0.52 of 1.04 GB checked; 0.00 GB from peers, 0.52 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check
+09:40:47.249 dashboard: rebalance: step 1 of 1: 0.53 of 1.04 GB checked; 0.00 GB from peers, 0.53 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check
+09:40:49.251 dashboard: rebalance: step 1 of 1: 0.54 of 1.04 GB checked; 0.00 GB from peers, 0.54 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check
+09:40:51.252 dashboard: rebalance: step 1 of 1: 0.54 of 1.04 GB checked; 0.00 GB from peers, 0.54 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check
+09:40:53.253 dashboard: rebalance: step 1 of 1: 0.55 of 1.04 GB checked; 0.00 GB from peers, 0.55 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check
+09:40:55.254 dashboard: rebalance: step 1 of 1: 0.56 of 1.04 GB checked; 0.00 GB from peers, 0.56 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check
+09:40:59.258 dashboard: rebalance: step 1 of 1: 0.56 of 1.04 GB checked; 0.00 GB from peers, 0.56 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check
+09:41:01.759 dashboard: rebalance: step 1 of 1: 0.57 of 1.04 GB checked; 0.00 GB from peers, 0.57 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check
+09:41:03.761 dashboard: rebalance: step 1 of 1: 0.58 of 1.04 GB checked; 0.00 GB from peers, 0.58 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check
+09:41:05.763 dashboard: rebalance: step 1 of 1: 0.58 of 1.04 GB checked; 0.00 GB from peers, 0.58 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check
+09:41:07.763 dashboard: rebalance: step 1 of 1: 0.59 of 1.04 GB checked; 0.00 GB from peers, 0.59 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check
+09:41:11.766 dashboard: rebalance: step 1 of 1: 0.60 of 1.04 GB checked; 0.00 GB from peers, 0.60 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check
+09:41:13.768 dashboard: rebalance: step 1 of 1: 0.60 of 1.04 GB checked; 0.00 GB from peers, 0.60 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check
+09:41:15.768 dashboard: rebalance: step 1 of 1: 0.61 of 1.04 GB checked; 0.00 GB from peers, 0.61 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check
+09:41:17.769 dashboard: rebalance: step 1 of 1: 0.62 of 1.04 GB checked; 0.00 GB from peers, 0.62 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check
+09:41:19.771 dashboard: rebalance: step 1 of 1: 0.62 of 1.04 GB checked; 0.00 GB from peers, 0.62 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check
+09:41:23.773 dashboard: rebalance: step 1 of 1: 0.63 of 1.04 GB checked; 0.00 GB from peers, 0.63 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check
+09:41:25.774 dashboard: rebalance: step 1 of 1: 0.64 of 1.04 GB checked; 0.00 GB from peers, 0.64 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check
+09:41:28.276 dashboard: rebalance: step 1 of 1: 0.64 of 1.04 GB checked; 0.00 GB from peers, 0.64 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check
+09:41:30.277 dashboard: rebalance: step 1 of 1: 0.65 of 1.04 GB checked; 0.00 GB from peers, 0.65 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check
+09:41:32.278 dashboard: rebalance: step 1 of 1: 0.66 of 1.04 GB checked; 0.00 GB from peers, 0.66 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check
+09:41:36.280 dashboard: rebalance: step 1 of 1: 0.66 of 1.04 GB checked; 0.00 GB from peers, 0.66 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check
+09:41:38.281 dashboard: rebalance: step 1 of 1: 0.67 of 1.04 GB checked; 0.00 GB from peers, 0.67 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check
+09:41:40.282 dashboard: rebalance: step 1 of 1: 0.68 of 1.04 GB checked; 0.00 GB from peers, 0.68 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check
+09:41:42.284 dashboard: rebalance: step 1 of 1: 0.68 of 1.04 GB checked; 0.00 GB from peers, 0.68 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check
+09:41:44.285 dashboard: rebalance: step 1 of 1: 0.69 of 1.04 GB checked; 0.00 GB from peers, 0.69 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check
+09:41:48.287 dashboard: rebalance: step 1 of 1: 0.70 of 1.04 GB checked; 0.00 GB from peers, 0.70 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check
+09:41:50.288 dashboard: rebalance: step 1 of 1: 0.70 of 1.04 GB checked; 0.00 GB from peers, 0.70 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check
+09:41:52.789 dashboard: rebalance: step 1 of 1: 0.71 of 1.04 GB checked; 0.00 GB from peers, 0.71 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check
+09:41:54.790 dashboard: rebalance: step 1 of 1: 0.72 of 1.04 GB checked; 0.00 GB from peers, 0.72 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check
+09:41:56.791 dashboard: rebalance: step 1 of 1: 0.72 of 1.04 GB checked; 0.00 GB from peers, 0.72 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check
+09:41:58.793 dashboard: rebalance: step 1 of 1: 0.73 of 1.04 GB checked; 0.00 GB from peers, 0.73 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check
+09:42:02.794 dashboard: rebalance: step 1 of 1: 0.74 of 1.04 GB checked; 0.00 GB from peers, 0.74 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check
+09:42:04.795 dashboard: rebalance: step 1 of 1: 0.74 of 1.04 GB checked; 0.00 GB from peers, 0.74 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check
+09:42:06.796 dashboard: rebalance: step 1 of 1: 0.75 of 1.04 GB checked; 0.00 GB from peers, 0.75 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check
+09:42:08.798 dashboard: rebalance: step 1 of 1: 0.76 of 1.04 GB checked; 0.00 GB from peers, 0.76 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check
+09:42:12.800 dashboard: rebalance: step 1 of 1: 0.76 of 1.04 GB checked; 0.00 GB from peers, 0.76 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check
+09:42:14.801 dashboard: rebalance: step 1 of 1: 0.77 of 1.04 GB checked; 0.00 GB from peers, 0.77 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check
+09:42:16.803 dashboard: rebalance: step 1 of 1: 0.78 of 1.04 GB checked; 0.00 GB from peers, 0.78 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check
+09:42:18.805 dashboard: rebalance: step 1 of 1: 0.78 of 1.04 GB checked; 0.00 GB from peers, 0.78 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check
+09:42:20.806 dashboard: rebalance: step 1 of 1: 0.79 of 1.04 GB checked; 0.00 GB from peers, 0.79 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check
+09:42:25.309 dashboard: rebalance: step 1 of 1: 0.80 of 1.04 GB checked; 0.00 GB from peers, 0.80 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check
+09:42:27.310 dashboard: rebalance: step 1 of 1: 0.80 of 1.04 GB checked; 0.00 GB from peers, 0.80 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check
+09:42:29.312 dashboard: rebalance: step 1 of 1: 0.81 of 1.04 GB checked; 0.00 GB from peers, 0.81 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check
+09:42:31.313 dashboard: rebalance: step 1 of 1: 0.82 of 1.04 GB checked; 0.00 GB from peers, 0.82 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check
+09:42:33.314 dashboard: rebalance: step 1 of 1: 0.82 of 1.04 GB checked; 0.00 GB from peers, 0.82 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check
+09:42:37.317 dashboard: rebalance: step 1 of 1: 0.83 of 1.04 GB checked; 0.00 GB from peers, 0.83 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check
+09:42:39.318 dashboard: rebalance: step 1 of 1: 0.84 of 1.04 GB checked; 0.00 GB from peers, 0.84 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check
+09:42:41.319 dashboard: rebalance: step 1 of 1: 0.84 of 1.04 GB checked; 0.00 GB from peers, 0.84 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check
+09:42:43.320 dashboard: rebalance: step 1 of 1: 0.85 of 1.04 GB checked; 0.00 GB from peers, 0.85 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check
+09:42:45.321 dashboard: rebalance: step 1 of 1: 0.86 of 1.04 GB checked; 0.00 GB from peers, 0.86 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check
+09:42:49.323 dashboard: rebalance: step 1 of 1: 0.86 of 1.04 GB checked; 0.00 GB from peers, 0.86 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check
+09:42:51.824 dashboard: rebalance: step 1 of 1: 0.87 of 1.04 GB checked; 0.00 GB from peers, 0.87 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check
+09:42:53.826 dashboard: rebalance: step 1 of 1: 0.88 of 1.04 GB checked; 0.00 GB from peers, 0.88 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check
+09:42:55.827 dashboard: rebalance: step 1 of 1: 0.88 of 1.04 GB checked; 0.00 GB from peers, 0.88 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check
+09:42:57.828 dashboard: rebalance: step 1 of 1: 0.89 of 1.04 GB checked; 0.00 GB from peers, 0.89 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check
+09:43:01.829 dashboard: rebalance: step 1 of 1: 0.90 of 1.04 GB checked; 0.00 GB from peers, 0.90 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check
+09:43:03.830 dashboard: rebalance: step 1 of 1: 0.90 of 1.04 GB checked; 0.00 GB from peers, 0.90 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check
+09:43:05.831 dashboard: rebalance: step 1 of 1: 0.91 of 1.04 GB checked; 0.00 GB from peers, 0.91 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check
+09:43:07.832 dashboard: rebalance: step 1 of 1: 0.92 of 1.04 GB checked; 0.00 GB from peers, 0.92 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check
+09:43:11.836 dashboard: rebalance: step 1 of 1: 0.92 of 1.04 GB checked; 0.00 GB from peers, 0.92 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check
+09:43:13.838 dashboard: rebalance: step 1 of 1: 0.93 of 1.04 GB checked; 0.00 GB from peers, 0.93 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check
+09:43:15.840 dashboard: rebalance: step 1 of 1: 0.94 of 1.04 GB checked; 0.00 GB from peers, 0.94 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check
+09:43:20.343 dashboard: rebalance: step 1 of 1: 0.94 of 1.04 GB checked; 0.00 GB from peers, 0.94 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check
+09:43:22.344 dashboard: rebalance: step 1 of 1: 0.95 of 1.04 GB checked; 0.00 GB from peers, 0.95 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check
+09:43:24.345 dashboard: rebalance: step 1 of 1: 0.96 of 1.04 GB checked; 0.00 GB from peers, 0.96 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check
+09:43:26.346 dashboard: rebalance: step 1 of 1: 0.96 of 1.04 GB checked; 0.00 GB from peers, 0.96 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check
+09:43:30.348 dashboard: rebalance: step 1 of 1: 0.97 of 1.04 GB checked; 0.00 GB from peers, 0.97 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check
+09:43:32.349 dashboard: rebalance: step 1 of 1: 0.98 of 1.04 GB checked; 0.00 GB from peers, 0.98 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check
+09:43:34.349 dashboard: rebalance: step 1 of 1: 0.98 of 1.04 GB checked; 0.00 GB from peers, 0.98 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check
+09:43:36.351 dashboard: rebalance: step 1 of 1: 0.99 of 1.04 GB checked; 0.00 GB from peers, 0.99 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check
+09:43:38.352 dashboard: rebalance: step 1 of 1: 1.00 of 1.04 GB checked; 0.00 GB from peers, 1.00 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check
+09:43:42.354 dashboard: rebalance: step 1 of 1: 1.00 of 1.04 GB checked; 0.00 GB from peers, 1.00 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check
+09:43:44.355 dashboard: rebalance: step 1 of 1: 1.01 of 1.04 GB checked; 0.00 GB from peers, 1.01 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check
+09:43:46.356 dashboard: rebalance: step 1 of 1: 1.02 of 1.04 GB checked; 0.00 GB from peers, 1.02 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check
+09:43:48.357 dashboard: rebalance: step 1 of 1: 1.02 of 1.04 GB checked; 0.00 GB from peers, 1.02 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check
+09:43:50.859 dashboard: rebalance: step 1 of 1: 1.03 of 1.04 GB checked; 0.00 GB from peers, 1.03 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check
+09:43:54.861 dashboard: rebalance: step 1 of 1: 1.04 of 1.04 GB checked; 0.00 GB from peers, 1.04 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check
+09:43:56.863 dashboard: rebalance: switching: holding new requests while the ranks restart on the new owners
+09:43:56.966 dashboard: rebalance: done: 157 units, 1.05 GB moved in 1 step: 0.00 GB from peers, 1.04 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check and came from another source
+09:44:36.328 dashboard: rebalance: step 1 of 1: moving 156 units, 1.04 GB, while the model keeps serving
+09:44:36.829 dashboard: rebalance: step 1 of 1: 0.00 of 0.00 GB checked; 0.00 GB from peers, 0.00 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check
+09:44:40.831 dashboard: rebalance: switching: holding new requests while the ranks restart on the new owners
+09:44:40.892 dashboard: rebalance: done: 156 units, 1.04 GB moved in 1 step: 0.00 GB from peers, 0.00 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check and came from another source
+09:44:41.421 dashboard: loading olmoe-1b-7b-0924-instruct-q8_0.gguf on 3 processes
+09:44:41.594 dashboard: starting rank 1 on node n1
+09:44:41.594 dashboard: starting rank 2 on node n2
+09:44:41.796 dashboard: the router (pid 4004638) is loading olmoe-1b-7b-0924-instruct-q8_0.gguf; its log is below
+09:44:43.297 dashboard: olmoe-1b-7b-0924-instruct-q8_0.gguf is loaded on 3 processes
+09:44:44.699 dashboard: stopping: stopped by the operator
+09:44:45.301 dashboard: stopped
+dashboard: node wsl went offline (LinkClosed)

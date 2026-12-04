@@ -4561,6 +4561,11 @@ fn sendBuild(a: std.mem.Allocator, name: []const u8) !?[]const u8
                 waited += 1;
                 continue;
             }
+            // A node can restart before its answer is read; then its next report shows whether it took the build.
+            if (err == error.NodeOffline)
+            {
+                return if (try cameBackOn(name, &std.fmt.bytesToHex(sum, .lower))) null else error.NodeOffline;
+            }
             return err;
         };
         const got = std.json.parseFromSliceLeaky(Answer, a, text, .{ .ignore_unknown_fields = true }) catch continue;
@@ -4571,6 +4576,31 @@ fn sendBuild(a: std.mem.Allocator, name: []const u8) !?[]const u8
         return if (got.ok) null else (got.@"error" orelse "refused");
     }
     return error.NoAnswerIn2Minutes;
+}
+
+/// Waits up to a minute for the node to link again, and says whether it now runs the build with `sha_hex`.
+fn cameBackOn(name: []const u8, sha_hex: []const u8) !bool
+{
+    var arena: std.heap.ArenaAllocator = .init(gpa_global);
+    defer arena.deinit();
+    for (0..120) |_|
+    {
+        proc.sleepMs(500);
+        state.lock();
+        defer state.unlock();
+        const n = state.find(name) orelse return error.NodeForgotten;
+        if (n.conn == null)
+        {
+            continue;
+        }
+        const r = parseReport(arena.allocator(), try arena.allocator().dupe(u8, n.report orelse continue)) orelse continue;
+        const b = r.build orelse continue;
+        if (std.mem.eql(u8, b.sha256, sha_hex))
+        {
+            return true;
+        }
+    }
+    return false;
 }
 
 /// Asks a node for a log and waits up to 5 s for its reply; with no node named, this dashboard's own logs.
@@ -4584,7 +4614,7 @@ fn nodeLogs(a: std.mem.Allocator, fd: sock.Fd, body: []const u8) !void
         try own.print(a, "{{\"bytes\":{d},\"file\":", .{q.bytes});
         try proc.jsonString(a, &own, if (q.file.len > 0) q.file else "dashboard.log");
         try own.append(a, '}');
-        return sendSimple(fd, 200, "application/json", try @import("node_agent.zig").logsJson(a, opts_global.log_dir, own.items), "");
+        return sendSimple(fd, 200, "application/json", try @import("node_agent.zig").logsJson(a, opts_global.log_dir, @import("node_agent.zig").homeDir(opts_global.settings_path), own.items), "");
     }
     if (!auth.validName(q.node))
     {

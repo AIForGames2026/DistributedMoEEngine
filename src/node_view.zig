@@ -203,7 +203,7 @@ fn handle(a: std.mem.Allocator, fd: sock.Fd) !void
     }
     if (std.mem.eql(u8, head.path, "/api/logs"))
     {
-        const text = @import("node_agent.zig").logsJson(a, log_dir, body) catch return sendError(a, fd, 500, "Could not read the logs.");
+        const text = @import("node_agent.zig").logsJson(a, log_dir, null, body) catch return sendError(a, fd, 500, "Could not read the logs.");
         return send(fd, 200, "application/json", text, "");
     }
     if (std.mem.eql(u8, head.path, "/v1/chat/completions"))

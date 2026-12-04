@@ -123,6 +123,29 @@ pub fn build(b: *std.Build) void {
 }
 
 /// Links liburing, from `prefix` if given, else from the system paths.
+/// Zig keeps the configure phase's results, so it runs again only when git's commit, branch, tags or index change.
+fn dependOnGit(b: *std.Build) void {
+    var code: u8 = 0;
+    const dir = std.mem.trim(u8, b.runAllowFail(&.{ "git", "rev-parse", "--git-dir" }, &code, .ignore) catch return, " \r\n");
+    const ref = std.mem.trim(u8, b.runAllowFail(&.{ "git", "symbolic-ref", "-q", "HEAD" }, &code, .ignore) catch "", " \r\n");
+    // A missing file cannot be tracked, and packed-refs or a loose branch file may not exist.
+    for ([_][]const u8{ "HEAD", "packed-refs", "index", "refs/tags", ref }) |sub| {
+        if (sub.len == 0) {
+            continue;
+        }
+        const p = b.pathJoin(&.{ dir, sub });
+        std.Io.Dir.cwd().access(b.graph.io, p, .{}) catch continue;
+        const lazy: std.Build.LazyPath = if (std.fs.path.isAbsolute(p)) .{ .cwd_relative = p } else b.path(p);
+        if (std.mem.eql(u8, sub, "refs/tags")) {
+            b.dependOnDirectoryContents(lazy);
+        } else if (std.mem.eql(u8, sub, "index")) {
+            b.dependOnFileMetadata(lazy);
+        } else {
+            b.dependOnFileContents(lazy);
+        }
+    }
+}
+
 fn linkUring(b: *std.Build, mod: *std.Build.Module, prefix: ?[]const u8) void {
     if (prefix) |p| {
         mod.addIncludePath(.{ .cwd_relative = b.pathJoin(&.{ p, "include" }) });
@@ -234,8 +257,9 @@ fn addIo(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.builtin.
     olmoe_options.addOption(bool, "gpu", gpu);
     // The engine build, part of a saved prefix's fingerprint (TASK-28); git's, unless given.
     var git_code: u8 = 0;
+    dependOnGit(b);
     const engine_build = b.option([]const u8, "engine-build", "Engine build name for saved prefixes (default: git describe)") orelse
-        std.mem.trim(u8, b.runAllowFail(&.{ "git", "describe", "--always", "--dirty" }, &git_code, .ignore) catch "unknown", " \r\n");
+        std.mem.trim(u8, b.runAllowFail(&.{ "git", "describe", "--tags", "--match", "v[0-9]*", "--always", "--dirty" }, &git_code, .ignore) catch "unknown", " \r\n");
     olmoe_options.addOption([]const u8, "engine_build", engine_build);
     olmoe_mod.addOptions("build_options", olmoe_options);
     if (rdma) {

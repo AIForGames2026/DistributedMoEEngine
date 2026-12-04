@@ -516,8 +516,23 @@ pub fn teeStderr(path: [:0]const u8) bool
 
 fn teeMain(t: *Tee) void
 {
+    // The end of the last run's log stays on top, so what led to a restart (such as an update) can still be read.
+    const earlier = @import("proc.zig").tail(std.heap.smp_allocator, t.path, 32 << 10) catch null;
     var file = OutFile.create(t.path);
     var written: u64 = 0;
+    if (earlier) |e|
+    {
+        defer std.heap.smp_allocator.free(e);
+        if (file) |f|
+        {
+            if (e.len > 0)
+            {
+                _ = f.write(e);
+                _ = f.write("(started again; the lines above are from the previous run)\n");
+                written = e.len;
+            }
+        }
+    }
     var buf: [16 << 10]u8 = undefined;
     while (true)
     {

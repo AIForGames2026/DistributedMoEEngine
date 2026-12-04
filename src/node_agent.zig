@@ -821,7 +821,7 @@ fn session(gpa: std.mem.Allocator, opts: Options, name: []const u8, pass: ?[]con
             {
                 var arena: std.heap.ArenaAllocator = .init(gpa);
                 defer arena.deinit();
-                const reply = logsJson(arena.allocator(), opts.log_dir, f.body) catch "{\"error\":\"could not read the logs\"}";
+                const reply = logsJson(arena.allocator(), opts.log_dir, homeDir(opts.settings_path), f.body) catch "{\"error\":\"could not read the logs\"}";
                 try out.send(.logs, reply);
             },
             .owners =>
@@ -950,31 +950,54 @@ fn answerBuild(out: *Out, id: u32, why: ?[]const u8) !bool
 pub const log_tail_max: usize = 192 << 10;
 
 /// The log folder's files and the tail of the one asked for, as JSON (`{"file":NAME,"bytes":N}` asks).
-pub fn logsJson(a: std.mem.Allocator, dir: []const u8, ask: []const u8) ![]const u8
+/// The tray launcher's and the service's logs, which sit in the settings folder rather than the log folder.
+pub const home_logs = [_][]const u8{ "service.log", "launcher.log", "setup.log" };
+
+/// The settings folder, where `home_logs` are; null without a settings file.
+pub fn homeDir(settings_path: ?[]const u8) ?[]const u8
+{
+    return std.fs.path.dirname(settings_path orelse return null);
+}
+
+pub fn logsJson(a: std.mem.Allocator, dir: []const u8, home: ?[]const u8, ask: []const u8) ![]const u8
 {
     const Ask = struct { id: u32 = 0, file: []const u8 = "agent.log", bytes: usize = 64 << 10 };
     const q = std.json.parseFromSliceLeaky(Ask, a, ask, .{ .ignore_unknown_fields = true }) catch Ask{};
     var out: std.ArrayList(u8) = .empty;
     try out.print(a, "{{\"id\":{d},\"files\":[", .{q.id});
-    var found = false;
+    var found: ?[]const u8 = null;
     var first = true;
+    var names: std.ArrayList(struct { name: []const u8, path: []const u8 }) = .empty;
     for (try proc.fileNames(a, dir)) |n|
     {
-        if (!std.mem.endsWith(u8, n, ".log") and !std.mem.endsWith(u8, n, ".txt"))
+        if (std.mem.endsWith(u8, n, ".log") or std.mem.endsWith(u8, n, ".txt"))
         {
-            continue;
+            try names.append(a, .{ .name = n, .path = try std.fmt.allocPrint(a, "{s}/{s}", .{ dir, n }) });
         }
-        const size = plat.regularFileBytes(try std.fmt.allocPrint(a, "{s}/{s}", .{ dir, n })) orelse continue;
+    }
+    if (home) |h|
+    {
+        for (home_logs) |n|
+        {
+            try names.append(a, .{ .name = n, .path = try std.fmt.allocPrint(a, "{s}/{s}", .{ h, n }) });
+        }
+    }
+    for (names.items) |f|
+    {
+        const size = plat.regularFileBytes(f.path) orelse continue;
         try out.appendSlice(a, if (first) "{\"name\":" else ",{\"name\":");
-        try proc.jsonString(a, &out, n);
+        try proc.jsonString(a, &out, f.name);
         try out.print(a, ",\"bytes\":{d}}}", .{size});
         first = false;
-        found = found or std.mem.eql(u8, n, q.file);
+        if (found == null and std.mem.eql(u8, f.name, q.file))
+        {
+            found = f.path;
+        }
     }
     try out.appendSlice(a, "],\"file\":");
     try proc.jsonString(a, &out, q.file);
     // Only a file the listing shows is read, so a request cannot reach outside the log folder.
-    const text = if (found) try proc.tail(a, try std.fmt.allocPrint(a, "{s}/{s}", .{ dir, q.file }), @min(q.bytes, log_tail_max)) else "";
+    const text = if (found) |path| try proc.tail(a, path, @min(q.bytes, log_tail_max)) else "";
     try out.appendSlice(a, ",\"text\":");
     try proc.jsonString(a, &out, text);
     try out.append(a, '}');

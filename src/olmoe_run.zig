@@ -194,6 +194,8 @@ var proc_heap: budget.Heap = undefined;
 /// The process's start-up state, for starting expert ranks on Windows (TASK-40).
 var proc_init: *const std.process.Init = undefined;
 var heap_label: []const u8 = "tfswarm";
+/// Off with `--no-verify`, which a trusted node's agent passes: the CRC32C pass over the loaded experts is skipped.
+var verify_on_load = true;
 var memory: ?budget.Memory = null;
 
 /// A router's view of the swarm (TASK-09, TASK-33): its tracker link, watching
@@ -274,6 +276,7 @@ pub fn main(init: std.process.Init) !void {
             \\         --lookahead H  --extra E  --cache N  --pin L  --loaders N  --mispredict P
             \\         --tracker IP[:PORT]  --advertise IP  (a router with --tracker needs no --host; --ranks N waits for N-1 experts)
             \\         --serve [IP:]PORT  --ctx N  --no-reuse  (an OpenAI-compatible server instead of --golden)
+            \\         --no-verify  (skip the CRC32C pass over loaded experts; agents pass it on trusted nodes)
             \\         --record FILE  (rank 0 records every step for the page to replay)
             \\         --placement FILE  (tfplace 1: each (layer, expert)'s rank and tier, vram|ram|nvme|hdd; TASK-56)
             \\         --use-file FILE  (rank 0 adds every expert call to FILE's counts, saved every 30 s; TASK-56)
@@ -421,6 +424,11 @@ fn parseArgs(init: std.process.Init) !Options {
         if (std.mem.eql(u8, arg, "--no-reuse"))
         {
             opts.reuse = false;
+            continue;
+        }
+        if (std.mem.eql(u8, arg, "--no-verify"))
+        {
+            verify_on_load = false;
             continue;
         }
         const value = it.next() orelse return error.Usage;
@@ -819,7 +827,10 @@ const Loaded = struct {
         var idx = try loader.Index.parse(gpa, sum_text);
         defer idx.deinit(gpa);
         if (idx.file_bytes != file.bytes) return error.BadIndex;
-        try idx.verify(plan, region, selected.items);
+        if (verify_on_load)
+        {
+            try idx.verify(plan, region, selected.items);
+        }
 
         var ram_plan: ?loader.Plan = null;
         errdefer if (ram_plan) |*p| p.deinit(gpa);
@@ -844,7 +855,10 @@ const Loaded = struct {
             ram_arena = try Arena.init(@intCast(ram_bytes));
             const ram_region = ram_arena.?.buf[0..@intCast(ram_bytes)];
             _ = try mf.readPlan(path, file, ram_plan.?, ram_region);
-            try idx.verify(ram_plan.?, ram_region, selected_ram.items);
+            if (verify_on_load)
+            {
+                try idx.verify(ram_plan.?, ram_region, selected_ram.items);
+            }
         }
         const t2 = mf.nowNs();
 
@@ -856,7 +870,7 @@ const Loaded = struct {
         {
             std.debug.print(" ({d} in the RAM tier)", .{ram_n});
         }
-        std.debug.print(", {d:.2} GB in {d:.2} s, expert CRC32C OK\n", .{ @as(f64, @floatFromInt(plan.region_bytes + ram_bytes)) / 1e9, @as(f64, @floatFromInt(t1 - t0 + t2 - t1)) / 1e9 });
+        std.debug.print(", {d:.2} GB in {d:.2} s, {s}\n", .{ @as(f64, @floatFromInt(plan.region_bytes + ram_bytes)) / 1e9, @as(f64, @floatFromInt(t1 - t0 + t2 - t1)) / 1e9, if (verify_on_load) "expert CRC32C OK" else "CRC32C skipped (trusted node)" });
 
         var heap: std.heap.ArenaAllocator = .init(gpa);
         errdefer heap.deinit();

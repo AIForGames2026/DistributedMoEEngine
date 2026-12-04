@@ -808,7 +808,11 @@ pub const Job = struct {
                             {
                                 return error.HelperFailed;
                             }
-                            // The helper's hash of what Hugging Face sent it must match what arrived here.
+                            // The helper's hash of what Hugging Face sent it must match what arrived here, unless it is trusted.
+                            if (job.helpers[self.index].trusted)
+                            {
+                                break;
+                            }
                             var want: [32]u8 = undefined;
                             _ = std.fmt.hexToBytes(&want, ans.sha256) catch return error.BadAnswer;
                             var d: [32]u8 = undefined;

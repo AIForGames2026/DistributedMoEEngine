@@ -108,6 +108,9 @@ let secrets = {};
 
 function fillSettings(s) {
   secrets = { token: s.admin_token, secret: s.node_secret, key: s.api_key };
+  if (document.activeElement !== $("s-pass")) {
+    $("s-pass").value = s.passphrase || "";
+  }
   const d = s.dashboard;
   $("s-models").value = d.models;
   $("s-open").checked = d.open_to_network;
@@ -191,6 +194,16 @@ async function copyText(text, what) {
 $("copytoken").addEventListener("click", () => copyText(secrets.token, "admin token"));
 $("copysecret").addEventListener("click", () => copyText(secrets.secret, "node secret"));
 $("copykey").addEventListener("click", () => copyText(secrets.key, "API key"));
+$("savepass").addEventListener("click", async () => {
+  $("passmsg").textContent = "";
+  const text = $("s-pass").value.trim();
+  try {
+    await api("/api/passphrase", { passphrase: text });
+    $("passmsg").textContent = text ? "Saved; nodes may now link with it." : "Turned off; nodes need the node secret.";
+  } catch (e) {
+    $("passmsg").textContent = e.message;
+  }
+});
 
 $("savesettings").addEventListener("click", async () => {
   $("settingserror").textContent = "";
@@ -252,6 +265,32 @@ function render(s) {
   renderEndpoint(s);
   renderShare(s);
   renderRebalance(s);
+  fillLogsNodes(s);
+  renderHandoff(s.handoff);
+}
+
+function renderHandoff(h) {
+  $("handoffbar").hidden = !h;
+  if (!h) {
+    return;
+  }
+  $("handoffmsg").textContent = h.message;
+  $("handoffmsg").className = h.failed ? "error" : "";
+  const link = $("handofflink");
+  link.hidden = !h.url;
+  if (h.url) {
+    link.href = h.url;
+    link.textContent = "Open the new operator";
+  }
+}
+
+function handOff(name) {
+  const loaded = last && (last.run.state === "running" || last.run.state === "starting");
+  const what = loaded ? `The loaded model stops; ${name} loads it again on the same nodes. ` : "";
+  if (!confirm(`Make ${name} the operator?\n\n${what}This machine's settings, secrets, approvals and share records move to ${name}, every online node links there, and this machine joins it as a node. Sign in to ${name}'s page with the same admin token.`)) {
+    return;
+  }
+  act("/api/handoff", { node: name });
 }
 
 function renderShare(s) {
@@ -365,7 +404,7 @@ function renderNodes(s) {
   // Rebuilt only when what it shows changes, so buttons stay put under the pointer;
   // free memory and indexing progress move often, so they are updated in place.
   const sig = JSON.stringify([s.local.name, s.local.models.length, indexSig(s.local.indexing), s.run.state, s.node_port,
-    s.nodes.map((n) => [n.name, n.approved, n.online, n.addr, n.report && [n.report.mem_total_mb, n.report.gpu,
+    s.nodes.map((n) => [n.name, n.approved, n.trusted, n.passphrase, n.online, n.addr, n.report && [n.report.mem_total_mb, n.report.gpu,
       n.report.models.length, indexSig(n.report.indexing), n.report.rdma.map((d) => d.dev).join(","), n.report.rank && [n.report.rank.rank, n.report.rank.state, n.report.rank.exit, !!n.report.rank.log]]])]);
   if (sig === nodesSig) {
     updateMemory(body, "", s.local);
@@ -405,10 +444,21 @@ function renderNodes(s) {
       actions.append(el("button", { class: "small primary", onclick: () => act("/api/nodes/approve", { name: n.name }) }, "Approve"));
     }
     actions.append(el("button", { class: "small", onclick: () => act("/api/nodes/forget", { name: n.name }) }, n.approved ? "Remove" : "Ignore"));
+    if (n.online) {
+      actions.append(el("button", { class: "small", onclick: () => openLogs(n.name) }, "Logs"));
+    }
+    if (n.approved) {
+      actions.append(el("button", { class: "small", title: "A trusted node skips slow checks", onclick: () => act("/api/nodes/trust", { name: n.name, trusted: !n.trusted }) }, n.trusted ? "Untrust" : "Trust"));
+    }
+    if (n.approved && n.online) {
+      actions.append(el("button", { class: "small", title: "Hand the operator role to this node", onclick: () => handOff(n.name) }, "Make operator"));
+    }
     const rdma = r && r.rdma.length ? el("div", { class: "muted mono" }, r.rdma.map((d) => d.dev).join(", ")) : null;
     const row = el("tr", {},
       el("td", {}, el("b", {}, n.name), el("div", { class: "muted mono" }, n.addr), rdma),
-      el("td", {}, el("span", { class: "badge" }, el("span", { class: "dot " + status[0] }), status[1])),
+      el("td", {}, el("span", { class: "badge" }, el("span", { class: "dot " + status[0] }), status[1]),
+        n.trusted ? el("span", { class: "badge", style: "margin-left:6px" }, "trusted") : "",
+        n.passphrase ? el("div", { class: "muted" }, "joined with the passphrase") : ""),
       el("td", { "data-mem": n.name }, r ? memText(r) : "-"),
       el("td", {}, r ? (r.gpu || el("span", { class: "muted" }, "none")) : "-"),
       r ? modelsCell(n.name, r.models, r.indexing) : el("td", {}, "-"),
@@ -627,6 +677,73 @@ $("loginform").addEventListener("submit", async (ev) => {
     $("loginerror").hidden = false;
   }
 });
+
+// Logs: "" is this dashboard; any other value names a node, whose agent sends the log over its link.
+let logsBusy = false;
+
+function fillLogsNodes(s) {
+  const sel = $("logsnode");
+  const want = ["", ...s.nodes.filter((n) => n.online).map((n) => n.name)];
+  const have = [...sel.options].map((o) => o.value);
+  if (want.join("\n") === have.join("\n")) {
+    return;
+  }
+  const keep = sel.value;
+  sel.replaceChildren(...want.map((v) => el("option", { value: v }, v === "" ? "This dashboard" : v)));
+  sel.value = want.includes(keep) ? keep : "";
+}
+
+async function loadLogs() {
+  if (logsBusy || !$("logsview").open) {
+    return;
+  }
+  logsBusy = true;
+  try {
+    const r = await api("/api/nodes/logs", { node: $("logsnode").value, file: $("logsfile").value, bytes: 65536 });
+    const fsel = $("logsfile");
+    const names = r.files.map((f) => f.name);
+    if (names.join("\n") !== [...fsel.options].map((o) => o.value).join("\n")) {
+      fsel.replaceChildren(...r.files.map((f) => el("option", { value: f.name }, `${f.name} (${(f.bytes / 1024).toFixed(0)} KB)`)));
+    }
+    fsel.value = r.file;
+    const pre = $("logstext");
+    const atEnd = pre.scrollTop + pre.clientHeight >= pre.scrollHeight - 8;
+    pre.textContent = r.text || (names.includes(r.file) ? "(empty)" : "(no such log on this machine)");
+    if (atEnd) {
+      pre.scrollTop = pre.scrollHeight;
+    }
+    $("logsnote").textContent = "";
+  } catch (e) {
+    $("logsnote").textContent = e.message;
+  } finally {
+    logsBusy = false;
+  }
+}
+
+function openLogs(node) {
+  $("logsview").open = true;
+  if (last) {
+    fillLogsNodes(last);
+  }
+  $("logsnode").value = node;
+  $("logsfile").replaceChildren();
+  $("logstext").textContent = "";
+  loadLogs();
+  $("logsview").scrollIntoView({ behavior: "smooth", block: "start" });
+}
+
+$("logsnode").addEventListener("change", () => {
+  $("logsfile").replaceChildren();
+  loadLogs();
+});
+$("logsfile").addEventListener("change", loadLogs);
+$("logsrefresh").addEventListener("click", loadLogs);
+$("logsview").addEventListener("toggle", loadLogs);
+setInterval(() => {
+  if ($("logsfollow").checked) {
+    loadLogs();
+  }
+}, 2000);
 
 $("refreshpaths").addEventListener("click", async () => {
   $("pathsnote").textContent = "";

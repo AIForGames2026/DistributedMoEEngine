@@ -213,6 +213,32 @@ pub const Child = struct {
     }
 };
 
+const DETACHED_PROCESS: DWORD = 0x0000_0008;
+const CREATE_BREAKAWAY_FROM_JOB: DWORD = 0x0100_0000;
+
+/// Starts `argv` on its own, outside this process's job, so it outlives this process; inherits no handles.
+pub fn spawnDetached(gpa: std.mem.Allocator, argv: []const []const u8) bool
+{
+    var arena: std.heap.ArenaAllocator = .init(gpa);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const line = commandLine(a, argv) catch return false;
+    const cmd = std.unicode.utf8ToUtf16LeAllocZ(a, line) catch return false;
+    var si: STARTUPINFOEXW = .{ .info = .{ .cb = @sizeOf(STARTUPINFOW) }, .attributes = null };
+    var pi: PROCESS_INFORMATION = undefined;
+    // A job that refuses breakaway makes the first try fail; the second stays in it.
+    for ([_]DWORD{ CREATE_BREAKAWAY_FROM_JOB, 0 }) |extra|
+    {
+        if (CreateProcessW(null, cmd.ptr, null, null, 0, DETACHED_PROCESS | CREATE_NO_WINDOW | extra, null, null, &si, &pi) != 0)
+        {
+            _ = win32.CloseHandle(pi.thread);
+            _ = win32.CloseHandle(pi.process);
+            return true;
+        }
+    }
+    return false;
+}
+
 /// Joins `argv` into a command line that CommandLineToArgvW and the C runtime split back the same way.
 pub fn commandLine(a: std.mem.Allocator, argv: []const []const u8) ![]const u8
 {

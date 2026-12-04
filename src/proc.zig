@@ -30,6 +30,48 @@ pub fn statAt(fd: c.fd_t, path: [*:0]const u8) ?FileStat
 /// An engine process started by the dashboard or an agent, with its output in a log file.
 pub const Child = if (is_windows) @import("win_child.zig").Child else PosixChild;
 
+/// Starts `argv` in a session of its own, so it outlives this process; it keeps no stdin or output.
+pub fn spawnDetached(gpa: std.mem.Allocator, argv: []const []const u8) bool
+{
+    if (is_windows)
+    {
+        return @import("win_child.zig").spawnDetached(gpa, argv);
+    }
+    var arena: std.heap.ArenaAllocator = .init(gpa);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const args = a.allocSentinel(?[*:0]const u8, argv.len, null) catch return false;
+    for (argv, 0..) |arg, i|
+    {
+        args[i] = (a.dupeSentinel(u8, arg, 0) catch return false).ptr;
+    }
+    const pid = c.fork();
+    if (pid < 0)
+    {
+        return false;
+    }
+    if (pid == 0)
+    {
+        // Only async-signal-safe calls between fork and exec.
+        _ = c.setsid();
+        const nul = c.open("/dev/null", .{ .ACCMODE = .RDWR }, @as(c.mode_t, 0));
+        if (nul >= 0)
+        {
+            _ = c.dup2(nul, 0);
+            _ = c.dup2(nul, 1);
+            _ = c.dup2(nul, 2);
+        }
+        var other: c.fd_t = 3;
+        while (other < 4096) : (other += 1)
+        {
+            _ = c.close(other);
+        }
+        _ = c.execve(args[0].?, args.ptr, @ptrCast(c.environ));
+        c._exit(127);
+    }
+    return true;
+}
+
 const PosixChild = struct {
     pid: c.pid_t,
     log_path: []u8,

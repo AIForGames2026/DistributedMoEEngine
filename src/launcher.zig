@@ -168,6 +168,7 @@ const Cmd = enum(usize) {
     check_updates,
     install_update,
     auto_updates,
+    node_view,
 };
 
 const update_timer = 2;
@@ -191,6 +192,8 @@ const App = struct {
     open_since_ns: u64 = 0,
     setup_url: ?[]u8 = null,
     port: u16 = 8080,
+    /// The node agent's own view of the cluster, in node mode; 0 when it serves none.
+    view_port: u16 = 0,
     status_buf: [160]u8 = undefined,
     status: []const u8 = "Starting",
     taskbar_created: u32 = 0,
@@ -515,6 +518,7 @@ fn startFromSettings() void
     }
     if (std.mem.eql(u8, s.role, "node"))
     {
+        app.view_port = s.node.view_port;
         if (spawn(&.{ app.engine, "node", "--settings", app.settings_path }, "node.log"))
         {
             app.mode = .node;
@@ -646,6 +650,17 @@ fn nodeStatus() void
     setStatus("{s}", .{status});
 }
 
+/// The node agent's read-only page: the cluster, this node's transfers and logs, and chat.
+fn openNodeView() void
+{
+    if (app.view_port == 0)
+    {
+        return notify("TFSwarm node", app.status, false);
+    }
+    var buf: [64]u8 = undefined;
+    openUrl(std.fmt.bufPrint(&buf, "http://127.0.0.1:{d}/", .{app.view_port}) catch return);
+}
+
 fn openUrl(url: []const u8) void
 {
     var arena: std.heap.ArenaAllocator = .init(app.gpa);
@@ -741,7 +756,7 @@ fn primary() void
                 openUrl(u);
             }
         },
-        .node => notify("TFSwarm node", app.status, false),
+        .node => openNodeView(),
         .stopped => showMenu(),
     }
 }
@@ -770,6 +785,11 @@ fn showMenu() void
         },
         .node =>
         {
+            if (app.view_port != 0)
+            {
+                item(menu, .node_view, "Open this node's view");
+                _ = SetMenuDefaultItem(menu, @intFromEnum(Cmd.node_view), 0);
+            }
             item(menu, .setup, "Settings (run setup again)");
             item(menu, .logs, "Open the logs folder");
             item(menu, .restart, "Restart the node agent");
@@ -835,6 +855,7 @@ fn runCommand(cmd: Cmd) void
             }
         },
         .logs => openUrl(app.folder),
+        .node_view => openNodeView(),
         .restart, .start => startFromSettings(),
         .setup => startSetup(),
         .check_updates => startCheck(false),

@@ -39,6 +39,8 @@ pub const Node = struct {
     no_stream: bool = false,
     /// Where other nodes fetch pieces of this node's shares (TASK-57); 0 serves none.
     peer_port: u16 = 47320,
+    /// This node's own view of the cluster, on loopback; 0 serves none.
+    view_port: u16 = 47330,
 };
 
 /// The operator's cap on what one node gives each tier, in megabytes; null for no cap (TASK-56).

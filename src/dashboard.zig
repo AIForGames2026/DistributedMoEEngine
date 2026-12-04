@@ -3,7 +3,8 @@
 //!   tfswarm dashboard --models DIR [--listen [IP:]PORT] [--node-port P]
 //!                   [--token-file F] [--node-secret-file F] [--api-key-file F]
 //!                   [--nodes-file F] [--engine PATH] [--router-port P]
-//!                   [--expert-port P] [--log-dir DIR]
+//!                   [--expert-port P] [--log-dir DIR] [--passphrase-file F]
+//!                   [--hf-token-file F] [--reload FILE]
 //!   tfswarm dashboard --settings FILE [options]
 //!
 //! With `--settings` (TASK-44, as the Windows tray launcher starts it) the
@@ -29,6 +30,10 @@
 //!   POST /api/shares/verify      runs the share's relay again    (signed in)
 //!   POST /api/shares/rebalance   {"model", "nodes", "dry"}       (signed in, TASK-57)
 //!   POST /api/peers/refresh      every node forgets its peer ways (signed in, TASK-59)
+//!   POST /api/nodes/logs         {"node", "file", "bytes"}: a node's log folder and that log's tail (signed in)
+//!   POST /api/nodes/trust        {"name", "trusted"}: a trusted node skips slow checks (signed in)
+//!   POST /api/passphrase         {"passphrase"}: the cluster passphrase new nodes may link with (signed in)
+//!   POST /api/handoff            {"node"}: that node becomes the operator, and this machine one of its nodes (signed in)
 //!   GET  /live, /telemetry       the router's live diagram       (signed in)
 //!   GET  /api/settings, POST /api/settings, POST /api/restart  (signed in, TASK-44)
 //!   POST /api/login-link         a one-time sign-in link        (admin token, not from a page)
@@ -89,6 +94,12 @@ const Options = struct {
     router_port: u16 = 18080,
     expert_port: u16 = 47401,
     log_dir: []const u8 = "dashboard-logs",
+    /// The cluster passphrase nodes may link with instead of the node secret; none while the file is missing.
+    passphrase_file: []const u8 = "cluster.passphrase",
+    /// Set by a handoff: the load to run again once its nodes link (none if the file holds none), and waiting for the old operator's ports.
+    reload_file: ?[]const u8 = null,
+    takeover: bool = false,
+    hf_token_file: ?[]const u8 = null,
     settings_path: ?[]const u8 = null,
     /// Whether the Load form starts with the GPU ticked; null follows the engine build.
     gpu: ?bool = null,
@@ -104,6 +115,12 @@ const Node = struct {
     name_buf: [64]u8 = undefined,
     name_len: usize = 0,
     approved: bool = false,
+    /// Trusted by the operator: its pieces skip their hash, a share held only by trusted nodes skips the relay,
+    /// and its rank skips the CRC pass at load.
+    trusted: bool = false,
+    /// The live link proved the cluster passphrase, so the agent has no node secret until one is sent.
+    by_passphrase: bool = false,
+    secret_sent: bool = false,
     /// The live link, while the agent is connected.
     conn: ?*Conn = null,
     addr: u32 = 0,
@@ -111,6 +128,8 @@ const Node = struct {
     report: ?[]u8 = null,
     /// Its latest answer to a share command (JSON), owned, until taken.
     answer: ?[]u8 = null,
+    /// Its latest reply to a logs request (JSON), owned, until taken.
+    logs: ?[]u8 = null,
     seen_ns: u64 = 0,
     /// The kernel's round trip on its link, for the placement planner.
     rtt_us: u32 = 0,
@@ -228,6 +247,9 @@ const State = struct {
 };
 
 var state: State = .{};
+/// The cluster passphrase, or null when nodes need the node secret; read and set with the lock held.
+var passphrase: ?[]u8 = null;
+var pass_limit: auth.PassLimit = .{};
 var sessions: auth.Sessions = .{};
 var opts_global: Options = .{};
 var gpa_global: std.mem.Allocator = undefined;
@@ -252,7 +274,7 @@ const code_ttl_ns = 60 * std.time.ns_per_s;
 const usage =
     \\usage: tfswarm dashboard --models DIR [--listen [IP:]PORT] [--node-port P] [--peer-port P] [--token-file F]
     \\                       [--node-secret-file F] [--api-key-file F] [--nodes-file F] [--engine PATH]
-    \\                       [--router-port P] [--expert-port P] [--log-dir DIR]
+    \\                       [--router-port P] [--expert-port P] [--log-dir DIR] [--passphrase-file F]
     \\       tfswarm dashboard --settings FILE [options]
     \\
 ;
@@ -334,6 +356,20 @@ pub fn main(gpa: std.mem.Allocator, args: []const []const u8) !void
         {
             opts.log_dir = v;
         }
+        else if (std.mem.eql(u8, k, "--passphrase-file"))
+        {
+            opts.passphrase_file = v;
+        }
+        else if (std.mem.eql(u8, k, "--reload"))
+        {
+            // Only a handoff passes it, so the old operator's ports are waited for.
+            opts.reload_file = v;
+            opts.takeover = true;
+        }
+        else if (std.mem.eql(u8, k, "--hf-token-file"))
+        {
+            opts.hf_token_file = v;
+        }
         else if (std.mem.eql(u8, k, "--settings"))
         {
             // Already read, before the other options.
@@ -354,6 +390,14 @@ pub fn main(gpa: std.mem.Allocator, args: []const []const u8) !void
     started_opts = opts;
     admin_token = try auth.loadSecret(gpa, opts.token_file, "admin token");
     node_secret = try auth.loadSecret(gpa, opts.secret_file, "node secret");
+    passphrase = auth.loadPassphrase(gpa, opts.passphrase_file) catch |err| blk: {
+        std.debug.print("dashboard: the cluster passphrase in {s} is not used: {t}\n", .{ opts.passphrase_file, err });
+        break :blk null;
+    };
+    if (passphrase != null)
+    {
+        std.debug.print("dashboard: nodes may also link with the cluster passphrase in {s}\n", .{opts.passphrase_file});
+    }
     if (opts.api_key_file) |f|
     {
         api_key = try auth.loadSecret(gpa, f, "API key");
@@ -368,10 +412,15 @@ pub fn main(gpa: std.mem.Allocator, args: []const []const u8) !void
     const log_z = try gpa.dupeSentinel(u8, opts.log_dir, 0);
     defer gpa.free(log_z);
     plat.makeDir(log_z);
+    // Its own output also goes to dashboard.log, so the page can show it beside the nodes' logs.
+    if (!plat.teeStderr(try std.fmt.allocPrintSentinel(gpa, "{s}/dashboard.log", .{opts.log_dir}, 0)))
+    {
+        std.debug.print("dashboard: cannot copy its output to {s}/dashboard.log\n", .{opts.log_dir});
+    }
     @import("peerlink.zig").memory_path = try std.fmt.allocPrint(gpa, "{s}/peer-paths", .{opts.log_dir});
     loadApproved(gpa);
     // A Hugging Face token for gated models stays here; the nodes never see it.
-    const token_path = if (opts.settings_path) |sp| try settings_file.beside(gpa, sp, "hf.token") else "hf.token";
+    const token_path = opts.hf_token_file orelse if (opts.settings_path) |sp| try settings_file.beside(gpa, sp, "hf.token") else "hf.token";
     if (proc.readSmall(gpa, token_path)) |t|
     {
         const trimmed = std.mem.trim(u8, t, " \r\n\t");
@@ -415,6 +464,12 @@ pub fn main(gpa: std.mem.Allocator, args: []const []const u8) !void
         }
     }
     _ = try std.Thread.spawn(.{}, webAccept, .{web_fd});
+    _ = try std.Thread.spawn(.{}, viewMain, .{});
+    if (opts.reload_file) |f|
+    {
+        const t = try std.Thread.spawn(.{}, reloadMain, .{f});
+        t.detach();
+    }
     var ip: [16]u8 = undefined;
     std.debug.print("dashboard: http://{s}:{d}/ (sign in with the token in {s}); node agents link on port {d} with the secret in {s}; engine {s}\n", .{
         proc.formatIp4(opts.addr, &ip), opts.port, opts.token_file, opts.node_port, opts.secret_file, engine_path,
@@ -452,6 +507,7 @@ fn applySettings(gpa: std.mem.Allocator, opts: *Options, path: []const u8) !void
     opts.secret_file = try settings_file.beside(gpa, path, "node.secret");
     opts.nodes_file = try settings_file.beside(gpa, path, "dashboard.nodes");
     opts.log_dir = try settings_file.beside(gpa, path, "dashboard-logs");
+    opts.passphrase_file = try settings_file.beside(gpa, path, "cluster.passphrase");
     opts.api_key_file = if (d.api_key) try settings_file.beside(gpa, path, "api.key") else null;
     opts.gpu = d.gpu;
     opts.placement = d.placement;
@@ -459,14 +515,24 @@ fn applySettings(gpa: std.mem.Allocator, opts: *Options, path: []const u8) !void
 
 fn listenOn(addr: u32, port: u16) !sock.Fd
 {
-    return sock.listenTcp(addr, port, 64) catch |err|
+    var tries: u32 = 0;
+    while (true) : (tries += 1)
     {
-        if (err == error.AddressInUse)
+        return sock.listenTcp(addr, port, 64) catch |err|
         {
-            std.debug.print("dashboard: port {d} is in use\n", .{port});
-        }
-        return err;
-    };
+            // After a handoff on one machine, the old operator lets go of its ports in a moment.
+            if (err == error.AddressInUse and opts_global.takeover and tries < 60)
+            {
+                proc.sleepMs(500);
+                continue;
+            }
+            if (err == error.AddressInUse)
+            {
+                std.debug.print("dashboard: port {d} is in use\n", .{port});
+            }
+            return err;
+        };
+    }
 }
 
 fn stamp(buf: *[16]u8) []const u8
@@ -476,20 +542,23 @@ fn stamp(buf: *[16]u8) []const u8
     return std.fmt.bufPrint(buf, "{d:0>2}:{d:0>2}:{d:0>2}.{d:0>3}", .{ day / 3600000, day / 60000 % 60, day / 1000 % 60, day % 1000 }) catch unreachable;
 }
 
-/// Reads the approved node names, one per line.
+/// Reads the approved nodes, one per line: the name, then `trusted` for a trusted one.
 fn loadApproved(gpa: std.mem.Allocator) void
 {
     const text = proc.readSmall(gpa, opts_global.nodes_file) orelse return;
     defer gpa.free(text);
-    var it = std.mem.tokenizeAny(u8, text, " \r\n");
+    var lines = std.mem.tokenizeAny(u8, text, "\r\n");
     var count: usize = 0;
-    while (it.next()) |name|
+    while (lines.next()) |line|
     {
+        var words = std.mem.tokenizeScalar(u8, line, ' ');
+        const name = words.next() orelse continue;
         if (auth.validName(name))
         {
             if (state.add(name)) |n|
             {
                 n.approved = true;
+                n.trusted = std.mem.eql(u8, words.next() orelse "", "trusted");
                 count += 1;
             }
         }
@@ -506,7 +575,7 @@ fn saveApproved() void
     {
         if (n.name_len > 0 and n.approved)
         {
-            out.print(gpa_global, "{s}\n", .{n.name()}) catch return;
+            out.print(gpa_global, "{s}{s}\n", .{ n.name(), if (n.trusted) " trusted" else "" }) catch return;
         }
     }
     const tmp = std.fmt.allocPrintSentinel(gpa_global, "{s}.tmp", .{opts_global.nodes_file}, 0) catch return;
@@ -549,13 +618,22 @@ fn nodeConn(fd: sock.Fd, addr: u32) void
     defer conn.link.deinit(gpa);
     var ip: [16]u8 = undefined;
     var name_buf: [64]u8 = undefined;
-    const got = auth.handshakeDashboard(&conn.link, node_secret, &name_buf) catch |err| {
+    state.lock();
+    const pass = passphrase;
+    state.unlock();
+    const gate: ?auth.PassGate = if (pass) |p| .{ .passphrase = p, .limit = &pass_limit } else null;
+    const got = auth.handshakeDashboard(&conn.link, node_secret, gate, &name_buf) catch |err| {
         std.debug.print("dashboard: refused a node link from {s}: {t}\n", .{ proc.formatIp4(addr, &ip), err });
         return;
     };
     var name_copy: [64]u8 = undefined;
-    @memcpy(name_copy[0..got.len], got);
-    const name = name_copy[0..got.len];
+    @memcpy(name_copy[0..got.name.len], got.name);
+    const name = name_copy[0..got.name.len];
+    if (handed_off.load(.acquire))
+    {
+        conn.send(.refuse, "This operator handed off to another machine; link there.") catch {};
+        return;
+    }
     {
         state.lock();
         defer state.unlock();
@@ -572,7 +650,13 @@ fn nodeConn(fd: sock.Fd, addr: u32) void
         n.conn = conn;
         n.addr = addr;
         n.seen_ns = proc.monoNs();
-        std.debug.print("dashboard: node {s} linked from {s}{s}\n", .{ name, proc.formatIp4(addr, &ip), if (n.approved) "" else ", waiting for approval" });
+        n.by_passphrase = got.by_passphrase;
+        n.secret_sent = false;
+        std.debug.print("dashboard: node {s} linked from {s}{s}{s}\n", .{ name, proc.formatIp4(addr, &ip), if (got.by_passphrase) " with the cluster passphrase" else "", if (n.approved) "" else ", waiting for approval" });
+        if (n.approved)
+        {
+            sendSecret(n);
+        }
     }
     var why: []const u8 = "link closed";
     while (true)
@@ -623,6 +707,19 @@ fn nodeConn(fd: sock.Fd, addr: u32) void
                 continue;
             };
             t.detach();
+            continue;
+        }
+        if (f.?.kind == .logs and validJson(f.?.body))
+        {
+            if (gpa.dupe(u8, f.?.body) catch null) |cp|
+            {
+                if (n.logs) |old|
+                {
+                    gpa.free(old);
+                }
+                n.logs = cp;
+            }
+            state.unlock();
             continue;
         }
         if (f.?.kind == .answer and validJson(f.?.body))
@@ -1033,6 +1130,22 @@ fn handle(a: std.mem.Allocator, fd: sock.Fd) !void
     {
         return refreshPaths(a, fd);
     }
+    if (std.mem.eql(u8, path, "/api/nodes/logs"))
+    {
+        return nodeLogs(a, fd, body);
+    }
+    if (std.mem.eql(u8, path, "/api/nodes/trust"))
+    {
+        return trustNode(a, fd, body);
+    }
+    if (std.mem.eql(u8, path, "/api/passphrase"))
+    {
+        return setPassphrase(a, fd, body);
+    }
+    if (std.mem.eql(u8, path, "/api/handoff"))
+    {
+        return startHandoff(a, fd, body);
+    }
     if (std.mem.eql(u8, path, "/api/restart"))
     {
         if (opts_global.settings_path == null)
@@ -1156,6 +1269,18 @@ fn settingsJson(a: std.mem.Allocator) ![]const u8
     try proc.jsonString(a, &out, admin_token);
     try out.appendSlice(a, ",\"node_secret\":");
     try proc.jsonString(a, &out, node_secret);
+    state.lock();
+    const pass = passphrase;
+    state.unlock();
+    try out.appendSlice(a, ",\"passphrase\":");
+    if (pass) |p|
+    {
+        try proc.jsonString(a, &out, p);
+    }
+    else
+    {
+        try out.appendSlice(a, "null");
+    }
     try out.appendSlice(a, ",\"api_key\":");
     if (key) |k|
     {
@@ -1304,6 +1429,18 @@ fn approve(a: std.mem.Allocator, fd: sock.Fd, body: []const u8, yes: bool) !void
         }
     }
     n.approved = yes;
+    if (yes and n.by_passphrase)
+    {
+        n.trusted = true;
+    }
+    if (yes)
+    {
+        sendSecret(n);
+    }
+    if (!yes)
+    {
+        n.trusted = false;
+    }
     if (!yes and n.conn == null)
     {
         if (n.report) |r|
@@ -1314,6 +1451,393 @@ fn approve(a: std.mem.Allocator, fd: sock.Fd, body: []const u8, yes: bool) !void
     }
     saveApproved();
     std.debug.print("dashboard: node {s} {s} by the operator\n", .{ req.name, if (yes) "approved" else "forgotten" });
+    return sendSimple(fd, 200, "application/json", "{\"ok\":true}", "");
+}
+
+/// A handoff of the operator role: under way, failed, or done (this process then becomes a node).
+var handoff_busy = false;
+var handoff_failed = false;
+var handoff_message: std.ArrayList(u8) = .empty;
+var handoff_url: []const u8 = "";
+/// Set once another node is the operator: links are refused until this process ends.
+var handed_off: std.atomic.Value(bool) = .init(false);
+
+fn handoffSay(comptime fmt: []const u8, args: anytype) void
+{
+    state.lock();
+    defer state.unlock();
+    handoff_message.clearRetainingCapacity();
+    handoff_message.print(gpa_global, fmt, args) catch {};
+    var t: [16]u8 = undefined;
+    std.debug.print("{s} dashboard: handoff: {s}\n", .{ stamp(&t), handoff_message.items });
+}
+
+/// Starts handing the operator role to an approved, online node.
+fn startHandoff(a: std.mem.Allocator, fd: sock.Fd, body: []const u8) !void
+{
+    const req = std.json.parseFromSliceLeaky(struct { node: []const u8 }, a, body, .{ .ignore_unknown_fields = true }) catch {
+        return apiError(fd, 400, "Send {\"node\": \"...\"}.");
+    };
+    state.lock();
+    defer state.unlock();
+    if (handoff_busy)
+    {
+        return apiError(fd, 409, "A handoff is already under way.");
+    }
+    if ((share_run != null and share_run.?.busy) or (rebalance_run != null and rebalance_run.?.busy))
+    {
+        return apiError(fd, 409, "A share or rebalance is under way; hand off once it is done.");
+    }
+    const n = state.find(req.node) orelse return apiError(fd, 404, "No node by that name.");
+    if (!n.approved or n.conn == null)
+    {
+        return apiError(fd, 409, "Only an approved node that is online can become the operator.");
+    }
+    if (n.by_passphrase and !n.secret_sent)
+    {
+        return apiError(fd, 409, "That node has not received the node secret yet.");
+    }
+    const name = try gpa_global.dupe(u8, n.name());
+    const t = std.Thread.spawn(.{}, handoffMain, .{name}) catch
+    {
+        gpa_global.free(name);
+        return apiError(fd, 500, "Could not start the handoff.");
+    };
+    t.detach();
+    handoff_busy = true;
+    handoff_failed = false;
+    handoff_url = "";
+    return sendSimple(fd, 202, "application/json", "{\"ok\":true}", "");
+}
+
+fn handoffMain(name: []const u8) void
+{
+    handoffSteps(name) catch |err|
+    {
+        state.lock();
+        const last = gpa_global.dupe(u8, handoff_message.items) catch "";
+        state.unlock();
+        handoffSay("{s}; the handoff to {s} stopped ({t}) and this machine stays the operator", .{ last, name, err });
+        state.lock();
+        handoff_failed = true;
+        handoff_busy = false;
+        state.unlock();
+    };
+}
+
+/// What a handoff chunk carries: a share record's bytes, or the bundle that ends it.
+pub const handoff_file: u8 = 'f';
+pub const handoff_bundle: u8 = 'b';
+
+/// What the new operator needs, besides the share records sent before it.
+pub const Bundle = struct {
+    token: []const u8,
+    secret: []const u8,
+    api_key: ?[]const u8 = null,
+    passphrase: ?[]const u8 = null,
+    hf_token: ?[]const u8 = null,
+    /// The approved nodes file, with the old operator's machine added.
+    nodes: []const u8,
+    settings: settings_file.Dashboard,
+    /// The load to run again once its nodes are back; null if nothing was loaded.
+    reload: ?[]const u8 = null,
+    /// The name the old operator's machine links back with.
+    old_name: []const u8,
+};
+
+fn handoffSteps(name: []const u8) !void
+{
+    var arena: std.heap.ArenaAllocator = .init(gpa_global);
+    defer arena.deinit();
+    const a = arena.allocator();
+    state.lock();
+    const loaded = state.run == .running or state.run == .starting;
+    const again: ?[]const u8 = if (loaded and state.last_load != null) try a.dupe(u8, state.last_load.?) else null;
+    if (state.run != .idle and state.run != .failed)
+    {
+        state.stop_requested = true;
+    }
+    state.unlock();
+    if (loaded)
+    {
+        handoffSay("stopping the model, so {s} can load it again", .{name});
+    }
+    var waited: u32 = 0;
+    while (true) : (waited += 1)
+    {
+        state.lock();
+        const done = (state.run == .idle or state.run == .failed) and state.pending == null;
+        state.unlock();
+        if (done)
+        {
+            break;
+        }
+        if (waited > 240)
+        {
+            return error.StopTimedOut;
+        }
+        proc.sleepMs(500);
+    }
+    handoffSay("sending the settings, secrets, approvals and share records to {s}", .{name});
+    var host_buf: [64]u8 = undefined;
+    const old_name = proc.hostName(&host_buf);
+    // Share records first, in pieces that fit a frame.
+    const dir = try std.fmt.allocPrint(a, "{s}/shares", .{opts_global.log_dir});
+    for (proc.fileNames(a, dir) catch &.{}) |file|
+    {
+        if (!std.mem.endsWith(u8, file, ".map") or file.len > 200)
+        {
+            continue;
+        }
+        const text = proc.readUpTo(a, try std.fmt.allocPrintSentinel(a, "{s}/{s}", .{ dir, file }, 0), 256 << 20) orelse continue;
+        var off: usize = 0;
+        while (true)
+        {
+            const n = @min(text.len - off, 160 << 10);
+            var chunk: std.ArrayList(u8) = .empty;
+            try chunk.append(a, handoff_file);
+            try chunk.append(a, @intCast(file.len));
+            try chunk.appendSlice(a, file);
+            var ob: [8]u8 = undefined;
+            std.mem.writeInt(u64, &ob, off, .little);
+            try chunk.appendSlice(a, &ob);
+            try chunk.appendSlice(a, text[off..][0..n]);
+            try sendSealed(a, name, .handoff, chunk.items);
+            off += n;
+            if (off >= text.len)
+            {
+                break;
+            }
+        }
+    }
+    var nodes: std.ArrayList(u8) = .empty;
+    state.lock();
+    for (&state.nodes) |*n|
+    {
+        if (n.name_len > 0 and n.approved and !std.mem.eql(u8, n.name(), old_name))
+        {
+            try nodes.print(a, "{s}{s}\n", .{ n.name(), if (n.trusted) " trusted" else "" });
+        }
+    }
+    const key = api_key;
+    const pass = passphrase;
+    const live = opts_global;
+    state.unlock();
+    try nodes.print(a, "{s} trusted\n", .{old_name});
+    var d: settings_file.Dashboard = .{ .models = "", .open_to_network = live.addr != loopback, .port = live.port, .node_port = live.node_port, .router_port = live.router_port, .expert_port = live.expert_port, .api_key = key != null, .gpu = live.gpu, .placement = live.placement };
+    if (live.settings_path) |sp|
+    {
+        if (settings_file.load(a, sp)) |sf|
+        {
+            d = sf.dashboard;
+        }
+    }
+    const b: Bundle = .{ .token = admin_token, .secret = node_secret, .api_key = key, .passphrase = pass, .hf_token = hf_token, .nodes = nodes.items, .settings = d, .reload = again, .old_name = old_name };
+    var body: std.ArrayList(u8) = .empty;
+    try body.append(a, handoff_bundle);
+    try body.appendSlice(a, try std.json.Stringify.valueAlloc(a, b, .{}));
+    clearAnswer(name);
+    try sendSealed(a, name, .handoff, body.items);
+    const ans = try waitAnswer(a, name, 60_000);
+    const Ans = struct { ok: bool = false, @"error": []const u8 = "" };
+    const got = std.json.parseFromSliceLeaky(Ans, a, ans, .{ .ignore_unknown_fields = true }) catch Ans{};
+    if (!got.ok)
+    {
+        handoffSay("{s} could not become the operator: {s}", .{ name, got.@"error" });
+        return error.Refused;
+    }
+    // The others link to the new operator at the address this one sees it from.
+    state.lock();
+    const to = state.find(name) orelse
+    {
+        state.unlock();
+        return error.NodeOffline;
+    };
+    var ib: [16]u8 = undefined;
+    const host = try a.dupe(u8, proc.formatIp4(to.addr, &ib));
+    var others: std.ArrayList([]const u8) = .empty;
+    for (&state.nodes) |*n|
+    {
+        if (n.name_len > 0 and n.approved and n.conn != null and !std.mem.eql(u8, n.name(), name))
+        {
+            try others.append(a, try a.dupe(u8, n.name()));
+        }
+    }
+    handoff_url = try std.fmt.allocPrint(gpa_global, "http://{s}:{d}/", .{ if (d.open_to_network) host else "127.0.0.1", d.port });
+    state.unlock();
+    handed_off.store(true, .release);
+    const moved = try std.fmt.allocPrint(a, "{{\"host\":\"{s}\",\"port\":{d}}}", .{ host, live.node_port });
+    for (others.items) |nm|
+    {
+        sendTo(nm, .moved, moved) catch {};
+    }
+    handoffSay("{s} is the operator now; open {s}{s}. This machine joins it as node {s}", .{ name, handoff_url, if (d.open_to_network) "" else " on that machine", old_name });
+    // Long enough for the page to show where the operator went.
+    proc.sleepMs(4000);
+    becomeNode(a, host, live);
+}
+
+fn clearAnswer(name: []const u8) void
+{
+    state.lock();
+    defer state.unlock();
+    const n = state.find(name) orelse return;
+    if (n.answer) |old|
+    {
+        gpa_global.free(old);
+    }
+    n.answer = null;
+}
+
+/// Ends this dashboard and starts a node agent that links to the new operator.
+fn becomeNode(a: std.mem.Allocator, host: []const u8, live: Options) noreturn
+{
+    const target = std.fmt.allocPrint(a, "{s}:{d}", .{ host, live.node_port }) catch std.process.exit(1);
+    if (live.settings_path) |sp|
+    {
+        // The tray launcher starts what the settings say once this exits with the restart code.
+        var sf = settings_file.load(a, sp) orelse settings_file.Settings{};
+        sf.role = "node";
+        sf.node.dashboard = target;
+        if (sf.node.models.len == 0)
+        {
+            sf.node.models = live.models;
+        }
+        settings_file.save(a, sp, sf) catch
+        {
+            std.debug.print("dashboard: could not switch the settings to a node; start it as one by hand\n", .{});
+            std.process.exit(1);
+        };
+        std.debug.print("dashboard: the settings now say node, linking to {s}; restarting as one\n", .{target});
+        std.process.exit(restart_code);
+    }
+    const log_dir = std.fmt.allocPrint(a, "{s}/node-logs", .{live.log_dir}) catch std.process.exit(1);
+    const argv = [_][]const u8{ engine_path, "node", "--dashboard", target, "--secret-file", live.secret_file, "--models", live.models, "--log-dir", log_dir };
+    if (!proc.spawnDetached(a, &argv))
+    {
+        std.debug.print("dashboard: could not start a node agent; run: tfswarm node --dashboard {s} --secret-file {s} --models {s}\n", .{ target, live.secret_file, live.models });
+        std.process.exit(1);
+    }
+    std.debug.print("dashboard: started a node agent linking to {s} (logs in {s}); this dashboard ends\n", .{ target, log_dir });
+    std.process.exit(0);
+}
+
+/// Sends each approved node what its own view shows, every few seconds.
+fn viewMain() void
+{
+    while (true)
+    {
+        proc.sleepMs(3000);
+        var arena: std.heap.ArenaAllocator = .init(gpa_global);
+        defer arena.deinit();
+        pushViews(arena.allocator()) catch {};
+    }
+}
+
+/// The page's state, and where and how the node's chat reaches this dashboard's API; sealed, since it carries the key.
+fn pushViews(a: std.mem.Allocator) !void
+{
+    const st = try stateJson(a);
+    var names: std.ArrayList([]const u8) = .empty;
+    var body: std.ArrayList(u8) = .empty;
+    state.lock();
+    {
+        defer state.unlock();
+        try body.print(a, "{{\"api\":{{\"port\":{d},\"open\":{},\"key\":", .{ opts_global.port, opts_global.addr != loopback });
+        if (api_key) |k|
+        {
+            try proc.jsonString(a, &body, k);
+        }
+        else
+        {
+            try body.appendSlice(a, "null");
+        }
+        for (&state.nodes) |*n|
+        {
+            if (n.name_len > 0 and n.approved and n.conn != null)
+            {
+                try names.append(a, try a.dupe(u8, n.name()));
+            }
+        }
+    }
+    try body.appendSlice(a, "},\"state\":");
+    try body.appendSlice(a, st);
+    try body.append(a, '}');
+    if (body.items.len + 64 > auth.max_body)
+    {
+        return;
+    }
+    for (names.items) |nm|
+    {
+        sendSealed(a, nm, .view, body.items) catch {};
+    }
+}
+
+/// Sends `plain` to a node sealed under its link's key.
+fn sendSealed(a: std.mem.Allocator, name: []const u8, kind: auth.Kind, plain: []const u8) !void
+{
+    state.lock();
+    const n = state.find(name);
+    const cn = if (n) |x| x.conn else null;
+    state.unlock();
+    const cnx = cn orelse return error.NodeOffline;
+    const sealed = try cnx.link.seal(a, kind, plain);
+    cnx.send(kind, sealed) catch return error.NodeOffline;
+}
+
+/// Gives a passphrase node the node secret, which its peer links need; call with the lock held, once approved.
+fn sendSecret(n: *Node) void
+{
+    const conn = n.conn orelse return;
+    if (!n.by_passphrase or n.secret_sent)
+    {
+        return;
+    }
+    const sealed = conn.link.seal(gpa_global, .secret, node_secret) catch return;
+    defer gpa_global.free(sealed);
+    conn.send(.secret, sealed) catch return;
+    n.secret_sent = true;
+}
+
+/// Marks an approved node trusted or not.
+fn trustNode(a: std.mem.Allocator, fd: sock.Fd, body: []const u8) !void
+{
+    const req = std.json.parseFromSliceLeaky(struct { name: []const u8, trusted: bool }, a, body, .{ .ignore_unknown_fields = true }) catch {
+        return apiError(fd, 400, "Send {\"name\": \"...\", \"trusted\": true|false}.");
+    };
+    state.lock();
+    defer state.unlock();
+    const n = state.find(req.name) orelse return apiError(fd, 404, "No node by that name.");
+    if (!n.approved)
+    {
+        return apiError(fd, 409, "Approve the node first.");
+    }
+    n.trusted = req.trusted;
+    saveApproved();
+    std.debug.print("dashboard: node {s} {s} by the operator\n", .{ req.name, if (req.trusted) "trusted" else "no longer trusted" });
+    return sendSimple(fd, 200, "application/json", "{\"ok\":true}", "");
+}
+
+/// Sets the cluster passphrase, or clears it with an empty one; it applies to the next links.
+fn setPassphrase(a: std.mem.Allocator, fd: sock.Fd, body: []const u8) !void
+{
+    const req = std.json.parseFromSliceLeaky(struct { passphrase: []const u8 }, a, body, .{ .ignore_unknown_fields = true }) catch {
+        return apiError(fd, 400, "Send {\"passphrase\": \"...\"} (empty to turn it off).");
+    };
+    const text = std.mem.trim(u8, req.passphrase, " \t\r\n");
+    auth.savePassphrase(gpa_global, opts_global.passphrase_file, text) catch |err| switch (err)
+    {
+        error.SecretTooShort => return apiError(fd, 400, "A passphrase is 8 to 256 characters."),
+        error.SecretMalformed => return apiError(fd, 400, "A passphrase is printable ASCII on one line."),
+        error.SecretExposed => return apiError(fd, 500, "The passphrase file must be inside your user profile folder."),
+        else => return apiError(fd, 500, "Could not write the passphrase file."),
+    };
+    // Links under way may still use the old text, so it is kept, not freed.
+    const kept: ?[]u8 = if (text.len == 0) null else try gpa_global.dupe(u8, text);
+    state.lock();
+    passphrase = kept;
+    state.unlock();
+    std.debug.print("dashboard: the cluster passphrase was {s} by the operator\n", .{if (kept == null) "turned off" else "set"});
     return sendSimple(fd, 200, "application/json", "{\"ok\":true}", "");
 }
 
@@ -1332,10 +1856,22 @@ const LoadRequest = struct {
 
 fn load(a: std.mem.Allocator, fd: sock.Fd, body: []const u8) !void
 {
-    const req = std.json.parseFromSliceLeaky(LoadRequest, a, body, .{ .ignore_unknown_fields = true }) catch {
-        return apiError(fd, 400, "The load request is malformed.");
+    var why: std.ArrayList(u8) = .empty;
+    queueLoad(a, body, &why) catch |err| switch (err)
+    {
+        error.Malformed => return apiError(fd, 400, "The load request is malformed."),
+        error.Busy => return apiError(fd, 409, "A load or stop is already under way."),
+        error.Refused => return apiError(fd, 400, why.items),
+        else => return apiError(fd, 500, "Could not build the plan."),
     };
-    const plan = gpa_global.create(Plan) catch return apiError(fd, 500, "Out of memory.");
+    return sendSimple(fd, 202, "application/json", "{\"ok\":true}", "");
+}
+
+/// Checks a load request and hands its plan to the supervisor; `why` says why it was refused.
+fn queueLoad(a: std.mem.Allocator, body: []const u8, why: *std.ArrayList(u8)) !void
+{
+    const req = std.json.parseFromSliceLeaky(LoadRequest, a, body, .{ .ignore_unknown_fields = true }) catch return error.Malformed;
+    const plan = try gpa_global.create(Plan);
     plan.* = .{ .arena = .init(gpa_global), .model = "", .nodes = &.{}, .starts = &.{}, .router_argv = &.{}, .settings = "" };
     var handed = false;
     defer if (!handed)
@@ -1343,20 +1879,13 @@ fn load(a: std.mem.Allocator, fd: sock.Fd, body: []const u8) !void
         plan.arena.deinit();
         gpa_global.destroy(plan);
     };
-    var why: std.ArrayList(u8) = .empty;
     state.lock();
     defer state.unlock();
     if (state.run == .starting or state.run == .stopping or state.pending != null)
     {
-        return apiError(fd, 409, "A load or stop is already under way.");
+        return error.Busy;
     }
-    buildPlan(plan, req, &why) catch |err| {
-        if (err == error.Refused)
-        {
-            return apiError(fd, 400, why.items);
-        }
-        return apiError(fd, 500, "Could not build the plan.");
-    };
+    try buildPlan(plan, req, why);
     state.pending = plan;
     handed = true;
     state.run = .starting;
@@ -1367,7 +1896,50 @@ fn load(a: std.mem.Allocator, fd: sock.Fd, body: []const u8) !void
     }
     state.last_load = gpa_global.dupe(u8, body) catch null;
     state.say("loading {s} on {d} process{s}", .{ plan.model, plan.nodes.len + 1, if (plan.nodes.len == 0) "" else "es" });
-    return sendSimple(fd, 202, "application/json", "{\"ok\":true}", "");
+}
+
+/// After a handoff: loads what the old operator ran, once its nodes have linked here.
+fn reloadMain(path: []const u8) void
+{
+    const gpa = gpa_global;
+    const body = proc.readSmall(gpa, path) orelse return;
+    defer gpa.free(body);
+    // Read once: a restart later does not load it again.
+    plat.deleteFile(gpa.dupeSentinel(u8, path, 0) catch return);
+    var arena: std.heap.ArenaAllocator = .init(gpa);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const req = std.json.parseFromSliceLeaky(LoadRequest, a, body, .{ .ignore_unknown_fields = true }) catch return;
+    var waited: u32 = 0;
+    while (waited < 600) : (waited += 1)
+    {
+        proc.sleepMs(1000);
+        state.lock();
+        var ready = true;
+        for (req.nodes) |nm|
+        {
+            const n = state.find(nm) orelse
+            {
+                ready = false;
+                break;
+            };
+            ready = ready and n.approved and n.conn != null and n.report != null;
+        }
+        state.unlock();
+        if (ready)
+        {
+            break;
+        }
+    }
+    var why: std.ArrayList(u8) = .empty;
+    queueLoad(a, body, &why) catch |err|
+    {
+        state.lock();
+        defer state.unlock();
+        state.say("the handoff's reload of {s} did not start: {s}", .{ req.model, if (err == error.Refused) why.items else @errorName(err) });
+        return;
+    };
+    std.debug.print("dashboard: reloading {s} on the nodes the last operator used\n", .{req.model});
 }
 
 fn refuse(why: *std.ArrayList(u8), comptime fmt: []const u8, args: anytype) error{Refused}
@@ -1532,6 +2104,10 @@ fn buildPlan(plan: *Plan, req: LoadRequest, why: *std.ArrayList(u8)) !void
         if (req.max_step) |m|
         {
             try s.print(a, ",\"max_step\":{d}", .{m});
+        }
+        if (n.trusted)
+        {
+            try s.appendSlice(a, ",\"verify\":false");
         }
         try starts.append(a, s.items);
         try names.append(a, try a.dupe(u8, name));
@@ -1937,6 +2513,7 @@ fn stateJson(a: std.mem.Allocator) ![]const u8
     const models_dir = opts_global.models;
     const keyed = api_key != null;
     const gpu_default = build_options.gpu and (opts_global.gpu orelse true);
+    const has_pass = passphrase != null;
     state.unlock();
     try out.appendSlice(a, "{\"local\":{\"name\":");
     try proc.jsonString(a, &out, proc.hostName(&host_buf));
@@ -1969,7 +2546,7 @@ fn stateJson(a: std.mem.Allocator) ![]const u8
     try out.appendSlice(a, "],\"models_dir\":");
     try proc.jsonString(a, &out, models_dir);
     try node_agent.writeTiers(a, &out, models_dir, .{});
-    try out.print(a, "}},\"managed\":{},\"api_key\":{},\"gpu_build\":{},\"gpu_default\":{},\"node_port\":{d},\"nodes\":[", .{ opts_global.settings_path != null, keyed, build_options.gpu, gpu_default, opts_global.node_port });
+    try out.print(a, "}},\"managed\":{},\"api_key\":{},\"gpu_build\":{},\"gpu_default\":{},\"node_port\":{d},\"passphrase_set\":{},\"nodes\":[", .{ opts_global.settings_path != null, keyed, build_options.gpu, gpu_default, opts_global.node_port, has_pass });
     const router_log = try std.fmt.allocPrint(a, "{s}/router.log", .{opts_global.log_dir});
     state.lock();
     {
@@ -1986,8 +2563,10 @@ fn stateJson(a: std.mem.Allocator) ![]const u8
             first = false;
             var ib: [16]u8 = undefined;
             try proc.jsonString(a, &out, n.name());
-            try out.print(a, ",\"approved\":{},\"online\":{},\"addr\":\"{s}\",\"seen_s\":{d:.1},\"report\":{s}}}", .{
+            try out.print(a, ",\"approved\":{},\"trusted\":{},\"passphrase\":{},\"online\":{},\"addr\":\"{s}\",\"seen_s\":{d:.1},\"report\":{s}}}", .{
                 n.approved,
+                n.trusted,
+                n.conn != null and n.by_passphrase,
                 n.conn != null,
                 proc.formatIp4(n.addr, &ib),
                 if (n.seen_ns == 0) -1.0 else @as(f64, @floatFromInt(now - n.seen_ns)) / 1e9,
@@ -1998,6 +2577,19 @@ fn stateJson(a: std.mem.Allocator) ![]const u8
         try shareJson(a, &out);
         try out.appendSlice(a, ",\"rebalance\":");
         try rebalanceJson(a, &out);
+        try out.appendSlice(a, ",\"handoff\":");
+        if (handoff_message.items.len > 0)
+        {
+            try out.print(a, "{{\"busy\":{},\"failed\":{},\"url\":", .{ handoff_busy, handoff_failed });
+            try proc.jsonString(a, &out, handoff_url);
+            try out.appendSlice(a, ",\"message\":");
+            try proc.jsonString(a, &out, handoff_message.items);
+            try out.append(a, '}');
+        }
+        else
+        {
+            try out.appendSlice(a, "null");
+        }
         try out.print(a, ",\"run\":{{\"state\":\"{t}\",\"since_s\":{d:.1},\"message\":", .{ state.run, if (state.since_ns == 0) 0 else @as(f64, @floatFromInt(now - state.since_ns)) / 1e9 });
         try proc.jsonString(a, &out, state.message.items);
         const shown = state.pending orelse state.plan;
@@ -3050,7 +3642,7 @@ fn sendTo(name: []const u8, kind: auth.Kind, body: []const u8) !void
     state.lock();
     const n = state.find(name);
     const cn = if (n) |x| x.conn else null;
-    if (n != null and kind != .piece and kind != .units and kind != .answer)
+    if (n != null and kind != .piece and kind != .units and kind != .answer and kind != .logs and kind != .view and kind != .secret and kind != .moved)
     {
         if (n.?.answer) |old|
         {
@@ -3442,6 +4034,11 @@ fn relay(run: *ShareRun) !usize
 /// Runs the relay; on a mismatch checks every piece against a second source and runs it again; then seals.
 fn checkAndSeal(run: *ShareRun) !void
 {
+    if (allTrusted(run.nodes))
+    {
+        run.say("every holder of {s} is trusted, so the SHA-256 relay is skipped; sealing every share", .{run.model});
+        return seal(run);
+    }
     run.say("running the SHA-256 relay over {s}", .{run.model});
     var bad = try relay(run);
     if (bad > 0)
@@ -3490,6 +4087,28 @@ fn checkAndSeal(run: *ShareRun) !void
         }
     }
     run.say("the relay matches Hugging Face; sealing every share", .{});
+    return seal(run);
+}
+
+/// Whether every named node is trusted.
+fn allTrusted(names: []const []const u8) bool
+{
+    state.lock();
+    defer state.unlock();
+    for (names) |nm|
+    {
+        const n = state.find(nm) orelse return false;
+        if (!n.trusted)
+        {
+            return false;
+        }
+    }
+    return true;
+}
+
+/// Has every holder hash its pieces and units and index its share.
+fn seal(run: *ShareRun) !void
+{
     var arena: std.heap.ArenaAllocator = .init(gpa_global);
     defer arena.deinit();
     const a = arena.allocator();
@@ -3742,6 +4361,59 @@ fn serveWant(a: std.mem.Allocator, name: []const u8, body: []const u8) !void
     var fw: Forward = .{ .name = name, .file = w.file, .at = w.offset, .frame = frame };
     _ = try fetch.get(a, url, .{ .offset = w.offset, .len = w.len }, hf_token, .{ .ctx = &fw, .write = Forward.write });
     try fw.flush();
+}
+
+var logs_seq = std.atomic.Value(u32).init(1);
+
+/// Asks a node for a log and waits up to 5 s for its reply; with no node named, this dashboard's own logs.
+fn nodeLogs(a: std.mem.Allocator, fd: sock.Fd, body: []const u8) !void
+{
+    const Ask = struct { node: []const u8 = "", file: []const u8 = "", bytes: usize = 64 << 10 };
+    const q = std.json.parseFromSliceLeaky(Ask, a, body, .{ .ignore_unknown_fields = true }) catch return apiError(fd, 400, "Send {\"node\", \"file\"}.");
+    if (q.node.len == 0)
+    {
+        var own: std.ArrayList(u8) = .empty;
+        try own.print(a, "{{\"bytes\":{d},\"file\":", .{q.bytes});
+        try proc.jsonString(a, &own, if (q.file.len > 0) q.file else "dashboard.log");
+        try own.append(a, '}');
+        return sendSimple(fd, 200, "application/json", try @import("node_agent.zig").logsJson(a, opts_global.log_dir, own.items), "");
+    }
+    if (!auth.validName(q.node))
+    {
+        return apiError(fd, 400, "No such node.");
+    }
+    const id = logs_seq.fetchAdd(1, .monotonic);
+    var ask: std.ArrayList(u8) = .empty;
+    try ask.print(a, "{{\"id\":{d},\"bytes\":{d},\"file\":", .{ id, q.bytes });
+    try proc.jsonString(a, &ask, if (q.file.len > 0) q.file else "agent.log");
+    try ask.append(a, '}');
+    sendTo(q.node, .logs, ask.items) catch return apiError(fd, 409, "That node is offline.");
+    var waited: u32 = 0;
+    while (waited < 5000) : (waited += 50)
+    {
+        proc.sleepMs(50);
+        state.lock();
+        const n = state.find(q.node) orelse
+        {
+            state.unlock();
+            return apiError(fd, 409, "That node is offline.");
+        };
+        if (n.logs) |got|
+        {
+            n.logs = null;
+            state.unlock();
+            defer gpa_global.free(got);
+            const R = struct { id: u32 = 0 };
+            const r = std.json.parseFromSliceLeaky(R, a, got, .{ .ignore_unknown_fields = true }) catch R{};
+            if (r.id != id)
+            {
+                continue;
+            }
+            return sendSimple(fd, 200, "application/json", try a.dupe(u8, got), "");
+        }
+        state.unlock();
+    }
+    return apiError(fd, 504, "The node did not answer in 5 s; it may run an older build.");
 }
 
 /// Has this dashboard and every online node forget its peers' remembered ways, so the next moves try every way.
@@ -4256,7 +4928,7 @@ fn writeSource(a: std.mem.Allocator, out: *std.ArrayList(u8), name: []const u8, 
     try out.appendSlice(a, if (first) "{\"name\":" else ",{\"name\":");
     try proc.jsonString(a, out, name);
     var ib: [16]u8 = undefined;
-    try out.print(a, ",\"host\":\"{s}\",\"port\":{d},\"public\":\"{s}\"", .{ addr.host, addr.port, proc.formatIp4(n.addr, &ib) });
+    try out.print(a, ",\"host\":\"{s}\",\"port\":{d},\"public\":\"{s}\",\"trusted\":{}", .{ addr.host, addr.port, proc.formatIp4(n.addr, &ib), n.trusted });
     if (reportOf(a, name)) |r|
     {
         try writeAddrs(a, out, n, r);
@@ -4348,7 +5020,7 @@ fn helpersJson(a: std.mem.Allocator, run: *ShareRun, r: u16) ![]const u8
                 if (selfAddrFor(me, m)) |ip|
                 {
                     var ib: [16]u8 = undefined;
-                    try out.print(a, "{{\"name\":\"dashboard\",\"host\":\"{s}\",\"port\":{d}}}", .{ proc.formatIp4(ip, &ib), dash_peer_port });
+                    try out.print(a, "{{\"name\":\"dashboard\",\"host\":\"{s}\",\"port\":{d},\"trusted\":true}}", .{ proc.formatIp4(ip, &ib), dash_peer_port });
                     k += 1;
                 }
             }

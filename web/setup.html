@@ -129,9 +129,15 @@ details summary { cursor: pointer; color: var(--muted); font-size: 13px; margin-
       <small>The IP of the machine running the dashboard. Add <span class="mono">:PORT</span> if its node port is not 47310.</small>
     </div>
     <div class="field">
-      <span>Node secret</span>
-      <input id="j-secret" type="password" autocomplete="off" spellcheck="false">
-      <small id="j-secret-help">On the dashboard, open Settings and press "Copy node secret", then paste it here.</small>
+      <span>Link with</span>
+      <div class="row">
+        <select id="j-kind" aria-label="Link with">
+          <option value="secret">Node secret</option>
+          <option value="passphrase">Cluster passphrase</option>
+        </select>
+        <input id="j-secret" type="password" autocomplete="off" spellcheck="false" aria-label="Node secret or cluster passphrase">
+      </div>
+      <small id="j-secret-help"></small>
     </div>
     <div class="field">
       <span>Models folder</span>

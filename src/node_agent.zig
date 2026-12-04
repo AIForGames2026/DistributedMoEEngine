@@ -1,9 +1,16 @@
 //! The node agent behind `tfswarm node` (TASK-25). Linux and Windows (TASK-43).
 //!
-//!   tfswarm node --dashboard IP[:PORT] --secret-file F --models DIR
+//!   tfswarm node --dashboard IP[:PORT] (--secret-file F | --passphrase-file F) --models DIR
 //!              [--engine PATH] [--name NAME] [--log-dir DIR] [--advertise IP]
 //!              [--keep-vram MB] [--keep-ram MB] [--keep-disk MB] [--no-hdd] [--no-stream] [--peer-port P]
+//!              [--view-port P]
 //!   tfswarm node --settings FILE [options]
+//!
+//! With `--passphrase-file` the node links with the cluster passphrase and gets the node
+//! secret from the dashboard once approved; such nodes are trusted.
+//!
+//! It serves a read only view of the cluster, its logs and chat on 127.0.0.1 (47330 by
+//! default). When the operator hands it the operator role, it runs the dashboard itself.
 //!
 //! The `--keep` options and `--no-hdd`/`--no-stream` are the node's own limits on what the
 //! dashboard's planner may give its experts (TASK-56).
@@ -38,6 +45,7 @@ const sock = @import("sock.zig");
 const udp = @import("udp.zig");
 const peerlink = @import("peerlink.zig");
 const netaddr = @import("netaddr.zig");
+const node_view = @import("node_view.zig");
 
 pub const default_port: u16 = 47310;
 
@@ -45,6 +53,9 @@ const Options = struct {
     host: []const u8 = "",
     port: u16 = default_port,
     secret_file: []const u8 = "node.secret",
+    /// Link with the cluster passphrase instead; the node secret then arrives once an operator approves.
+    passphrase_file: ?[]const u8 = null,
+    settings_path: ?[]const u8 = null,
     models: []const u8 = "",
     engine: []const u8 = "/proc/self/exe",
     name: ?[]const u8 = null,
@@ -54,6 +65,8 @@ const Options = struct {
     limits: Limits = .{},
     /// Where other nodes fetch pieces of this node's shares (TASK-57); 0 serves none.
     peer_port: u16 = move.default_peer_port,
+    /// This node's own view of the cluster, on loopback; 0 serves none.
+    view_port: u16 = node_view.default_port,
     /// Test options (TASK-59): rungs of the peer ladder to skip, and received UDP packets to drop.
     blocked: u8 = 0,
     udp_drop_ppm: u32 = 0,
@@ -82,6 +95,8 @@ pub const Start = struct {
     cache: ?u32 = null,
     /// The dashboard's plan, `tfplace 1` (TASK-56): which experts this rank holds, and in which tier.
     placement: ?[]const u8 = null,
+    /// False on a trusted node: the rank skips the CRC pass over what it loads.
+    verify: bool = true,
 };
 
 const Rank = struct {
@@ -116,8 +131,8 @@ var move_busy: std.atomic.Value(bool) = .init(false);
 var units_in: std.ArrayList(u8) = .empty;
 
 const usage =
-    \\usage: tfswarm node --dashboard IP[:PORT] --models DIR [--secret-file F] [--engine PATH] [--name NAME] [--log-dir DIR] [--advertise IP]
-    \\                    [--keep-vram MB] [--keep-ram MB] [--keep-disk MB] [--no-hdd] [--no-stream] [--peer-port P]
+    \\usage: tfswarm node --dashboard IP[:PORT] --models DIR [--secret-file F | --passphrase-file F] [--engine PATH] [--name NAME] [--log-dir DIR] [--advertise IP]
+    \\                    [--keep-vram MB] [--keep-ram MB] [--keep-disk MB] [--no-hdd] [--no-stream] [--peer-port P] [--view-port P]
     \\                    [--block-rungs udp,tcp,reverse,punch,tailscale] [--udp-drop PPM] [--helper-corrupt] [--peers-only]
     \\       tfswarm node --settings FILE [options]
     \\
@@ -183,6 +198,17 @@ pub fn main(gpa: std.mem.Allocator, args: []const []const u8) !void
         else if (std.mem.eql(u8, args[i], "--secret-file"))
         {
             opts.secret_file = v;
+        }
+        else if (std.mem.eql(u8, args[i], "--passphrase-file"))
+        {
+            opts.passphrase_file = v;
+        }
+        else if (std.mem.eql(u8, args[i], "--view-port"))
+        {
+            opts.view_port = std.fmt.parseInt(u16, v, 10) catch {
+                std.debug.print("node: --view-port takes a port number, or 0 for none\n", .{});
+                std.process.exit(2);
+            };
         }
         else if (std.mem.eql(u8, args[i], "--models"))
         {
@@ -271,8 +297,12 @@ pub fn main(gpa: std.mem.Allocator, args: []const []const u8) !void
         std.debug.print("node: '{s}' is not a usable name (letters, digits, '.', '-', '_'); give --name\n", .{name});
         std.process.exit(2);
     }
-    const secret = try auth.loadSecret(gpa, opts.secret_file, "node secret");
-    defer gpa.free(secret);
+    // With a passphrase the node secret comes from the dashboard and is kept in memory only.
+    const pass: ?[]u8 = if (opts.passphrase_file) |f| (try auth.loadPassphrase(gpa, f)) orelse {
+        std.debug.print("node: there is no passphrase in {s}\n", .{f});
+        std.process.exit(2);
+    } else null;
+    const secret: []const u8 = if (pass == null) try auth.loadSecret(gpa, opts.secret_file, "node secret") else "";
     // The engine path is resolved once, so the agent keeps starting the same binary.
     var engine_buf: [4096]u8 = undefined;
     const engine_z = try gpa.dupeSentinel(u8, opts.engine, 0);
@@ -284,16 +314,82 @@ pub fn main(gpa: std.mem.Allocator, args: []const []const u8) !void
     const log_z = try gpa.dupeSentinel(u8, opts.log_dir, 0);
     defer gpa.free(log_z);
     @import("plat.zig").makeDir(log_z);
+    // The agent's own output also goes to agent.log, which the dashboard and this node's view can show.
+    const agent_log = try std.fmt.allocPrintSentinel(gpa, "{s}/agent.log", .{opts.log_dir}, 0);
+    if (!plat.teeStderr(agent_log))
+    {
+        std.debug.print("node: cannot copy this agent's output to {s}\n", .{agent_log});
+    }
     std.debug.print("node: {s}, engine {s}, models in {s}, dashboard {s}:{d}\n", .{ name, engine, opts.models, opts.host, opts.port });
+    if (opts.view_port != 0)
+    {
+        if (node_view.start(name, opts.log_dir, opts.view_port))
+        {
+            std.debug.print("node: this node's view of the cluster is at http://127.0.0.1:{d}/\n", .{opts.view_port});
+        }
+        else
+        {
+            std.debug.print("node: cannot serve this node's view on port {d}; it may be in use\n", .{opts.view_port});
+        }
+    }
     try indexer.start(opts.models);
     peerlink.my_name = name;
-    peerlink.my_secret = secret;
     peerlink.my_port = opts.peer_port;
     // Each peer's best way and speed, so the next move starts there.
     peerlink.memory_path = try std.fmt.allocPrint(gpa, "{s}/peer-paths", .{opts.log_dir});
     peerlink.blocked = opts.blocked;
     peerlink.meet = sendMeet;
     peerlink.serve_fd = move.serveFd;
+    if (pass == null)
+    {
+        try startPeers(opts, secret);
+    }
+    else
+    {
+        std.debug.print("node: linking with the cluster passphrase; peers are served once the dashboard sends the node secret\n", .{});
+    }
+
+    dash_host = opts.host;
+    dash_port = opts.port;
+    // A handoff may have moved the operator since this agent was started with its address.
+    const moved_path = try std.fmt.allocPrint(gpa, "{s}/operator.moved", .{opts.log_dir});
+    if (opts.settings_path == null)
+    {
+        if (proc.readSmall(gpa, moved_path)) |text|
+        {
+            if (@import("settings.zig").hostPort(std.mem.trim(u8, text, " \r\n"), default_port)) |hp|
+            {
+                dash_host = hp.host;
+                dash_port = hp.port;
+                std.debug.print("node: the operator moved to {s}:{d} at a handoff (from {s})\n", .{ dash_host, dash_port, moved_path });
+            }
+        }
+    }
+    op_dir = try operatorDir(gpa, opts, name);
+    var rank: ?Rank = null;
+    while (true)
+    {
+        superviseOperator(gpa, opts, engine);
+        session(gpa, opts, name, pass, engine, &rank) catch |err| {
+            if (err == error.Moved)
+            {
+                saveMoved(gpa, opts, moved_path);
+            }
+            std.debug.print("node: link to the dashboard ended: {t}\n", .{err});
+        };
+        if (rank) |r|
+        {
+            std.debug.print("node: stopping rank {d}, since its dashboard is gone\n", .{r.start.rank});
+            dropRank(gpa, &rank);
+        }
+        proc.sleepMs(2000);
+    }
+}
+
+/// Serves this node's share pieces to peers, over links signed with the node secret.
+fn startPeers(opts: Options, secret: []const u8) !void
+{
+    peerlink.my_secret = secret;
     if (opts.peer_port != 0)
     {
         // UDP on the same port number as the TCP peer server, the ladder's first rung (TASK-59).
@@ -319,23 +415,182 @@ pub fn main(gpa: std.mem.Allocator, args: []const []const u8) !void
             std.debug.print("node: cannot listen for peers on port {d} ({t}); other nodes fetch this node's pieces elsewhere\n", .{ opts.peer_port, err });
         }
     }
-
-    var rank: ?Rank = null;
-    while (true)
-    {
-        session(gpa, opts, name, secret, engine, &rank) catch |err| {
-            std.debug.print("node: link to the dashboard ended: {t}\n", .{err});
-        };
-        if (rank) |r|
-        {
-            std.debug.print("node: stopping rank {d}, since its dashboard is gone\n", .{r.start.rank});
-            dropRank(gpa, &rank);
-        }
-        proc.sleepMs(2000);
-    }
 }
 
-/// Takes the options, and the paths of the secret and logs, from a settings file.
+/// The dashboard this agent links to; a handoff moves it.
+var dash_host: []const u8 = "";
+var dash_port: u16 = default_port;
+/// Where this node keeps the operator's files if it becomes the operator; `settings.json` there says it is.
+var op_dir: []const u8 = "";
+var op_child: ?proc.Child = null;
+/// Share records a handoff sends before its bundle, by file name.
+var handoff_files: std.StringArrayHashMapUnmanaged(std.ArrayList(u8)) = .empty;
+
+fn operatorDir(gpa: std.mem.Allocator, opts: Options, name: []const u8) ![]const u8
+{
+    if (opts.settings_path) |sp|
+    {
+        return @import("settings.zig").beside(gpa, sp, "operator");
+    }
+    // Beside the node secret or passphrase, which on Windows is inside the profile, as the operator's secrets must be.
+    // Named for the node, since agents on one machine may share a secret file.
+    const anchor = opts.passphrase_file orelse opts.secret_file;
+    return std.fmt.allocPrint(gpa, "{s}{c}operator-{s}", .{ std.fs.path.dirname(anchor) orelse ".", std.fs.path.sep, name });
+}
+
+/// Starts this node's operator dashboard if a handoff made it the operator, and again if it ended.
+fn superviseOperator(gpa: std.mem.Allocator, opts: Options, engine: []const u8) void
+{
+    if (op_child) |*ch|
+    {
+        if (ch.alive())
+        {
+            return;
+        }
+        std.debug.print("node: the operator dashboard on this machine exited with {d}; starting it again\n", .{ch.exit orelse 0});
+        ch.deinit(gpa);
+        op_child = null;
+    }
+    var arena: std.heap.ArenaAllocator = .init(gpa);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const settings_path = std.fmt.allocPrint(a, "{s}{c}settings.json", .{ op_dir, std.fs.path.sep }) catch return;
+    const s = @import("settings.zig").load(a, settings_path) orelse return;
+    var argv: std.ArrayList([]const u8) = .empty;
+    argv.appendSlice(a, &.{ engine, "dashboard", "--settings", settings_path, "--engine", engine }) catch return;
+    const reload = std.fmt.allocPrint(a, "{s}{c}reload.json", .{ op_dir, std.fs.path.sep }) catch return;
+    if (plat.regularFileBytes(reload) != null)
+    {
+        argv.appendSlice(a, &.{ "--reload", reload }) catch return;
+    }
+    const log = std.fmt.allocPrint(a, "{s}{c}dashboard.out", .{ op_dir, std.fs.path.sep }) catch return;
+    op_child = proc.Child.spawn(gpa, argv.items, log) catch |err|
+    {
+        std.debug.print("node: could not start the operator dashboard: {t}\n", .{err});
+        return;
+    };
+    node_view.setOperator(s.dashboard.port);
+    std.debug.print("node: this machine is the operator: dashboard pid {d}, page on port {d}, nodes link on port {d}\n", .{ op_child.?.pid, s.dashboard.port, s.dashboard.node_port });
+    _ = opts;
+}
+
+/// Remembers the operator's new address, in the settings or beside the logs.
+fn saveMoved(gpa: std.mem.Allocator, opts: Options, moved_path: []const u8) void
+{
+    var arena: std.heap.ArenaAllocator = .init(gpa);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const target = std.fmt.allocPrint(a, "{s}:{d}", .{ dash_host, dash_port }) catch return;
+    if (opts.settings_path) |sp|
+    {
+        const settings = @import("settings.zig");
+        var sf = settings.load(a, sp) orelse return;
+        sf.node.dashboard = target;
+        settings.save(a, sp, sf) catch {};
+        return;
+    }
+    const tmp = std.fmt.allocPrintSentinel(a, "{s}.tmp", .{moved_path}, 0) catch return;
+    const dst = a.dupeSentinel(u8, moved_path, 0) catch return;
+    _ = plat.replaceFile(tmp, dst, target);
+}
+
+/// One chunk of a handoff: a share record's bytes, or the bundle, after which this node becomes the operator.
+fn onHandoff(gpa: std.mem.Allocator, opts: Options, out: *Out, plain: []const u8) !void
+{
+    const dashboard = @import("dashboard.zig");
+    if (plain.len > 10 and plain[0] == dashboard.handoff_file)
+    {
+        const n = plain[1];
+        if (plain.len < 2 + n + 8)
+        {
+            return error.BadHandoff;
+        }
+        const file = plain[2..][0..n];
+        if (!std.mem.endsWith(u8, file, ".map") or std.mem.indexOfAny(u8, file, "/\\:") != null or std.mem.startsWith(u8, file, "."))
+        {
+            return error.BadHandoff;
+        }
+        const off = std.mem.readInt(u64, plain[2 + n ..][0..8], .little);
+        const gop = try handoff_files.getOrPut(gpa, file);
+        if (!gop.found_existing)
+        {
+            gop.key_ptr.* = try gpa.dupe(u8, file);
+            gop.value_ptr.* = .empty;
+        }
+        if (off != gop.value_ptr.items.len)
+        {
+            return error.BadHandoff;
+        }
+        try gop.value_ptr.appendSlice(gpa, plain[2 + n + 8 ..]);
+        return;
+    }
+    if (plain.len < 2 or plain[0] != dashboard.handoff_bundle)
+    {
+        return error.BadHandoff;
+    }
+    becomeOperator(gpa, opts, plain[1..]) catch |err|
+    {
+        var buf: [200]u8 = undefined;
+        try out.send(.answer, std.fmt.bufPrint(&buf, "{{\"ok\":false,\"error\":\"{t}\"}}", .{err}) catch "{}");
+        return err;
+    };
+    try out.send(.answer, "{\"ok\":true}");
+}
+
+fn becomeOperator(gpa: std.mem.Allocator, opts: Options, json: []const u8) !void
+{
+    const dashboard = @import("dashboard.zig");
+    const settings = @import("settings.zig");
+    var arena: std.heap.ArenaAllocator = .init(gpa);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const b = try std.json.parseFromSliceLeaky(dashboard.Bundle, a, json, .{ .ignore_unknown_fields = true });
+    plat.makeDir(try a.dupeSentinel(u8, op_dir, 0));
+    const sp = try std.fmt.allocPrint(a, "{s}{c}settings.json", .{ op_dir, std.fs.path.sep });
+    try auth.saveSecret(a, try settings.beside(a, sp, "dashboard.token"), b.token);
+    try auth.saveSecret(a, try settings.beside(a, sp, "node.secret"), b.secret);
+    if (b.api_key) |k|
+    {
+        try auth.saveSecret(a, try settings.beside(a, sp, "api.key"), k);
+    }
+    if (b.passphrase) |p|
+    {
+        try auth.savePassphrase(a, try settings.beside(a, sp, "cluster.passphrase"), p);
+    }
+    if (b.hf_token) |t|
+    {
+        auth.saveSecret(a, try settings.beside(a, sp, "hf.token"), t) catch {};
+    }
+    const nodes = try a.dupeSentinel(u8, try settings.beside(a, sp, "dashboard.nodes"), 0);
+    if (!plat.replaceFile(try std.fmt.allocPrintSentinel(a, "{s}.tmp", .{nodes}, 0), nodes, b.nodes))
+    {
+        return error.WriteFailed;
+    }
+    const logs = try settings.beside(a, sp, "dashboard-logs");
+    plat.makeDir(try a.dupeSentinel(u8, logs, 0));
+    const shares = try std.fmt.allocPrint(a, "{s}{c}shares", .{ logs, std.fs.path.sep });
+    plat.makeDir(try a.dupeSentinel(u8, shares, 0));
+    for (handoff_files.keys(), handoff_files.values()) |file, *text|
+    {
+        const dst = try std.fmt.allocPrintSentinel(a, "{s}{c}{s}", .{ shares, std.fs.path.sep, file }, 0);
+        if (!plat.replaceFile(try std.fmt.allocPrintSentinel(a, "{s}.tmp", .{dst}, 0), dst, text.items))
+        {
+            return error.WriteFailed;
+        }
+        text.deinit(gpa);
+        gpa.free(file);
+    }
+    handoff_files.clearRetainingCapacity();
+    const reload = try std.fmt.allocPrintSentinel(a, "{s}{c}reload.json", .{ op_dir, std.fs.path.sep }, 0);
+    _ = plat.replaceFile(try std.fmt.allocPrintSentinel(a, "{s}.tmp", .{reload}, 0), reload, b.reload orelse "{}");
+    // The operator serves this node's models, with the old operator's settings.
+    var d = b.settings;
+    d.models = opts.models;
+    try settings.save(a, sp, .{ .role = "dashboard", .dashboard = d });
+    std.debug.print("node: this node is the operator now; its files are in {s}\n", .{op_dir});
+    dash_host = "127.0.0.1";
+    dash_port = d.node_port;
+}
 fn applySettings(gpa: std.mem.Allocator, opts: *Options, path: []const u8) !void
 {
     const settings = @import("settings.zig");
@@ -344,6 +599,7 @@ fn applySettings(gpa: std.mem.Allocator, opts: *Options, path: []const u8) !void
         std.process.exit(2);
     };
     const n = s.node;
+    opts.settings_path = path;
     if (settings.hostPort(n.dashboard, default_port)) |hp|
     {
         opts.host = hp.host;
@@ -354,26 +610,36 @@ fn applySettings(gpa: std.mem.Allocator, opts: *Options, path: []const u8) !void
     opts.advertise = if (n.advertise.len > 0) n.advertise else null;
     opts.limits = .{ .keep_vram_mb = n.keep_vram_mb, .keep_ram_mb = n.keep_ram_mb, .keep_disk_mb = n.keep_disk_mb, .no_hdd = n.no_hdd, .no_stream = n.no_stream };
     opts.peer_port = n.peer_port;
+    opts.view_port = n.view_port;
     opts.secret_file = try settings.beside(gpa, path, "node.secret");
     opts.log_dir = try settings.beside(gpa, path, "node-logs");
+    // Without a node secret beside the settings, a cluster passphrase there links the node instead.
+    const pass_file = try settings.beside(gpa, path, "cluster.passphrase");
+    if (plat.regularFileBytes(opts.secret_file) == null and plat.regularFileBytes(pass_file) != null)
+    {
+        opts.passphrase_file = pass_file;
+    }
 }
 
 /// One link to the dashboard, until it fails.
-fn session(gpa: std.mem.Allocator, opts: Options, name: []const u8, secret: []const u8, engine: []const u8, rank: *?Rank) !void
+fn session(gpa: std.mem.Allocator, opts: Options, name: []const u8, pass: ?[]const u8, engine: []const u8, rank: *?Rank) !void
 {
-    const fd = tcp.connect(opts.host, opts.port, 1) catch return error.DashboardUnreachable;
+    const fd = tcp.connect(dash_host, dash_port, 1) catch return error.DashboardUnreachable;
     defer tcp.closeSocket(fd);
     var link = try auth.Link.init(gpa, fd, true);
     defer link.deinit(gpa);
-    auth.handshakeNode(&link, secret, name) catch |err| {
+    const shaken = if (pass) |p| auth.handshakeNodePassphrase(&link, p, name) else auth.handshakeNode(&link, peerlink.my_secret, name);
+    shaken catch |err| {
         if (err == error.DashboardNotTrusted)
         {
-            std.debug.print("node: the dashboard at {s}:{d} could not prove it holds the node secret; not linking\n", .{ opts.host, opts.port });
+            std.debug.print("node: the dashboard at {s}:{d} could not prove it holds the {s}; not linking\n", .{ dash_host, dash_port, if (pass == null) "node secret" else "same passphrase" });
             proc.sleepMs(3000);
         }
         return err;
     };
     std.debug.print("node: linked to the dashboard as {s}\n", .{name});
+    node_view.setLinked(true);
+    defer node_view.setLinked(false);
     var out: Out = .{ .link = &link };
     out_mutex.acquire();
     out_global = &out;
@@ -408,10 +674,10 @@ fn session(gpa: std.mem.Allocator, opts: Options, name: []const u8, secret: []co
             // Tells the dashboard where this node's UDP packets come from, and keeps a NAT's mapping open.
             if (peerlink.endpoint) |ep|
             {
-                const ip = tcp.parseIp4(opts.host) catch 0;
+                const ip = tcp.parseIp4(dash_host) catch 0;
                 if (ip != 0)
                 {
-                    ep.askWhere(.{ .ip = ip, .port = opts.port }, name);
+                    ep.askWhere(.{ .ip = ip, .port = dash_port }, name);
                 }
             }
             try sendReport(gpa, &out, opts, name, engine, rank.*);
@@ -485,9 +751,64 @@ fn session(gpa: std.mem.Allocator, opts: Options, name: []const u8, secret: []co
             {
                 peerlink.onMeet(f.body);
             },
+            .handoff =>
+            {
+                const plain = link.open(gpa, .handoff, f.body) catch return error.BadHandoff;
+                defer gpa.free(plain);
+                const last = plain.len > 0 and plain[0] == @import("dashboard.zig").handoff_bundle;
+                onHandoff(gpa, opts, &out, plain) catch |err|
+                {
+                    std.debug.print("node: the handoff failed: {t}\n", .{err});
+                    continue;
+                };
+                if (last)
+                {
+                    // The old operator ends soon; the next link goes to the dashboard this machine now runs.
+                    return error.Moved;
+                }
+            },
+            .moved =>
+            {
+                const M = struct { host: []const u8, port: u16 };
+                var arena: std.heap.ArenaAllocator = .init(gpa);
+                defer arena.deinit();
+                const m = std.json.parseFromSliceLeaky(M, arena.allocator(), f.body, .{ .ignore_unknown_fields = true }) catch continue;
+                _ = tcp.parseIp4(m.host) catch continue;
+                // Kept for the rest of the run, since other threads may hold the old one.
+                dash_host = try gpa.dupe(u8, m.host);
+                dash_port = m.port;
+                std.debug.print("node: the operator moved to {s}:{d}; linking there\n", .{ dash_host, dash_port });
+                return error.Moved;
+            },
+            .view =>
+            {
+                const plain = link.open(gpa, .view, f.body) catch continue;
+                defer gpa.free(plain);
+                node_view.setView(dash_host, plain);
+            },
+            .secret =>
+            {
+                const got = link.open(gpa, .secret, f.body) catch return error.BadSecret;
+                if (peerlink.my_secret.len == 0)
+                {
+                    std.debug.print("node: approved; the dashboard sent the node secret (kept in memory)\n", .{});
+                    try startPeers(opts, got);
+                }
+                else
+                {
+                    gpa.free(got);
+                }
+            },
+            .logs =>
+            {
+                var arena: std.heap.ArenaAllocator = .init(gpa);
+                defer arena.deinit();
+                const reply = logsJson(arena.allocator(), opts.log_dir, f.body) catch "{\"error\":\"could not read the logs\"}";
+                try out.send(.logs, reply);
+            },
             .move, .commit =>
             {
-                onMove(gpa, opts, name, secret, f.kind, f.body) catch |err|
+                onMove(gpa, opts, name, peerlink.my_secret, f.kind, f.body) catch |err|
                 {
                     std.debug.print("node: move command failed: {t}\n", .{err});
                     var buf: [160]u8 = undefined;
@@ -508,6 +829,41 @@ fn session(gpa: std.mem.Allocator, opts: Options, name: []const u8, secret: []co
             else => return error.UnexpectedFrame,
         }
     }
+}
+
+/// The most of one log a reply carries, so it fits in one frame with the file list.
+pub const log_tail_max: usize = 192 << 10;
+
+/// The log folder's files and the tail of the one asked for, as JSON (`{"file":NAME,"bytes":N}` asks).
+pub fn logsJson(a: std.mem.Allocator, dir: []const u8, ask: []const u8) ![]const u8
+{
+    const Ask = struct { id: u32 = 0, file: []const u8 = "agent.log", bytes: usize = 64 << 10 };
+    const q = std.json.parseFromSliceLeaky(Ask, a, ask, .{ .ignore_unknown_fields = true }) catch Ask{};
+    var out: std.ArrayList(u8) = .empty;
+    try out.print(a, "{{\"id\":{d},\"files\":[", .{q.id});
+    var found = false;
+    var first = true;
+    for (try proc.fileNames(a, dir)) |n|
+    {
+        if (!std.mem.endsWith(u8, n, ".log") and !std.mem.endsWith(u8, n, ".txt"))
+        {
+            continue;
+        }
+        const size = plat.regularFileBytes(try std.fmt.allocPrint(a, "{s}/{s}", .{ dir, n })) orelse continue;
+        try out.appendSlice(a, if (first) "{\"name\":" else ",{\"name\":");
+        try proc.jsonString(a, &out, n);
+        try out.print(a, ",\"bytes\":{d}}}", .{size});
+        first = false;
+        found = found or std.mem.eql(u8, n, q.file);
+    }
+    try out.appendSlice(a, "],\"file\":");
+    try proc.jsonString(a, &out, q.file);
+    // Only a file the listing shows is read, so a request cannot reach outside the log folder.
+    const text = if (found) try proc.tail(a, try std.fmt.allocPrint(a, "{s}/{s}", .{ dir, q.file }), @min(q.bytes, log_tail_max)) else "";
+    try out.appendSlice(a, ",\"text\":");
+    try proc.jsonString(a, &out, text);
+    try out.append(a, '}');
+    return out.items;
 }
 
 /// Checks a start command and starts the rank, replacing any running one.
@@ -551,6 +907,10 @@ fn startRank(gpa: std.mem.Allocator, a: std.mem.Allocator, opts: Options, engine
     if (s.gpu)
     {
         try argv.append(a, "--gpu");
+    }
+    if (!s.verify)
+    {
+        try argv.append(a, "--no-verify");
     }
     if (s.max_step) |m|
     {

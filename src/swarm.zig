@@ -32,6 +32,8 @@ pub const Cancel = struct {
 pub const Source = struct {
     name: []const u8,
     workers: u16,
+    /// What a trusted source sends is written without its hash check.
+    trusted: bool = false,
     /// Which items it holds; null for all of them.
     holds: ?[]const bool = null,
     ctx: *anyopaque,
@@ -405,7 +407,8 @@ pub const Swarm = struct {
     fn deliver(self: *Swarm, s: usize, i: usize, data: []const u8, started: u64) !void
     {
         const it = self.items[i];
-        if (it.sha256) |want|
+        const check = if (self.sources[s].trusted) null else it.sha256;
+        if (check) |want|
         {
             var got: [32]u8 = undefined;
             share.Sha256.hash(data, &got, .{});
@@ -715,6 +718,25 @@ test "a wrong item is caught by its hash and comes from another source" {
     try s.run();
     try std.testing.expectEqualSlices(u8, file, out.buf);
     try std.testing.expectEqual(@as(u32, 1), s.statOf(0).bad);
+}
+
+test "a trusted source's items are written without their hash check" {
+    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const file = try testFile(a, 16 * 1024);
+    const items = try testItems(a, file, 16, true);
+    var liar: FakeSource = .{ .file = file, .lie_at = 5 * 1024 };
+    var src = liar.source("trusted", 1);
+    src.trusted = true;
+    const sources = [_]Source{src};
+    var out: TestOut = .{ .buf = try a.alloc(u8, file.len) };
+    var s = try Swarm.init(std.testing.allocator, items, &sources, .{ .ctx = &out, .write = TestOut.write });
+    defer s.deinit();
+    try s.run();
+    try std.testing.expectEqual(@as(u32, 0), s.statOf(0).bad);
+    try std.testing.expectEqual(@as(u32, 16), out.writes.load(.monotonic));
+    try std.testing.expectEqual(file[5 * 1024] ^ 0xFF, out.buf[5 * 1024]); // The unchecked lie went through
 }
 
 test "the others take a broken source's items" {

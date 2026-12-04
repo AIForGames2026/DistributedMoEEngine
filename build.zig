@@ -222,6 +222,9 @@ fn addIo(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.builtin.
     // The operator dashboard's page (TASK-25).
     olmoe_mod.addAnonymousImport("dashboard.html", .{ .root_source_file = b.path("web/dashboard.html") });
     olmoe_mod.addAnonymousImport("dashboard.js", .{ .root_source_file = b.path("web/dashboard.js") });
+    // A node's own read-only view of the cluster.
+    olmoe_mod.addAnonymousImport("node.html", .{ .root_source_file = b.path("web/node.html") });
+    olmoe_mod.addAnonymousImport("node.js", .{ .root_source_file = b.path("web/node.js") });
     // The first-run setup page (TASK-44).
     olmoe_mod.addAnonymousImport("setup.html", .{ .root_source_file = b.path("web/setup.html") });
     olmoe_mod.addAnonymousImport("setup.js", .{ .root_source_file = b.path("web/setup.js") });

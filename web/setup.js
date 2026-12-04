@@ -79,12 +79,25 @@ function hostFields() {
   };
 }
 
+let saved = null;
+
+function showKind() {
+  const pass = $("j-kind").value === "passphrase";
+  $("j-secret-help").textContent = pass
+    ? "The short passphrase the operator set under Settings, Cluster passphrase. The operator still approves this PC, and it is trusted once approved."
+    : 'On the dashboard, open Settings and press "Copy node secret", then paste it here.';
+  const kept = saved && (pass ? saved.has_passphrase : saved.has_node_secret);
+  $("j-secret").placeholder = kept ? (pass ? "A passphrase is saved; leave empty to keep it" : "A node secret is saved; leave empty to keep it") : "";
+}
+
+$("j-kind").addEventListener("change", showKind);
+
 async function testLink() {
   const n = joinFields();
   note("j-test-note", "", "Linking...");
   $("j-test").disabled = true;
   try {
-    const r = await api("/api/test-node", { dashboard: n.dashboard, secret: $("j-secret").value, name: n.name });
+    const r = await api("/api/test-node", { dashboard: n.dashboard, secret: $("j-secret").value, passphrase: $("j-kind").value === "passphrase", name: n.name });
     note("j-test-note", r.ok ? "ok" : "bad", r.message);
   } catch (e) {
     note("j-test-note", "bad", e.message);
@@ -95,7 +108,8 @@ async function testLink() {
 async function save() {
   $("saveerror").textContent = "";
   const r = role();
-  const body = { role: r, dashboard: hostFields(), node: joinFields(), node_secret: $("j-secret").value };
+  const pass = $("j-kind").value === "passphrase";
+  const body = { role: r, dashboard: hostFields(), node: joinFields(), node_secret: pass ? "" : $("j-secret").value, node_passphrase: pass ? $("j-secret").value : "", use_passphrase: pass };
   $("save").disabled = true;
   try {
     await api("/api/save", body);
@@ -129,9 +143,9 @@ function fill(s) {
   $("j-name").value = n.name;
   $("j-name").placeholder = s.host;
   $("j-advertise").value = n.advertise;
-  if (s.has_node_secret) {
-    $("j-secret").placeholder = "A node secret is saved; leave empty to keep it";
-  }
+  saved = s;
+  $("j-kind").value = s.has_node_secret || !s.has_passphrase ? "secret" : "passphrase";
+  showKind();
   $("file").textContent = "Settings file: " + s.file;
   for (const r of document.querySelectorAll("input[name=role]")) {
     r.checked = r.value === s.settings.role;

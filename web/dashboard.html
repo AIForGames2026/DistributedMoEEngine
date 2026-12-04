@@ -120,6 +120,7 @@ main.single { grid-template-columns: minmax(0, 1fr); max-width: 760px; }
 
 <main id="app" hidden>
   <div class="col">
+    <div class="message" id="handoffbar" hidden><span id="handoffmsg"></span> <a id="handofflink" hidden></a></div>
     <section>
       <h2>Nodes <span class="sub" id="nodecount"></span></h2>
       <div class="scroll">
@@ -130,6 +131,17 @@ main.single { grid-template-columns: minmax(0, 1fr); max-width: 760px; }
       </div>
       <p class="muted" style="margin-top:8px">Each node remembers the fastest way to reach each peer and tries every way again once a day.
         <button class="small" id="refreshpaths" type="button">Refresh peer paths</button> <span id="pathsnote"></span></p>
+      <details id="logsview">
+        <summary>Logs</summary>
+        <div class="row">
+          <label>Machine <select id="logsnode"></select></label>
+          <label>File <select id="logsfile"></select></label>
+          <label class="check"><input id="logsfollow" type="checkbox" checked> Follow</label>
+          <button class="small" id="logsrefresh" type="button">Refresh</button>
+          <span id="logsnote" class="muted"></span>
+        </div>
+        <pre class="mono" id="logstext" style="max-height:28em;overflow:auto;margin-top:8px"></pre>
+      </details>
       <details id="addnode">
         <summary>Add a node</summary>
         <p class="muted">On a Windows PC, run <span class="mono">tfswarm-operator.exe</span>, choose "Join a dashboard", enter this machine's address and paste the node secret (Settings, "Copy node secret"). On Linux, copy the node secret file over and start the agent:</p>
@@ -260,6 +272,18 @@ main.single { grid-template-columns: minmax(0, 1fr); max-width: 760px; }
       <div class="secret" id="apikeyrow" hidden><div><b>API key</b><div class="muted">The Bearer token clients send to <span class="mono">/v1</span>.</div></div><button id="copykey" class="small">Copy API key</button></div>
     </div>
     <p class="muted" id="copied" style="margin:10px 0 0" aria-live="polite"></p>
+  </section>
+
+  <section>
+    <h2>Cluster passphrase <span class="sub">a short way for trusted machines to join</span></h2>
+    <p class="muted" style="margin-top:0">A node that links with this passphrase instead of the node secret still waits for your approval, and is trusted once approved.
+      A trusted node's pieces skip their hash check, a share held only by trusted nodes skips the SHA-256 relay, and a trusted node's rank skips the CRC check when it loads.
+      Bytes from Hugging Face are always checked. You can also trust or untrust any approved node in the Nodes table. Leave it empty to turn it off.</p>
+    <div class="row">
+      <input id="s-pass" type="text" spellcheck="false" autocomplete="off" placeholder="8 or more characters" aria-label="Cluster passphrase" style="min-width:260px">
+      <button id="savepass" class="small">Save passphrase</button>
+      <span id="passmsg" class="muted" aria-live="polite"></span>
+    </div>
   </section>
 
   <section>

@@ -420,7 +420,7 @@ pub const Move = struct {
                 continue;
             }
             try srcs.append(a, .{ .move = self, .kind = .peer, .peer = @intCast(i) });
-            try sources.append(a, .{ .name = s.name, .workers = peer_workers, .holds = holds, .ctx = undefined, .fetch = fetchFrom, .done = workerDone });
+            try sources.append(a, .{ .name = s.name, .workers = peer_workers, .trusted = s.trusted, .holds = holds, .ctx = undefined, .fetch = fetchFrom, .done = workerDone });
         }
         if (self.want != null and !peers_only)
         {

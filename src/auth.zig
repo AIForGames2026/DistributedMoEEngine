@@ -18,6 +18,9 @@ const win32 = @import("win32.zig");
 const is_windows = @import("builtin").os.tag == .windows;
 
 const Hmac = std.crypto.auth.hmac.sha2.HmacSha256;
+const Box = std.crypto.aead.chacha_poly.XChaCha20Poly1305;
+const Ristretto = std.crypto.ecc.Ristretto255;
+const Sha512 = std.crypto.hash.sha2.Sha512;
 pub const mac_len = Hmac.mac_length;
 pub const nonce_len = 32;
 /// Session ids and generated tokens: 32 random bytes as 64 hex digits.
@@ -116,6 +119,11 @@ pub fn saveSecret(gpa: std.mem.Allocator, path: []const u8, secret: []const u8) 
             return error.SecretMalformed;
         }
     }
+    return writePrivate(gpa, path, text);
+}
+
+fn writePrivate(gpa: std.mem.Allocator, path: []const u8, text: []const u8) error{ SecretExposed, WriteFailed, OutOfMemory }!void
+{
     const dir = try gpa.dupeSentinel(u8, std.fs.path.dirname(path) orelse ".", 0);
     defer gpa.free(dir);
     if (is_windows and !plat.inUserProfile(dir))
@@ -132,6 +140,76 @@ pub fn saveSecret(gpa: std.mem.Allocator, path: []const u8, secret: []const u8) 
     {
         return error.WriteFailed;
     }
+}
+
+/// Writes the cluster passphrase like a secret, or removes the file when `text` is empty.
+pub fn savePassphrase(gpa: std.mem.Allocator, path: []const u8, text: []const u8) error{ SecretTooShort, SecretMalformed, SecretExposed, WriteFailed, OutOfMemory }!void
+{
+    if (text.len == 0)
+    {
+        const z = try gpa.dupeSentinel(u8, path, 0);
+        defer gpa.free(z);
+        plat.deleteFile(z);
+        return;
+    }
+    try checkPassphrase(text);
+    return writePrivate(gpa, path, text);
+}
+
+pub fn checkPassphrase(text: []const u8) error{ SecretTooShort, SecretMalformed }!void
+{
+    if (text.len < min_passphrase or text.len > 256)
+    {
+        return error.SecretTooShort;
+    }
+    for (text) |ch|
+    {
+        if (ch < 0x20 or ch > 0x7e)
+        {
+            return error.SecretMalformed;
+        }
+    }
+}
+
+/// The cluster passphrase in `path`, or null when there is none. The file must be as private as a secret's.
+pub fn loadPassphrase(gpa: std.mem.Allocator, path: []const u8) !?[]u8
+{
+    const z = try gpa.dupeSentinel(u8, path, 0);
+    defer gpa.free(z);
+    if (plat.regularFileBytes(z) == null)
+    {
+        return null;
+    }
+    if (is_windows)
+    {
+        const dir = try gpa.dupeSentinel(u8, std.fs.path.dirname(path) orelse ".", 0);
+        defer gpa.free(dir);
+        if (!plat.inUserProfile(dir))
+        {
+            say("passphrase: {s} must be inside your user profile folder\n", .{path});
+            return error.SecretExposed;
+        }
+    }
+    else
+    {
+        const fd = c.open(z, .{ .ACCMODE = .RDONLY, .CLOEXEC = true }, @as(c.mode_t, 0));
+        if (fd < 0)
+        {
+            return error.SecretUnreadable;
+        }
+        defer _ = c.close(fd);
+        const st = proc.statAt(fd, "") orelse return error.SecretUnreadable;
+        if (st.mode & 0o077 != 0)
+        {
+            say("passphrase: {s} can be read by other users; run chmod 600 on it\n", .{path});
+            return error.SecretExposed;
+        }
+    }
+    const raw = proc.readSmall(gpa, path) orelse return error.SecretUnreadable;
+    defer gpa.free(raw);
+    const text = std.mem.trimEnd(u8, raw, "\r\n");
+    try checkPassphrase(text);
+    return try gpa.dupe(u8, text);
 }
 
 fn loadSecretWindows(gpa: std.mem.Allocator, path: [:0]const u8, label: []const u8) ![]u8
@@ -352,6 +430,18 @@ pub const Kind = enum(u8) {
     meet = 20,
     /// Dashboard to agent: forget every remembered way to peers, so the next moves try every way (TASK-59).
     paths = 21,
+    /// Dashboard to agent: send a log (JSON, file and bytes); agent to dashboard: its log folder and that log's tail (JSON).
+    logs = 22,
+    /// Dashboard to agent: what the node's own view shows of the cluster (JSON, sealed when it carries the API key).
+    view = 23,
+    /// Agent to dashboard: a passphrase node's hello (nonce, its PAKE share, name).
+    pake = 24,
+    /// Dashboard to agent: the node secret, sealed, once an operator approves a passphrase node.
+    secret = 25,
+    /// Dashboard to agent: become the operator from this bundle (sealed JSON); the agent answers with `answer`.
+    handoff = 26,
+    /// Dashboard to agent: the operator moved; link to this address from now on (JSON).
+    moved = 27,
     _,
 };
 
@@ -399,6 +489,40 @@ pub const Link = struct {
     pub fn deinit(self: *Link, gpa: std.mem.Allocator) void
     {
         gpa.free(self.buf);
+    }
+
+    /// Encrypts `plain` under a key drawn from the link's, for a body only the link's two ends can read.
+    pub fn seal(self: *const Link, a: std.mem.Allocator, kind: Kind, plain: []const u8) ![]u8
+    {
+        const k = self.boxKey() orelse return error.NotLinked;
+        const out = try a.alloc(u8, Box.nonce_length + plain.len + Box.tag_length);
+        const npub = out[0..Box.nonce_length];
+        randomBytes(npub);
+        Box.encrypt(out[Box.nonce_length..][0..plain.len], out[Box.nonce_length + plain.len ..][0..Box.tag_length], plain, &.{@intFromEnum(kind)}, npub.*, k);
+        return out;
+    }
+
+    /// The plain text of a body `seal` made for `kind`.
+    pub fn open(self: *const Link, a: std.mem.Allocator, kind: Kind, body: []const u8) ![]u8
+    {
+        const k = self.boxKey() orelse return error.NotLinked;
+        if (body.len < Box.nonce_length + Box.tag_length)
+        {
+            return error.BadSeal;
+        }
+        const n = body.len - Box.nonce_length - Box.tag_length;
+        const out = try a.alloc(u8, n);
+        errdefer a.free(out);
+        Box.decrypt(out, body[Box.nonce_length..][0..n], body[Box.nonce_length + n ..][0..Box.tag_length].*, &.{@intFromEnum(kind)}, body[0..Box.nonce_length].*, k) catch return error.BadSeal;
+        return out;
+    }
+
+    fn boxKey(self: *const Link) ?[Box.key_length]u8
+    {
+        const k = self.key orelse return null;
+        var out: [mac_len]u8 = undefined;
+        macParts(&out, &k, &.{"tf-box"});
+        return out;
     }
 
     pub fn send(self: *Link, kind: Kind, body: []const u8) !void
@@ -561,15 +685,33 @@ fn clientHalf(link: *Link, secret: []const u8, name: []const u8, labels: Labels)
     }
 }
 
-/// The dashboard's half. Returns the node's name, valid until the next `recv`.
-pub fn handshakeDashboard(link: *Link, secret: []const u8, name_out: *[64]u8) ![]const u8
+/// A linked node's name (in the caller's buffer) and whether it proved the passphrase rather than the secret.
+pub const Linked = struct { name: []const u8, by_passphrase: bool };
+
+/// The dashboard's half: a node proves the node secret, or the cluster passphrase when there is one.
+pub fn handshakeDashboard(link: *Link, secret: []const u8, pass: ?PassGate, name_out: *[64]u8) !Linked
 {
-    return serverHalf(link, secret, name_out, dashboard_labels);
+    const hello = (try link.recv(10_000)) orelse return error.HandshakeTimeout;
+    if (hello.kind == .pake)
+    {
+        const g = pass orelse
+        {
+            link.send(.refuse, "This dashboard has no cluster passphrase; give the node the node secret instead.") catch {};
+            return error.NoPassphrase;
+        };
+        return .{ .name = try pakeServer(link, g, hello.body, name_out), .by_passphrase = true };
+    }
+    return .{ .name = try serverHalfFrom(link, hello, secret, name_out, dashboard_labels), .by_passphrase = false };
 }
 
 fn serverHalf(link: *Link, secret: []const u8, name_out: *[64]u8, labels: Labels) ![]const u8
 {
     const hello = (try link.recv(10_000)) orelse return error.HandshakeTimeout;
+    return serverHalfFrom(link, hello, secret, name_out, labels);
+}
+
+fn serverHalfFrom(link: *Link, hello: anytype, secret: []const u8, name_out: *[64]u8, labels: Labels) ![]const u8
+{
     if (hello.kind != .hello or hello.body.len <= nonce_len or !validName(hello.body[nonce_len..]))
     {
         return error.BadHandshake;
@@ -588,6 +730,171 @@ fn serverHalf(link: *Link, secret: []const u8, name_out: *[64]u8, labels: Labels
     if (proof.kind != .proof or proof.body.len != mac_len or !std.crypto.timing_safe.eql([mac_len]u8, p.node, proof.body[0..mac_len].*))
     {
         return error.NodeNotTrusted;
+    }
+    link.key = p.key;
+    try link.send(.welcome, "");
+    return name_out[0..name_len];
+}
+
+/// The shortest cluster passphrase the dashboard takes.
+pub const min_passphrase = 8;
+
+/// Counts wrong passphrases, so each guess costs a link and the guesses soon run out.
+pub const PassLimit = struct {
+    mutex: plat.Mutex = .{},
+    fails: [max_fails]u64 = @splat(0),
+    next: usize = 0,
+
+    pub const max_fails = 10;
+    pub const window_ns: u64 = 10 * 60 * std.time.ns_per_s;
+
+    /// Whether another try is allowed now.
+    pub fn allow(self: *PassLimit, now: u64) bool
+    {
+        self.mutex.acquire();
+        defer self.mutex.release();
+        var recent: usize = 0;
+        for (self.fails) |t|
+        {
+            if (t != 0 and now - t < window_ns)
+            {
+                recent += 1;
+            }
+        }
+        return recent < max_fails;
+    }
+
+    pub fn failed(self: *PassLimit, now: u64) void
+    {
+        self.mutex.acquire();
+        defer self.mutex.release();
+        self.fails[self.next] = @max(now, 1);
+        self.next = (self.next + 1) % max_fails;
+    }
+};
+
+/// The dashboard's cluster passphrase and the limit on wrong tries.
+pub const PassGate = struct { passphrase: []const u8, limit: *PassLimit };
+
+/// One side's part of a passphrase handshake: CPace over ristretto255, so a listener or a
+/// false dashboard learns nothing to test guesses against offline.
+const Pake = struct {
+    scalar: [32]u8,
+    share: [32]u8,
+
+    fn init(passphrase: []const u8, sid: []const u8) !Pake
+    {
+        var h = Sha512.init(.{});
+        lengthPrefixed(&h, "TFSwarm-CPace-ristretto255");
+        lengthPrefixed(&h, passphrase);
+        lengthPrefixed(&h, sid);
+        var d: [64]u8 = undefined;
+        h.final(&d);
+        const g = Ristretto.fromUniform(d);
+        var r: [64]u8 = undefined;
+        randomBytes(&r);
+        const s = std.crypto.ecc.Edwards25519.scalar.reduce64(r);
+        return .{ .scalar = s, .share = (try g.mul(s)).toBytes() };
+    }
+
+    /// The shared key from the other side's share, bound to both shares and both nonces.
+    fn shared(self: Pake, other: [32]u8, node_share: []const u8, dash_share: []const u8, nn: []const u8, nd: []const u8) ![mac_len]u8
+    {
+        const p = try Ristretto.fromBytes(other);
+        const k = try p.mul(self.scalar);
+        var h = Sha512.init(.{});
+        lengthPrefixed(&h, "TFSwarm-CPace-ISK");
+        lengthPrefixed(&h, nn);
+        lengthPrefixed(&h, nd);
+        lengthPrefixed(&h, &k.toBytes());
+        lengthPrefixed(&h, node_share);
+        lengthPrefixed(&h, dash_share);
+        var d: [64]u8 = undefined;
+        h.final(&d);
+        return d[0..mac_len].*;
+    }
+};
+
+fn lengthPrefixed(h: *Sha512, part: []const u8) void
+{
+    var len: [8]u8 = undefined;
+    std.mem.writeInt(u64, &len, part.len, .little);
+    h.update(&len);
+    h.update(part);
+}
+
+const pake_labels: Labels = .{ .dashboard = "tf-pake-dashboard", .node = "tf-pake-node", .key = "tf-pake-key" };
+
+/// The agent's half with the cluster passphrase instead of the node secret.
+pub fn handshakeNodePassphrase(link: *Link, passphrase: []const u8, name: []const u8) !void
+{
+    var nn: [nonce_len]u8 = undefined;
+    randomBytes(&nn);
+    const me = try Pake.init(passphrase, &nn);
+    var hello: [nonce_len + 32 + 64]u8 = undefined;
+    @memcpy(hello[0..nonce_len], &nn);
+    @memcpy(hello[nonce_len..][0..32], &me.share);
+    @memcpy(hello[nonce_len + 32 ..][0..name.len], name);
+    try link.send(.pake, hello[0 .. nonce_len + 32 + name.len]);
+    const ch = (try link.recv(10_000)) orelse return error.HandshakeTimeout;
+    if (ch.kind == .refuse)
+    {
+        std.debug.print("node: the dashboard refused the link: {s}\n", .{ch.body[0..@min(ch.body.len, 200)]});
+        return error.Refused;
+    }
+    if (ch.kind != .challenge or ch.body.len != nonce_len + 32 + mac_len)
+    {
+        return error.BadHandshake;
+    }
+    const nd = ch.body[0..nonce_len].*;
+    const theirs = ch.body[nonce_len..][0..32].*;
+    const isk = me.shared(theirs, &me.share, &theirs, &nn, &nd) catch return error.DashboardNotTrusted;
+    const p = Proofs.computeFor(pake_labels, &isk, &nn, &nd);
+    if (!std.crypto.timing_safe.eql([mac_len]u8, p.dashboard, ch.body[nonce_len + 32 ..][0..mac_len].*))
+    {
+        return error.DashboardNotTrusted;
+    }
+    try link.send(.proof, &p.node);
+    link.key = p.key;
+    const w = (try link.recv(10_000)) orelse return error.HandshakeTimeout;
+    if (w.kind != .welcome)
+    {
+        return error.Refused;
+    }
+}
+
+fn pakeServer(link: *Link, gate: PassGate, body: []const u8, name_out: *[64]u8) ![]const u8
+{
+    if (body.len <= nonce_len + 32 or !validName(body[nonce_len + 32 ..]))
+    {
+        return error.BadHandshake;
+    }
+    if (!gate.limit.allow(monoNs()))
+    {
+        link.send(.refuse, "Too many wrong passphrases lately; try again in a few minutes.") catch {};
+        return error.TooManyTries;
+    }
+    const nn = body[0..nonce_len].*;
+    const theirs = body[nonce_len..][0..32].*;
+    const name_len = body.len - nonce_len - 32;
+    @memcpy(name_out[0..name_len], body[nonce_len + 32 ..]);
+    var nd: [nonce_len]u8 = undefined;
+    randomBytes(&nd);
+    const me = try Pake.init(gate.passphrase, &nn);
+    // Every link that gets this far and fails counts as one wrong guess.
+    errdefer gate.limit.failed(monoNs());
+    const isk = me.shared(theirs, &theirs, &me.share, &nn, &nd) catch return error.BadHandshake;
+    const p = Proofs.computeFor(pake_labels, &isk, &nn, &nd);
+    var ch: [nonce_len + 32 + mac_len]u8 = undefined;
+    @memcpy(ch[0..nonce_len], &nd);
+    @memcpy(ch[nonce_len..][0..32], &me.share);
+    @memcpy(ch[nonce_len + 32 ..], &p.dashboard);
+    try link.send(.challenge, &ch);
+    // An agent with another passphrase sees it in the challenge and hangs up.
+    const proof = (link.recv(10_000) catch return error.WrongPassphrase) orelse return error.HandshakeTimeout;
+    if (proof.kind != .proof or proof.body.len != mac_len or !std.crypto.timing_safe.eql([mac_len]u8, p.node, proof.body[0..mac_len].*))
+    {
+        return error.WrongPassphrase;
     }
     link.key = p.key;
     try link.send(.welcome, "");
@@ -723,19 +1030,76 @@ test "the handshake succeeds with one secret and fails with two" {
         var node_err: ?anyerror = null;
         const t = try std.Thread.spawn(.{}, handshakeThread, .{ &node, node_secret, &node_err });
         var name: [64]u8 = undefined;
-        const r = handshakeDashboard(&dash, "the-shared-secret", &name);
+        const r = handshakeDashboard(&dash, "the-shared-secret", null, &name);
         // The agent stops waiting once the dashboard hangs up.
         sock.close(fds[1]);
         t.join();
         if (std.mem.eql(u8, node_secret, "the-shared-secret"))
         {
-            try std.testing.expectEqualStrings("node-a", try r);
+            try std.testing.expectEqualStrings("node-a", (try r).name);
             try std.testing.expect(node_err == null);
         }
         else
         {
             try std.testing.expect(std.meta.isError(r));
             try std.testing.expect(node_err != null);
+        }
+    }
+}
+
+fn pakeThread(link: *Link, passphrase: []const u8, err: *?anyerror) void
+{
+    handshakeNodePassphrase(link, passphrase, "node-p") catch |e| {
+        err.* = e;
+        sock.shutdownBoth(link.fd);
+    };
+}
+
+test "a passphrase links only when both sides hold it, and wrong tries run out" {
+    const gpa = std.testing.allocator;
+    var limit: PassLimit = .{};
+    const gate: PassGate = .{ .passphrase = "correct horse", .limit = &limit };
+    for (0..PassLimit.max_fails + 2) |i|
+    {
+        const right = i == 0;
+        const fds = try sock.socketPair();
+        defer sock.close(fds[0]);
+        var node = try Link.init(gpa, fds[0], true);
+        defer node.deinit(gpa);
+        var dash = try Link.init(gpa, fds[1], false);
+        defer dash.deinit(gpa);
+        var node_err: ?anyerror = null;
+        const t = try std.Thread.spawn(.{}, pakeThread, .{ &node, if (right) "correct horse" else "wrong horse!", &node_err });
+        var name: [64]u8 = undefined;
+        const r = handshakeDashboard(&dash, "the-shared-secret", gate, &name);
+        if (right)
+        {
+            const got = try r;
+            try std.testing.expect(got.by_passphrase);
+            try std.testing.expectEqualStrings("node-p", got.name);
+            // Both ends hold the same key: a sealed body opens on the other side only.
+            const sealed = try dash.seal(gpa, .secret, "the node secret");
+            defer gpa.free(sealed);
+            sock.close(fds[1]);
+            t.join();
+            try std.testing.expect(node_err == null);
+            const plain = try node.open(gpa, .secret, sealed);
+            defer gpa.free(plain);
+            try std.testing.expectEqualStrings("the node secret", plain);
+            try std.testing.expectError(error.BadSeal, node.open(gpa, .handoff, sealed));
+            continue;
+        }
+        sock.close(fds[1]);
+        t.join();
+        try std.testing.expect(node_err != null);
+        // The agent sees the wrong passphrase first and hangs up; past the limit the dashboard refuses outright.
+        if (r) |_|
+        {
+            return error.TestUnexpectedResult;
+        }
+        else |e|
+        {
+            try std.testing.expectEqual(i > PassLimit.max_fails, e == error.TooManyTries);
         }
     }
 }
@@ -762,7 +1126,7 @@ test "a peer link needs the secret, and its proofs are no use on a dashboard lin
         var client_err: ?anyerror = null;
         const t = try std.Thread.spawn(.{}, peerThread, .{ &client, "the-shared-secret", &client_err });
         var name: [64]u8 = undefined;
-        const r = if (to_peer) handshakePeerServer(&server, "the-shared-secret", &name) else handshakeDashboard(&server, "the-shared-secret", &name);
+        const r = if (to_peer) handshakePeerServer(&server, "the-shared-secret", &name) else (if (handshakeDashboard(&server, "the-shared-secret", null, &name)) |l| l.name else |e| e);
         sock.close(fds[1]);
         t.join();
         if (to_peer)

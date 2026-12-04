@@ -4,7 +4,7 @@
 //!
 //! Serves a page on 127.0.0.1 that asks whether this machine hosts the
 //! operator dashboard or joins one as an expert node, then writes the settings
-//! file (and, for a node, the pasted node secret beside it) and exits. It prints
+//! file (and, for a node, the pasted node secret or cluster passphrase beside it) and exits. It prints
 //! a one-time link to open; the Windows tray launcher opens it and then starts
 //! the dashboard or agent. Every request but that link needs the cookie it sets.
 const std = @import("std");
@@ -179,13 +179,14 @@ fn currentJson(a: std.mem.Allocator) ![]const u8
 {
     const s = settings_file.load(a, settings_path) orelse settings_file.Settings{};
     const secret_path = try settings_file.beside(a, settings_path, "node.secret");
+    const pass_path = try settings_file.beside(a, settings_path, "cluster.passphrase");
     var host_buf: [64]u8 = undefined;
     var out: std.ArrayList(u8) = .empty;
     try out.print(a, "{{\"settings\":{f},\"file\":", .{std.json.fmt(s, .{})});
     try proc.jsonString(a, &out, settings_path);
     try out.appendSlice(a, ",\"host\":");
     try proc.jsonString(a, &out, proc.hostName(&host_buf));
-    try out.print(a, ",\"has_node_secret\":{},\"windows\":{}}}", .{ proc.readSmall(a, secret_path) != null, @import("builtin").os.tag == .windows });
+    try out.print(a, ",\"has_node_secret\":{},\"has_passphrase\":{},\"windows\":{}}}", .{ proc.readSmall(a, secret_path) != null, proc.readSmall(a, pass_path) != null, @import("builtin").os.tag == .windows });
     return out.items;
 }
 
@@ -231,6 +232,8 @@ fn unindexed(a: std.mem.Allocator, dir: []const u8) usize
 const NodeTest = struct {
     dashboard: []const u8,
     secret: []const u8 = "",
+    /// The text is the cluster passphrase rather than the node secret.
+    passphrase: bool = false,
     name: []const u8 = "",
 };
 
@@ -242,12 +245,12 @@ fn testNode(a: std.mem.Allocator, fd: sock.Fd, body: []const u8) !void
     };
     const hp = settings_file.hostPort(req.dashboard, node_agent.default_port) orelse return testResult(fd, false, "The dashboard address is IP or IP:PORT.");
     _ = tcp.parseIp4(hp.host) catch return testResult(fd, false, "The dashboard address must be an IPv4 address, such as 192.168.1.20.");
-    var secret = std.mem.trim(u8, req.secret, " \t\r\n");
+    var secret = if (req.passphrase) req.secret else std.mem.trim(u8, req.secret, " \t\r\n");
     if (secret.len == 0)
     {
-        const secret_path = try settings_file.beside(a, settings_path, "node.secret");
-        const saved = proc.readSmall(a, secret_path) orelse return testResult(fd, false, "Paste the node secret from the dashboard's Settings panel.");
-        secret = std.mem.trim(u8, saved, " \t\r\n");
+        const secret_path = try settings_file.beside(a, settings_path, if (req.passphrase) "cluster.passphrase" else "node.secret");
+        const saved = proc.readSmall(a, secret_path) orelse return testResult(fd, false, if (req.passphrase) "Type the cluster passphrase the operator set." else "Paste the node secret from the dashboard's Settings panel.");
+        secret = if (req.passphrase) saved else std.mem.trim(u8, saved, " \t\r\n");
     }
     var host_buf: [64]u8 = undefined;
     const name = if (req.name.len > 0) req.name else proc.hostName(&host_buf);
@@ -259,6 +262,13 @@ fn testNode(a: std.mem.Allocator, fd: sock.Fd, body: []const u8) !void
     defer tcp.closeSocket(conn);
     var link = try auth.Link.init(a, conn, true);
     defer link.deinit(a);
+    if (req.passphrase)
+    {
+        auth.handshakeNodePassphrase(&link, secret, name) catch {
+            return testResult(fd, false, "The dashboard answered but refused the passphrase. Check it against the operator's Settings; after many wrong tries it waits ten minutes.");
+        };
+        return testResult(fd, true, "The dashboard accepted the passphrase. Once saved, this PC shows on the dashboard as waiting for approval.");
+    }
     auth.handshakeNode(&link, secret, name) catch |err| {
         return testResult(fd, false, switch (err)
         {
@@ -285,6 +295,10 @@ const SaveRequest = struct {
     node: settings_file.Node = .{},
     /// A pasted node secret; empty keeps the one already saved.
     node_secret: []const u8 = "",
+    /// A typed cluster passphrase; empty keeps the one already saved.
+    node_passphrase: []const u8 = "",
+    /// Link with the passphrase; the saved node secret is removed so the agent uses it.
+    use_passphrase: bool = false,
 };
 
 fn save(a: std.mem.Allocator, fd: sock.Fd, body: []const u8) !void
@@ -325,7 +339,28 @@ fn save(a: std.mem.Allocator, fd: sock.Fd, body: []const u8) !void
             _ = tcp.parseIp4(n.advertise) catch return apiError(fd, 400, "The advertised address must be an IPv4 address.");
         }
         const secret_path = try settings_file.beside(a, settings_path, "node.secret");
-        if (req.node_secret.len > 0)
+        const pass_path = try settings_file.beside(a, settings_path, "cluster.passphrase");
+        if (req.use_passphrase)
+        {
+            if (req.node_passphrase.len > 0)
+            {
+                auth.savePassphrase(a, pass_path, req.node_passphrase) catch |err| {
+                    return apiError(fd, 400, switch (err)
+                    {
+                        error.SecretTooShort => "The cluster passphrase is 8 to 256 characters.",
+                        error.SecretMalformed => "The cluster passphrase holds only printable characters.",
+                        error.SecretExposed => "The settings folder is outside your user profile, so the passphrase cannot be kept safe there.",
+                        else => "Could not write the cluster passphrase.",
+                    });
+                };
+            }
+            else if (proc.readSmall(a, pass_path) == null)
+            {
+                return apiError(fd, 400, "Type the cluster passphrase the operator set.");
+            }
+            plat.deleteFile(try a.dupeSentinel(u8, secret_path, 0));
+        }
+        else if (req.node_secret.len > 0)
         {
             auth.saveSecret(a, secret_path, req.node_secret) catch |err| {
                 return apiError(fd, 400, switch (err)

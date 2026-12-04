@@ -105,6 +105,10 @@ pub fn openFile(path: []const u8, access: DWORD, disposition: DWORD) ?HANDLE
     return if (h == INVALID_HANDLE_VALUE) null else h;
 }
 
+pub const STD_ERROR_HANDLE: DWORD = @bitCast(@as(i32, -12));
+pub extern "kernel32" fn CreatePipe(read: *HANDLE, write: *HANDLE, attrs: ?*anyopaque, size: DWORD) callconv(.winapi) BOOL;
+pub extern "kernel32" fn GetStdHandle(which: DWORD) callconv(.winapi) ?HANDLE;
+pub extern "kernel32" fn SetStdHandle(which: DWORD, h: HANDLE) callconv(.winapi) BOOL;
 pub extern "kernel32" fn GetFullPathNameW(name: [*:0]const u16, len: DWORD, buf: [*]u16, file_part: ?*?[*:0]u16) callconv(.winapi) DWORD;
 pub extern "kernel32" fn GetModuleFileNameW(module: ?*anyopaque, buf: [*]u16, len: DWORD) callconv(.winapi) DWORD;
 pub extern "kernel32" fn GetLongPathNameW(short: [*:0]const u16, long: [*]u16, len: DWORD) callconv(.winapi) DWORD;

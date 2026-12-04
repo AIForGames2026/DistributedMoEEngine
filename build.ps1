@@ -124,6 +124,28 @@ function Find-ClDir
     return $dir
 }
 
+# Loads the C++ environment for the toolset holding cl.exe in $ClDir into this process.
+# Otherwise nvcc runs that install's vcvars64.bat, which picks its default toolset, so Visual Studio 2026 pairs its 14.5x headers with a 14.4x cl.exe.
+function Enter-MsvcEnv([string]$ClDir)
+{
+    $parts = $ClDir -split '\\VC\\Tools\\MSVC\\'
+    $vcvars = Join-Path $parts[0] 'VC\Auxiliary\Build\vcvarsall.bat'
+    $toolset = ((($parts[1] -split '\\')[0]) -split '\.')[0..1] -join '.'
+    $lines = cmd /c "`"$vcvars`" x64 -vcvars_ver=$toolset >nul 2>&1 && set"
+    if ($LASTEXITCODE -ne 0)
+    {
+        throw "vcvarsall.bat x64 -vcvars_ver=$toolset failed (exit $LASTEXITCODE)"
+    }
+    foreach ($line in $lines)
+    {
+        if ($line -match '^([^=]+)=(.*)$')
+        {
+            Set-Item "env:$($Matches[1])" $Matches[2]
+        }
+    }
+    Write-Host "MSVC: toolset $env:VCToolsVersion from $($parts[0])"
+}
+
 # Inno Setup's compiler, installed for this user or for everyone.
 function Search-Iscc
 {
@@ -197,7 +219,9 @@ Write-Host "Zig: $zig"
 $buildArgs = @('-Dtarget=x86_64-windows-gnu', '-Dcpu=x86_64_v2', "-Doptimize=$Optimize")
 $gpuFlag = @()
 if ($Gpu) {
-    $buildArgs += @('-Dgpu=true', "-Dccbin=$(Find-ClDir)", "-Dcuda=$(Find-Cuda)")
+    $clDir = Find-ClDir
+    Enter-MsvcEnv $clDir
+    $buildArgs += @('-Dgpu=true', "-Dccbin=$clDir", "-Dcuda=$(Find-Cuda)")
     $gpuFlag = @('--gpu')
 }
 Invoke-Step 'Unit tests' { & $zig build test --summary all }
@@ -245,6 +269,7 @@ if ($Installer) {
     $num = if ($ver -match '^(\d+)\.(\d+)\.(\d+)') { "$($Matches[1]).$($Matches[2]).$($Matches[3]).0" } else { '0.0.0.0' }
     $common = @('-Dtarget=x86_64-windows-gnu', '-Dcpu=x86_64_v2', "-Doptimize=$Optimize", "-Dversion=$ver")
     $clDir = Find-ClDir
+    Enter-MsvcEnv $clDir
     $cudaRoot = Find-Cuda
     Invoke-Step "Installer: CPU engine $ver" { & $zig build tfswarm @common --prefix zig-out\cpu }
     Invoke-Step "Installer: CUDA engine $ver" { & $zig build tfswarm @common '-Dgpu=true' "-Dccbin=$clDir" "-Dcuda=$cudaRoot" --prefix zig-out\cuda }

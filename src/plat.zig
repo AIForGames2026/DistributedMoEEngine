@@ -351,9 +351,21 @@ pub fn renameFile(from: [:0]const u8, dst: [:0]const u8) bool
     return c.rename(from, dst) == 0;
 }
 
-/// Size of a regular file; null for a folder or a missing file. Windows only (Linux uses `proc.statAt`).
+/// Size of a regular file; null for a folder or a missing file.
 pub fn regularFileBytes(path: []const u8) ?u64
 {
+    if (!is_windows)
+    {
+        var zbuf: [4096]u8 = undefined;
+        if (path.len >= zbuf.len)
+        {
+            return null;
+        }
+        @memcpy(zbuf[0..path.len], path);
+        zbuf[path.len] = 0;
+        const st = @import("proc.zig").statAt(-1, zbuf[0..path.len :0]) orelse return null; // the fd is unused with a path
+        return if (st.mode & 0o170000 == 0o100000) st.size else null;
+    }
     var wide: [1024:0]u16 = undefined;
     const w = win32.widePath(path, &wide) orelse return null;
     var attr: win32.FILE_ATTRIBUTE_DATA = undefined;
@@ -449,6 +461,106 @@ pub const OutFile = struct {
         _ = c.close(self.h);
     }
 };
+
+/// A log file restarts once it passes this size, so a long-running node keeps its recent lines only.
+pub const tee_max_bytes: u64 = 32 << 20;
+
+const Tee = struct {
+    read: if (is_windows) win32.HANDLE else c.fd_t,
+    orig: if (is_windows) ?win32.HANDLE else c.fd_t,
+    path: [:0]const u8,
+};
+
+/// Copies everything this process writes to stderr into `path` as well, so the log can be read from elsewhere.
+pub fn teeStderr(path: [:0]const u8) bool
+{
+    const t = std.heap.smp_allocator.create(Tee) catch return false;
+    if (is_windows)
+    {
+        var r: win32.HANDLE = undefined;
+        var w: win32.HANDLE = undefined;
+        if (win32.CreatePipe(&r, &w, null, 0) == 0)
+        {
+            return false;
+        }
+        const orig = win32.GetStdHandle(win32.STD_ERROR_HANDLE);
+        t.* = .{ .read = r, .orig = if (orig == win32.INVALID_HANDLE_VALUE) null else orig, .path = path };
+        if (win32.SetStdHandle(win32.STD_ERROR_HANDLE, w) == 0)
+        {
+            return false;
+        }
+        // std.debug keeps the handle it saw at its first print, so point that writer at the pipe too.
+        const locked = std.debug.lockStderr(&.{});
+        locked.file_writer.file.handle = w;
+        std.debug.unlockStderr();
+    }
+    else
+    {
+        var fds: [2]c.fd_t = undefined;
+        if (c.pipe(&fds) != 0)
+        {
+            return false;
+        }
+        const orig = c.dup(2);
+        if (orig < 0 or c.dup2(fds[1], 2) < 0)
+        {
+            return false;
+        }
+        _ = c.close(fds[1]);
+        t.* = .{ .read = fds[0], .orig = orig, .path = path };
+    }
+    const th = std.Thread.spawn(.{}, teeMain, .{t}) catch return false;
+    th.detach();
+    return true;
+}
+
+fn teeMain(t: *Tee) void
+{
+    var file = OutFile.create(t.path);
+    var written: u64 = 0;
+    var buf: [16 << 10]u8 = undefined;
+    while (true)
+    {
+        var n: usize = 0;
+        if (is_windows)
+        {
+            var got: win32.DWORD = 0;
+            if (win32.ReadFile(t.read, &buf, buf.len, &got, null) == 0 or got == 0)
+            {
+                return;
+            }
+            n = got;
+            if (t.orig) |o|
+            {
+                _ = (OutFile{ .h = o }).write(buf[0..n]);
+            }
+        }
+        else
+        {
+            const r = c.read(t.read, &buf, buf.len);
+            if (r <= 0)
+            {
+                return;
+            }
+            n = @intCast(r);
+            _ = (OutFile{ .h = t.orig }).write(buf[0..n]);
+        }
+        if (written + n > tee_max_bytes)
+        {
+            if (file) |f|
+            {
+                f.close();
+            }
+            file = OutFile.create(t.path);
+            written = 0;
+        }
+        if (file) |f|
+        {
+            _ = f.write(buf[0..n]);
+            written += n;
+        }
+    }
+}
 
 /// Resident memory of this process in bytes, or 0 if it cannot be read.
 pub fn rssBytes() u64

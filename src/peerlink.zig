@@ -25,6 +25,8 @@ pub const Source = struct {
     public: []const u8 = "",
     udp: []const u8 = "",
     ts: []const u8 = "",
+    /// The operator trusts this peer, so what it sends skips its hash check.
+    trusted: bool = false,
 };
 
 /// The node's UDP endpoint, on the same port number as its TCP peer server.

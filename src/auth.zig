@@ -444,6 +444,10 @@ pub const Kind = enum(u8) {
     moved = 27,
     /// Dashboard to agent: which rank holds each expert of this share (JSON, id and model); the agent answers the same way.
     owners = 28,
+    /// Dashboard to agent: a build of this program follows (JSON id, size, sha256); the agent answers with `answer`.
+    build = 29,
+    /// Dashboard to agent: bytes of that build (offset, data).
+    build_part = 30,
     _,
 };
 

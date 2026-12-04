@@ -32,6 +32,7 @@
 //!   POST /api/peers/refresh      every node forgets its peer ways (signed in, TASK-59)
 //!   POST /api/nodes/logs         {"node", "file", "bytes"}: a node's log folder and that log's tail (signed in)
 //!   POST /api/nodes/trust        {"name", "trusted"}: a trusted node skips slow checks (signed in)
+//!   POST /api/nodes/update       {"name"}: sends this dashboard's own build to the node, which restarts on it (signed in)
 //!   POST /api/passphrase         {"passphrase"}: the cluster passphrase new nodes may link with (signed in)
 //!   POST /api/handoff            {"node"}: that node becomes the operator, and this machine one of its nodes (signed in)
 //!   GET  /live, /telemetry       the router's live diagram       (signed in)
@@ -67,6 +68,7 @@ const rebalance = @import("rebalance.zig");
 const udp = @import("udp.zig");
 const netaddr = @import("netaddr.zig");
 const build_options = @import("build_options");
+const selfbuild = @import("selfbuild.zig");
 
 const page_html = @embedFile("dashboard.html");
 const page_js = @embedFile("dashboard.js");
@@ -140,6 +142,10 @@ const Node = struct {
     /// Where its UDP packets reach the dashboard from (TASK-59), 0 until it asks.
     udp_ip: u32 = 0,
     udp_port: u16 = 0,
+    /// Sending it this dashboard's build, and how that went.
+    updating: bool = false,
+    update_buf: [160]u8 = undefined,
+    update_len: usize = 0,
 
     fn name(self: *const Node) []const u8
     {
@@ -286,6 +292,7 @@ const usage =
 pub fn main(gpa: std.mem.Allocator, args: []const []const u8) !void
 {
     gpa_global = gpa;
+    selfbuild.init(gpa);
     var opts: Options = .{};
     for (args, 0..) |arg, j|
     {
@@ -895,6 +902,18 @@ const Report = struct {
     nets: []const []const u8 = &.{},
     gateway: []const u8 = "",
     move_job: ?MoveReport = null,
+    /// Its build; null from a build that predates updates from the operator.
+    build: ?NodeBuild = null,
+};
+
+const NodeBuild = struct {
+    version: []const u8 = "",
+    os: []const u8 = "",
+    arch: []const u8 = "",
+    gpu: bool = false,
+    sha256: []const u8 = "",
+    /// It accepts a build from the operator.
+    takes: bool = false,
 };
 
 /// A node's part in a rebalance, as it reports it (TASK-57).
@@ -1156,6 +1175,10 @@ fn handle(a: std.mem.Allocator, fd: sock.Fd) !void
     if (std.mem.eql(u8, path, "/api/nodes/trust"))
     {
         return trustNode(a, fd, body);
+    }
+    if (std.mem.eql(u8, path, "/api/nodes/update"))
+    {
+        return updateNode(a, fd, body);
     }
     if (std.mem.eql(u8, path, "/api/passphrase"))
     {
@@ -2567,7 +2590,9 @@ fn stateJson(a: std.mem.Allocator) ![]const u8
     try out.appendSlice(a, "],\"models_dir\":");
     try proc.jsonString(a, &out, models_dir);
     try node_agent.writeTiers(a, &out, models_dir, .{});
-    try out.print(a, "}},\"managed\":{},\"api_key\":{},\"gpu_build\":{},\"gpu_default\":{},\"node_port\":{d},\"passphrase_set\":{},\"nodes\":[", .{ opts_global.settings_path != null, keyed, build_options.gpu, gpu_default, opts_global.node_port, has_pass });
+    try out.append(a, '}');
+    try selfbuild.writeJson(a, &out, false);
+    try out.print(a, ",\"managed\":{},\"api_key\":{},\"gpu_build\":{},\"gpu_default\":{},\"node_port\":{d},\"passphrase_set\":{},\"nodes\":[", .{ opts_global.settings_path != null, keyed, build_options.gpu, gpu_default, opts_global.node_port, has_pass });
     const router_log = try std.fmt.allocPrint(a, "{s}/router.log", .{opts_global.log_dir});
     state.lock();
     {
@@ -2584,6 +2609,8 @@ fn stateJson(a: std.mem.Allocator) ![]const u8
             first = false;
             var ib: [16]u8 = undefined;
             try proc.jsonString(a, &out, n.name());
+            try out.print(a, ",\"updating\":{},\"update\":", .{n.updating});
+            try proc.jsonString(a, &out, n.update_buf[0..n.update_len]);
             try out.print(a, ",\"approved\":{},\"trusted\":{},\"passphrase\":{},\"online\":{},\"addr\":\"{s}\",\"seen_s\":{d:.1},\"report\":{s}}}", .{
                 n.approved,
                 n.trusted,
@@ -3692,7 +3719,7 @@ fn sendTo(name: []const u8, kind: auth.Kind, body: []const u8) !void
     state.lock();
     const n = state.find(name);
     const cn = if (n) |x| x.conn else null;
-    if (n != null and kind != .piece and kind != .units and kind != .answer and kind != .logs and kind != .owners and kind != .view and kind != .secret and kind != .moved)
+    if (n != null and kind != .piece and kind != .units and kind != .answer and kind != .logs and kind != .owners and kind != .view and kind != .secret and kind != .moved and kind != .build_part)
     {
         if (n.?.answer) |old|
         {
@@ -4414,6 +4441,137 @@ fn serveWant(a: std.mem.Allocator, name: []const u8, body: []const u8) !void
 }
 
 var logs_seq = std.atomic.Value(u32).init(1);
+var build_seq = std.atomic.Value(u32).init(1);
+
+/// Sends this dashboard's own build to a node, which checks it, puts it in place and restarts on it.
+fn updateNode(a: std.mem.Allocator, fd: sock.Fd, body: []const u8) !void
+{
+    const Ask = struct { name: []const u8 = "" };
+    const q = std.json.parseFromSliceLeaky(Ask, a, body, .{ .ignore_unknown_fields = true }) catch return apiError(fd, 400, "Send {\"name\"}.");
+    const own = selfbuild.sha256() orelse return apiError(fd, 500, "This dashboard could not read its own build.");
+    state.lock();
+    defer state.unlock();
+    const n = state.find(q.name) orelse return apiError(fd, 404, "No such node.");
+    if (!n.approved or n.conn == null)
+    {
+        return apiError(fd, 409, "That node is offline or not approved.");
+    }
+    if (n.updating)
+    {
+        return apiError(fd, 409, "That node is being updated.");
+    }
+    const r = parseReport(a, try a.dupe(u8, n.report orelse return apiError(fd, 409, "That node has not reported yet."))) orelse return apiError(fd, 409, "That node's report cannot be read.");
+    const b = r.build orelse return apiError(fd, 409, "That node runs a build from before updates from the operator; update it by hand once.");
+    if (!b.takes)
+    {
+        return apiError(fd, 409, "That node does not take builds from the operator.");
+    }
+    if (!std.mem.eql(u8, b.os, selfbuild.os) or !std.mem.eql(u8, b.arch, selfbuild.arch) or b.gpu != selfbuild.gpu)
+    {
+        return apiError(fd, 409, try std.fmt.allocPrint(a, "That node runs a {s} {s} {s} build, and this dashboard can only send its own ({s} {s} {s}).", .{ b.os, b.arch, if (b.gpu) "CUDA" else "CPU", selfbuild.os, selfbuild.arch, if (selfbuild.gpu) "CUDA" else "CPU" }));
+    }
+    if (std.mem.eql(u8, b.sha256, own))
+    {
+        return apiError(fd, 409, "That node already runs this dashboard's build.");
+    }
+    if (r.rank != null)
+    {
+        return apiError(fd, 409, "That node runs a rank; stop the model first.");
+    }
+    const name = try gpa_global.dupe(u8, n.name());
+    n.updating = true;
+    setUpdate(n, "sending the build", .{});
+    const t = std.Thread.spawn(.{}, updateMain, .{name}) catch
+    {
+        gpa_global.free(name);
+        n.updating = false;
+        return apiError(fd, 500, "Could not start the update.");
+    };
+    t.detach();
+    return sendSimple(fd, 202, "application/json", "{\"ok\":true}", "");
+}
+
+/// Call with the lock held.
+fn setUpdate(n: *Node, comptime fmt: []const u8, args: anytype) void
+{
+    n.update_len = (std.fmt.bufPrint(&n.update_buf, fmt, args) catch @as([]u8, n.update_buf[0..0])).len;
+}
+
+fn updateMain(name: []const u8) void
+{
+    defer gpa_global.free(name);
+    var arena: std.heap.ArenaAllocator = .init(gpa_global);
+    defer arena.deinit();
+    const a = arena.allocator();
+    var t: [16]u8 = undefined;
+    const why: ?[]const u8 = sendBuild(a, name) catch |err| @errorName(err);
+    state.lock();
+    defer state.unlock();
+    const n = state.find(name) orelse return;
+    n.updating = false;
+    if (why) |w|
+    {
+        setUpdate(n, "update failed: {s}", .{w});
+        std.debug.print("{s} dashboard: updating {s} failed: {s}\n", .{ stamp(&t), name, w });
+        return;
+    }
+    setUpdate(n, "restarting on build {s}", .{selfbuild.version});
+    std.debug.print("{s} dashboard: sent build {s} to {s}, which restarts on it\n", .{ stamp(&t), selfbuild.version, name });
+}
+
+/// Null once the node took the build; the node's reason when it refused.
+fn sendBuild(a: std.mem.Allocator, name: []const u8) !?[]const u8
+{
+    const bytes = proc.readUpTo(a, selfbuild.exePath(), selfbuild.max_bytes) orelse return error.CannotReadOwnBuild;
+    var sum: [32]u8 = undefined;
+    std.crypto.hash.sha2.Sha256.hash(bytes, &sum, .{});
+    const id = build_seq.fetchAdd(1, .monotonic);
+    try sendTo(name, .build, try std.fmt.allocPrint(a, "{{\"id\":{d},\"size\":{d},\"sha256\":\"{s}\"}}", .{ id, bytes.len, std.fmt.bytesToHex(sum, .lower) }));
+    const chunk = auth.max_body - 8;
+    const frame = try a.alloc(u8, auth.max_body);
+    var off: usize = 0;
+    var shown: usize = 0;
+    while (off < bytes.len)
+    {
+        const len: usize = @min(chunk, bytes.len - off);
+        std.mem.writeInt(u64, frame[0..8], off, .little);
+        @memcpy(frame[8..][0..len], bytes[off..][0..len]);
+        try sendTo(name, .build_part, frame[0 .. 8 + len]);
+        off += len;
+        const pct = off * 100 / bytes.len;
+        if (pct >= shown + 10)
+        {
+            shown = pct;
+            state.lock();
+            if (state.find(name)) |n|
+            {
+                setUpdate(n, "sending the build, {d}%", .{pct});
+            }
+            state.unlock();
+        }
+    }
+    const Answer = struct { kind: []const u8 = "", id: u32 = 0, ok: bool = false, @"error": ?[]const u8 = null };
+    var waited: u32 = 0;
+    while (waited < 120)
+    {
+        const text = waitAnswer(a, name, 1000) catch |err|
+        {
+            if (err == error.Timeout)
+            {
+                waited += 1;
+                continue;
+            }
+            return err;
+        };
+        const got = std.json.parseFromSliceLeaky(Answer, a, text, .{ .ignore_unknown_fields = true }) catch continue;
+        if (!std.mem.eql(u8, got.kind, "build") or got.id != id)
+        {
+            continue;
+        }
+        return if (got.ok) null else (got.@"error" orelse "refused");
+    }
+    return error.NoAnswerIn2Minutes;
+}
 
 /// Asks a node for a log and waits up to 5 s for its reply; with no node named, this dashboard's own logs.
 fn nodeLogs(a: std.mem.Allocator, fd: sock.Fd, body: []const u8) !void

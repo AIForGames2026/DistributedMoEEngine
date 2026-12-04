@@ -111,7 +111,10 @@ const gpu =if (build_options.gpu) @import("gpu.zig") else struct {
     {
         return false;
     }
-    fn mapHost(_: []u8) !void {}
+    fn mapHost(_: []u8) !usize
+    {
+        return 0;
+    }
     fn copiesToDevice() bool
     {
         return false;
@@ -729,8 +732,8 @@ fn mapTiers(l: *Loaded, opts: Options, name: []const u8) !void
     }
     if (l.ramRegion().len > 0)
     {
-        try gpu.mapHost(l.ramRegion());
-        std.debug.print("{s}: {d:.2} GB of RAM-tier experts read by the GPU in place\n", .{ name, @as(f64, @floatFromInt(l.ramRegion().len)) / 1e9 });
+        const mapped = try gpu.mapHost(l.ramRegion());
+        std.debug.print("{s}: {d:.2} GB of RAM-tier experts read by the GPU in place\n", .{ name, @as(f64, @floatFromInt(mapped)) / 1e9 });
     }
     if (opts.placement != null and opts.minutes == 0 and gpu.copiesToDevice())
     {

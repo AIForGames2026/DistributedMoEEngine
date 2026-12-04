@@ -47,6 +47,7 @@ const udp = @import("udp.zig");
 const peerlink = @import("peerlink.zig");
 const netaddr = @import("netaddr.zig");
 const node_view = @import("node_view.zig");
+const selfbuild = @import("selfbuild.zig");
 
 pub const default_port: u16 = 47310;
 
@@ -136,6 +137,10 @@ var move_job: ?*move.Move = null;
 var move_busy: std.atomic.Value(bool) = .init(false);
 /// Units the dashboard sent ahead of a seal or a move.
 var units_in: std.ArrayList(u8) = .empty;
+/// The agent's arguments, to start it again on a new build.
+var agent_args: []const []const u8 = &.{};
+/// A build the dashboard is sending, until its last bytes arrive.
+var incoming: ?struct { id: u32, size: usize, sha: [32]u8, bytes: std.ArrayList(u8) } = null;
 
 const usage =
     \\usage: tfswarm node --dashboard IP[:PORT] --models DIR [--secret-file F | --passphrase-file F] [--engine PATH] [--name NAME] [--log-dir DIR] [--advertise IP]
@@ -148,6 +153,7 @@ const usage =
 pub fn main(gpa: std.mem.Allocator, args: []const []const u8) !void
 {
     var opts: Options = .{};
+    agent_args = try std.mem.concat(gpa, []const u8, &.{ &.{"node"}, args });
     for (args, 0..) |arg, j|
     {
         if (std.mem.eql(u8, arg, "--settings") and j + 1 < args.len)
@@ -327,7 +333,8 @@ pub fn main(gpa: std.mem.Allocator, args: []const []const u8) !void
     {
         std.debug.print("node: cannot copy this agent's output to {s}\n", .{agent_log});
     }
-    std.debug.print("node: {s}, engine {s}, models in {s}, dashboard {s}:{d}\n", .{ name, engine, opts.models, opts.host, opts.port });
+    selfbuild.init(gpa);
+    std.debug.print("node: {s}, build {s}, engine {s}, models in {s}, dashboard {s}:{d}\n", .{ name, selfbuild.version, engine, opts.models, opts.host, opts.port });
     if (opts.view_port != 0)
     {
         if (node_view.start(name, opts.log_dir, opts.view_port))
@@ -824,6 +831,15 @@ fn session(gpa: std.mem.Allocator, opts: Options, name: []const u8, pass: ?[]con
                 const reply = ownersJson(arena.allocator(), opts.models, f.body) catch "{\"error\":\"could not read the share record\"}";
                 try out.send(.owners, reply);
             },
+            .build, .build_part =>
+            {
+                const busy_why: ?[]const u8 = if (rank.* != null) "StopTheModelFirst" else if ((job != null and job.?.getPhase() != .verified) or move_busy.load(.acquire)) "ShareOrMoveUnderWay" else null;
+                if (try onBuild(gpa, &out, f.kind, f.body, busy_why))
+                {
+                    std.debug.print("node: the dashboard sent a new build; starting again on it\n", .{});
+                    selfbuild.restart(gpa, agent_args);
+                }
+            },
             .move, .commit =>
             {
                 onMove(gpa, opts, name, peerlink.my_secret, f.kind, f.body) catch |err|
@@ -847,6 +863,87 @@ fn session(gpa: std.mem.Allocator, opts: Options, name: []const u8, pass: ?[]con
             else => return error.UnexpectedFrame,
         }
     }
+}
+
+/// A build's header or bytes; true once a whole build checked out and is in place of this program's file.
+fn onBuild(gpa: std.mem.Allocator, out: *Out, kind: auth.Kind, body: []const u8, busy_why: ?[]const u8) !bool
+{
+    if (kind == .build)
+    {
+        const H = struct { id: u32 = 0, size: usize = 0, sha256: []const u8 = "" };
+        var arena: std.heap.ArenaAllocator = .init(gpa);
+        defer arena.deinit();
+        const h = std.json.parseFromSliceLeaky(H, arena.allocator(), body, .{ .ignore_unknown_fields = true }) catch H{};
+        if (incoming) |*old|
+        {
+            old.bytes.deinit(gpa);
+            incoming = null;
+        }
+        var sha: [32]u8 = undefined;
+        const why: ?[]const u8 = busy_why orelse if (h.size == 0 or h.size > selfbuild.max_bytes) "BadSize" else if (h.sha256.len != 64) "BadDigest" else null;
+        if (why == null)
+        {
+            _ = std.fmt.hexToBytes(&sha, h.sha256) catch return answerBuild(out, h.id, "BadDigest");
+        }
+        if (why) |w|
+        {
+            std.debug.print("node: refused a new build: {s}\n", .{w});
+            return answerBuild(out, h.id, w);
+        }
+        var bytes: std.ArrayList(u8) = .empty;
+        try bytes.ensureTotalCapacity(gpa, h.size);
+        incoming = .{ .id = h.id, .size = h.size, .sha = sha, .bytes = bytes };
+        std.debug.print("node: receiving a new build, {d} bytes\n", .{h.size});
+        return false;
+    }
+    if (incoming == null)
+    {
+        return false;
+    }
+    const in = &incoming.?;
+    if (body.len < 8 or std.mem.readInt(u64, body[0..8], .little) != in.bytes.items.len or in.bytes.items.len + body.len - 8 > in.size)
+    {
+        const id = in.id;
+        in.bytes.deinit(gpa);
+        incoming = null;
+        return answerBuild(out, id, "BytesOutOfOrder");
+    }
+    in.bytes.appendSliceAssumeCapacity(body[8..]);
+    if (in.bytes.items.len < in.size)
+    {
+        return false;
+    }
+    const got = incoming.?;
+    incoming = null;
+    var bytes = got.bytes;
+    defer bytes.deinit(gpa);
+    var sum: [32]u8 = undefined;
+    std.crypto.hash.sha2.Sha256.hash(bytes.items, &sum, .{});
+    if (!std.mem.eql(u8, &sum, &got.sha))
+    {
+        return answerBuild(out, got.id, "DigestMismatch");
+    }
+    if (busy_why) |w|
+    {
+        return answerBuild(out, got.id, w);
+    }
+    var arena: std.heap.ArenaAllocator = .init(gpa);
+    defer arena.deinit();
+    selfbuild.install(arena.allocator(), bytes.items) catch |err|
+    {
+        std.debug.print("node: could not put the new build in place: {t}\n", .{err});
+        return answerBuild(out, got.id, @errorName(err));
+    };
+    _ = try answerBuild(out, got.id, null);
+    return true;
+}
+
+fn answerBuild(out: *Out, id: u32, why: ?[]const u8) !bool
+{
+    var buf: [160]u8 = undefined;
+    const text = if (why) |w| std.fmt.bufPrint(&buf, "{{\"kind\":\"build\",\"id\":{d},\"error\":\"{s}\"}}", .{ id, w }) catch "{}" else std.fmt.bufPrint(&buf, "{{\"kind\":\"build\",\"id\":{d},\"ok\":true}}", .{id}) catch "{}";
+    try out.send(.answer, text);
+    return false;
 }
 
 /// The most of one log a reply carries, so it fits in one frame with the file list.
@@ -1341,6 +1438,7 @@ fn sendReport(gpa: std.mem.Allocator, link: *Out, opts: Options, name: []const u
     try proc.jsonString(a, &out, proc.hostName(&host_buf));
     try out.appendSlice(a, ",\"engine\":");
     try proc.jsonString(a, &out, engine);
+    try selfbuild.writeJson(a, &out, true);
     try out.print(a, ",\"mem_total_mb\":{d},\"mem_available_mb\":{d},\"gpu\":", .{ mem.total_mb, mem.available_mb });
     if (proc.gpuName(a)) |g|
     {

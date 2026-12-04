@@ -258,6 +258,8 @@ fn run() !void
 {
     const a = app.gpa;
     const args = parseArgs(a);
+    // The dashboard and node agent then exit with the restart code to start again, after an update for one.
+    _ = ws.setEnv(W("TFSWARM_SUPERVISED"), W("1"));
     try findFolder(a, args.home);
     var exe_buf: [4096]u8 = undefined;
     app.self_exe = try a.dupe(u8, plat.selfExe("/proc/self/exe", &exe_buf) orelse return error.NoSelfPath);
@@ -1028,6 +1030,11 @@ fn onExit(code: u8) void
         },
         .node =>
         {
+            if (code == settings_file.restart_code)
+            {
+                logLine("The node agent took a new build from the operator; starting it again", .{});
+                return startFromSettings();
+            }
             app.mode = .stopped;
             setStatus("node agent stopped", .{});
             notify("The node agent stopped", std.fmt.bufPrint(&buf, "It exited with {d}; see node.log in the logs folder, or run setup again from this icon.", .{code}) catch "", true);

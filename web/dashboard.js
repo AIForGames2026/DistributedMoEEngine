@@ -404,7 +404,7 @@ function renderNodes(s) {
   // Rebuilt only when what it shows changes, so buttons stay put under the pointer;
   // free memory and indexing progress move often, so they are updated in place.
   const sig = JSON.stringify([s.local.name, s.local.models.length, indexSig(s.local.indexing), s.run.state, s.node_port,
-    s.nodes.map((n) => [n.name, n.approved, n.trusted, n.passphrase, n.online, n.addr, n.report && [n.report.mem_total_mb, n.report.gpu,
+    s.build && s.build.sha256, s.nodes.map((n) => [n.name, n.approved, n.trusted, n.passphrase, n.online, n.addr, n.updating, n.update, n.report && n.report.build && n.report.build.sha256, n.report && [n.report.mem_total_mb, n.report.gpu,
       n.report.models.length, indexSig(n.report.indexing), n.report.rdma.map((d) => d.dev).join(","), n.report.rank && [n.report.rank.rank, n.report.rank.state, n.report.rank.exit, !!n.report.rank.log]]])]);
   if (sig === nodesSig) {
     updateMemory(body, "", s.local);
@@ -426,7 +426,7 @@ function renderNodes(s) {
   body.replaceChildren();
   const local = s.local;
   body.append(el("tr", {},
-    el("td", {}, el("b", {}, local.name), el("div", { class: "muted" }, "this machine, rank 0")),
+    el("td", {}, el("b", {}, local.name), el("div", { class: "muted" }, "this machine, rank 0"), s.build ? el("div", { class: "muted mono", title: buildTitle(s.build) }, s.build.version) : ""),
     el("td", {}, el("span", { class: "badge" }, el("span", { class: "dot ok" }), "dashboard")),
     el("td", { "data-mem": "" }, memText(local)),
     el("td", {}, local.gpu || el("span", { class: "muted" }, "none")),
@@ -435,6 +435,7 @@ function renderNodes(s) {
     el("td", {}),
   ));
   let online = 0;
+  const behind = [];
   for (const n of s.nodes) {
     const r = n.report;
     online += n.online ? 1 : 0;
@@ -453,12 +454,19 @@ function renderNodes(s) {
     if (n.approved && n.online) {
       actions.append(el("button", { class: "small", title: "Hand the operator role to this node", onclick: () => handOff(n.name) }, "Make operator"));
     }
+    if (canUpdate(s, n)) {
+      behind.push(n.name);
+      actions.append(el("button", { class: "small", title: `Send this dashboard's build (${s.build.version}) to ${n.name}, which restarts on it`, onclick: () => updateNodes([n.name]) }, "Update"));
+    }
+    const sameBuild = r && r.build && s.build && r.build.sha256 === s.build.sha256;
+    const updateNote = n.update && (n.updating || !sameBuild) ? el("div", { class: n.update.startsWith("update failed") ? "error" : "muted" }, n.update) : "";
     const rdma = r && r.rdma.length ? el("div", { class: "muted mono" }, r.rdma.map((d) => d.dev).join(", ")) : null;
     const row = el("tr", {},
-      el("td", {}, el("b", {}, n.name), el("div", { class: "muted mono" }, n.addr), rdma),
+      el("td", {}, el("b", {}, n.name), el("div", { class: "muted mono" }, n.addr), rdma,
+        r ? el("div", { class: "muted mono", title: r.build ? buildTitle(r.build) + (sameBuild ? "\nthe operator's build" : "\nnot the operator's build") : "a build from before updates from the operator" }, r.build ? r.build.version : "older build") : ""),
       el("td", {}, el("span", { class: "badge" }, el("span", { class: "dot " + status[0] }), status[1]),
         n.trusted ? el("span", { class: "badge", style: "margin-left:6px" }, "trusted") : "",
-        n.passphrase ? el("div", { class: "muted" }, "joined with the passphrase") : ""),
+        n.passphrase ? el("div", { class: "muted" }, "joined with the passphrase") : "", updateNote),
       el("td", { "data-mem": n.name }, r ? memText(r) : "-"),
       el("td", {}, r ? (r.gpu || el("span", { class: "muted" }, "none")) : "-"),
       r ? modelsCell(n.name, r.models, r.indexing) : el("td", {}, "-"),
@@ -477,8 +485,38 @@ function renderNodes(s) {
     $("addnode").open = true;
   }
   $("nodecount").textContent = `${s.nodes.length} known, ${online} online`;
+  $("updateall").hidden = behind.length < 2;
+  $("updateall").onclick = () => updateNodes(behind);
   const host = location.hostname || "DASHBOARD_IP";
   $("agentcmd").textContent = `tfswarm node --dashboard ${host}:${s.node_port} --models /path/to/models --secret-file node.secret`;
+}
+
+function buildTitle(b) {
+  return `build ${b.version}\n${b.os} ${b.arch}, ${b.gpu ? "CUDA" : "CPU"} engine\nSHA-256 ${b.sha256}`;
+}
+
+// A node can take this dashboard's build: it takes updates, runs on the same platform and engine, runs another build, and runs no rank.
+function canUpdate(s, n) {
+  const b = n.report && n.report.build;
+  return !!(s.build && b && b.takes && n.approved && n.online && !n.updating && !n.report.rank &&
+    b.os === s.build.os && b.arch === s.build.arch && b.gpu === s.build.gpu && b.sha256 !== s.build.sha256);
+}
+
+async function updateNodes(names) {
+  if (!confirm(`Send this dashboard's build to ${names.join(", ")}? Each node checks it, puts it in place of its own and restarts on it.`)) {
+    return;
+  }
+  $("nodeerror").textContent = "";
+  const failed = [];
+  for (const name of names) {
+    try {
+      await api("/api/nodes/update", { name });
+    } catch (e) {
+      failed.push(`${name}: ${e.message}`);
+    }
+  }
+  $("nodeerror").textContent = failed.join(" ");
+  refresh();
 }
 
 function memText(m) {

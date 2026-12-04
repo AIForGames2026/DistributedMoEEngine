@@ -129,6 +129,7 @@ main.single { grid-template-columns: minmax(0, 1fr); max-width: 760px; }
           <tbody id="nodes"></tbody>
         </table>
       </div>
+      <p style="margin-top:8px"><button class="small" id="updateall" type="button" hidden>Update all nodes</button> <span id="nodeerror" class="error"></span></p>
       <p class="muted" style="margin-top:8px">Each node remembers the fastest way to reach each peer and tries every way again once a day.
         <button class="small" id="refreshpaths" type="button">Refresh peer paths</button> <span id="pathsnote"></span></p>
       <details id="logsview">

@@ -230,7 +230,8 @@ pub fn mapLive(region: []u8) !bool
 }
 
 /// Makes host memory readable by kernels in place, without a copy: a rank's RAM tier (TASK-56).
-pub fn mapHost(region: []u8) !void
+/// When the driver cannot pin all of it, pins the largest start it can; returns the bytes mapped.
+pub fn mapHost(region: []u8) !usize
 {
     const h = handle orelse return error.GpuNotOpen;
     if (extras == extra_base.len)
@@ -238,20 +239,49 @@ pub fn mapHost(region: []u8) !void
         return error.GpuMapFailed;
     }
     var dev: u64 = 0;
-    const rc = tf_gpu_register(h, region.ptr, region.len, &dev);
+    var len = region.len;
+    var rc = tf_gpu_register(h, region.ptr, len, &dev);
+    // Windows limits how much memory one process may pin, so try smaller starts, down to 256 MB.
+    var lo: usize = 0;
+    var hi: usize = region.len;
+    while (rc != 0 and hi - lo > 256 << 20)
+    {
+        len = std.mem.alignBackward(usize, lo + (hi - lo) / 2, 1 << 20);
+        rc = tf_gpu_register(h, region.ptr, len, &dev);
+        if (rc == 0)
+        {
+            tf_gpu_unregister(h, region.ptr);
+            lo = len;
+            rc = -1;
+        }
+        else
+        {
+            hi = len;
+        }
+    }
+    if (rc != 0 and lo > 0)
+    {
+        len = lo;
+        rc = tf_gpu_register(h, region.ptr, len, &dev);
+    }
     if (rc != 0)
     {
-        std.log.err("gpu: could not map {d:.2} GB of host memory for experts ({d})", .{ @as(f64, @floatFromInt(region.len)) / 1e9, -rc });
-        return error.GpuMapFailed;
+        std.log.err("gpu: could not map any of the {d:.2} GB of RAM-tier experts ({d}); they run on the CPU", .{ @as(f64, @floatFromInt(region.len)) / 1e9, -rc });
+        return 0;
+    }
+    if (len < region.len)
+    {
+        std.log.warn("gpu: the driver pinned {d:.2} of {d:.2} GB of RAM-tier experts; the rest run on the CPU", .{ @as(f64, @floatFromInt(len)) / 1e9, @as(f64, @floatFromInt(region.len)) / 1e9 });
     }
     extra_base[extras] = @intFromPtr(region.ptr);
-    extra_len[extras] = region.len;
+    extra_len[extras] = len;
     extra_dev[extras] = dev;
     extras += 1;
     if (@import("plat.zig").env("TF_GPU_CHECK")) |v| check = v.len > 0 and v[0] == '1';
     olmoe.gpu_matmul = matmul;
     olmoe.gpu_matmuls = matmuls;
     olmoe.gpu_experts = experts;
+    return len;
 }
 
 /// Whether `map` copies to device memory (a discrete GPU) rather than using host memory in place.

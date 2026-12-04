@@ -1,0 +1,4 @@
+hf streams=1 bytes=1073741824 seconds=17.91 MB/s=60.0 host=us.aws.cdn.hf.co
+hf streams=8 bytes=1073741824 seconds=9.59 MB/s=112.0 host=us.aws.cdn.hf.co
+hf streams=16 bytes=1073741824 seconds=9.49 MB/s=113.2 host=us.aws.cdn.hf.co
+hf streams=32 bytes=1073741824 seconds=9.49 MB/s=113.1 host=us.aws.cdn.hf.co

@@ -1,0 +1,8 @@
+node: wsl, engine /home/luke/tfs-scratch/out59/bin/tfswarm, models in /home/luke/t59/wsl/models, dashboard 127.0.0.1:47388
+node: serving share pieces to peers on port 47322
+node: linked to the dashboard as wsl
+share olmoe-1b-7b-0924-instruct-q8_0.gguf: rank 3 of 4, 0.00 GB to fetch from Hugging Face
+share olmoe-1b-7b-0924-instruct-q8_0.gguf: fetching 0.00 GB from Hugging Face
+share olmoe-1b-7b-0924-instruct-q8_0.gguf: fetched 0.00 GB
+share olmoe-1b-7b-0924-instruct-q8_0.gguf: hashing each piece and indexing this rank's experts
+share olmoe-1b-7b-0924-instruct-q8_0.gguf: verified: 0.00 GB held on disk

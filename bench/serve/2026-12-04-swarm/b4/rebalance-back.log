@@ -1,0 +1,9 @@
+{"model":"olmoe-1b-7b-0924-instruct-q8_0.gguf","units":398,"bytes":2664063936,"steps":1,"cost_now":8.023,"cost_new":8.411,"nodes":[{"name":"this machine","in":0,"out":0,"after":true},{"name":"win","in":0,"out":2660499456,"after":false},{"name":"wsl","in":0,"out":0,"after":true},{"name":"n1","in":2094084576,"out":0,"after":true},{"name":"n2","in":569979360,"out":0,"after":true}]}
+10:34:10 +0s busy step 1 of 1: moving 398 units, 2.66 GB, while the model keeps serving
+10:34:15 +5s busy step 1 of 1: 0.30 of 2.66 GB checked; 0.00 GB from peers, 0.00 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check
+10:34:20 +10s busy step 1 of 1: 0.89 of 2.66 GB checked; 0.00 GB from peers, 0.00 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check
+10:34:25 +15s busy step 1 of 1: 1.28 of 2.66 GB checked; 0.07 GB from peers, 0.00 GB from the dashboard, 0.50 GB from Hugging Face; 0 failed a check
+10:34:30 +20s busy step 1 of 1: 1.77 of 2.66 GB checked; 0.07 GB from peers, 0.00 GB from the dashboard, 0.50 GB from Hugging Face; 0 failed a check
+10:34:36 +26s busy step 1 of 1: 2.08 of 2.66 GB checked; 0.07 GB from peers, 0.00 GB from the dashboard, 0.50 GB from Hugging Face; 0 failed a check
+10:34:41 +31s busy step 1 of 1: 2.53 of 2.66 GB checked; 0.07 GB from peers, 0.00 GB from the dashboard, 0.50 GB from Hugging Face; 0 failed a check
+10:34:46 +36s idle done: 398 units, 2.66 GB moved in 1 step: 0.42 GB from peers, 0.00 GB from the dashboard, 2.25 GB from Hugging Face; 0 failed a check and came from another source

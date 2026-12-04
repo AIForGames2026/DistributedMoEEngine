@@ -20,13 +20,28 @@ extern "ws2_32" fn ioctlsocket(s: win32.SOCKET, cmd: c_long, arg: *c_ulong) call
 const FIONBIO: c_long = @bitCast(@as(c_ulong, 0x8004667E));
 const WSAEWOULDBLOCK = 10035;
 
-var started = std.atomic.Value(bool).init(false);
+/// 0 not started, 1 starting, 2 ready; threads that race the first wait for it.
+var started = std.atomic.Value(u8).init(0);
 
 fn startup() !void
 {
-    if (is_windows and !started.swap(true, .acq_rel))
+    if (!is_windows)
     {
-        try win32.startWinsock();
+        return;
+    }
+    if (started.cmpxchgStrong(0, 1, .acq_rel, .acquire) == null)
+    {
+        win32.startWinsock() catch |err|
+        {
+            started.store(0, .release);
+            return err;
+        };
+        started.store(2, .release);
+        return;
+    }
+    while (started.load(.acquire) != 2)
+    {
+        std.atomic.spinLoopHint();
     }
 }
 
@@ -42,6 +57,12 @@ pub fn close(fd: Fd) void
 
 /// A listening TCP socket on `addr` (network byte order) and `port`.
 pub fn listenTcp(addr: u32, port: u16, backlog: c_int) !Fd
+{
+    return listenTcpShared(addr, port, backlog, false);
+}
+
+/// As `listenTcp`; `shared` lets `connectFrom` dial out from the same port on Linux (TASK-59).
+pub fn listenTcpShared(addr: u32, port: u16, backlog: c_int, shared: bool) !Fd
 {
     try startup();
     if (is_windows)
@@ -72,6 +93,10 @@ pub fn listenTcp(addr: u32, port: u16, backlog: c_int) !Fd
     errdefer _ = c.close(fd);
     const one: c_int = 1;
     _ = c.setsockopt(fd, c.SOL.SOCKET, c.SO.REUSEADDR, &one, @sizeOf(c_int));
+    if (shared)
+    {
+        _ = c.setsockopt(fd, c.SOL.SOCKET, c.SO.REUSEPORT, &one, @sizeOf(c_int));
+    }
     var sa: c.sockaddr.in = .{ .port = std.mem.nativeToBig(u16, port), .addr = addr };
     if (c.bind(fd, @ptrCast(&sa), @sizeOf(c.sockaddr.in)) != 0)
     {
@@ -379,6 +404,157 @@ pub fn waitReadable(fd: Fd, timeout_ms: c_int) ?bool
         return null;
     }
     return n > 0;
+}
+
+extern "ws2_32" fn sendto(s: win32.SOCKET, buf: [*]const u8, len: c_int, flags: c_int, to: *const anyopaque, to_len: c_int) callconv(.winapi) c_int;
+extern "ws2_32" fn recvfrom(s: win32.SOCKET, buf: [*]u8, len: c_int, flags: c_int, from: *anyopaque, from_len: *c_int) callconv(.winapi) c_int;
+
+/// A non-blocking UDP socket bound to `port` on every address (0 picks one), with large buffers (TASK-59).
+pub fn openUdp(port: u16) !Fd
+{
+    try startup();
+    const big: c_int = 8 << 20;
+    if (is_windows)
+    {
+        const fd = win32.socket(ws.AF.INET, ws.SOCK.DGRAM, ws.IPPROTO.UDP);
+        if (fd == win32.INVALID_SOCKET)
+        {
+            return error.SystemResources;
+        }
+        errdefer close(fd);
+        const sa: ws.sockaddr.in = .{ .port = std.mem.nativeToBig(u16, port), .addr = 0 };
+        if (win32.bind(fd, &sa, @sizeOf(ws.sockaddr.in)) != 0)
+        {
+            return error.AddressInUse;
+        }
+        _ = win32.setsockopt(fd, ws.SOL.SOCKET, ws.SO.RCVBUF, &big, @sizeOf(c_int));
+        _ = win32.setsockopt(fd, ws.SOL.SOCKET, ws.SO.SNDBUF, &big, @sizeOf(c_int));
+        // SIO_UDP_CONNRESET off, so an unreachable peer's ICMP reply does not fail later receives.
+        const off: u32 = 0;
+        var got: u32 = 0;
+        _ = WSAIoctl(fd, 0x9800000C, &off, @sizeOf(u32), null, 0, &got, null, null);
+        setNonBlocking(fd);
+        return fd;
+    }
+    const fd = c.socket(c.AF.INET, c.SOCK.DGRAM | c.SOCK.CLOEXEC | c.SOCK.NONBLOCK, 0);
+    if (fd < 0)
+    {
+        return error.SystemResources;
+    }
+    errdefer _ = c.close(fd);
+    var sa: c.sockaddr.in = .{ .port = std.mem.nativeToBig(u16, port), .addr = 0 };
+    if (c.bind(fd, @ptrCast(&sa), @sizeOf(c.sockaddr.in)) != 0)
+    {
+        return error.AddressInUse;
+    }
+    _ = c.setsockopt(fd, c.SOL.SOCKET, c.SO.RCVBUF, std.mem.asBytes(&big), @sizeOf(c_int));
+    _ = c.setsockopt(fd, c.SOL.SOCKET, c.SO.SNDBUF, std.mem.asBytes(&big), @sizeOf(c_int));
+    return fd;
+}
+
+/// Sends one datagram to `addr` (network byte order) and `port`; false if it was not sent.
+pub fn sendTo(fd: Fd, bytes: []const u8, addr: u32, port: u16) bool
+{
+    if (is_windows)
+    {
+        const sa: ws.sockaddr.in = .{ .port = std.mem.nativeToBig(u16, port), .addr = addr };
+        return sendto(fd, bytes.ptr, @intCast(bytes.len), 0, &sa, @sizeOf(ws.sockaddr.in)) == @as(c_int, @intCast(bytes.len));
+    }
+    var sa: c.sockaddr.in = .{ .port = std.mem.nativeToBig(u16, port), .addr = addr };
+    return c.sendto(fd, bytes.ptr, bytes.len, c.MSG.NOSIGNAL, @ptrCast(&sa), @sizeOf(c.sockaddr.in)) == @as(isize, @intCast(bytes.len));
+}
+
+/// One waiting datagram and where it came from, without blocking; null if none.
+pub fn recvFrom(fd: Fd, buf: []u8) ?struct { n: usize, addr: u32, port: u16 }
+{
+    if (is_windows)
+    {
+        var sa: ws.sockaddr.in = undefined;
+        var len: c_int = @sizeOf(ws.sockaddr.in);
+        const n = recvfrom(fd, buf.ptr, @intCast(buf.len), 0, &sa, &len);
+        return if (n < 0) null else .{ .n = @intCast(n), .addr = sa.addr, .port = std.mem.bigToNative(u16, sa.port) };
+    }
+    var sa: c.sockaddr.in = undefined;
+    var len: c.socklen_t = @sizeOf(c.sockaddr.in);
+    const n = c.recvfrom(fd, buf.ptr, buf.len, c.MSG.DONTWAIT, @ptrCast(&sa), &len);
+    return if (n < 0) null else .{ .n = @intCast(n), .addr = sa.addr, .port = std.mem.bigToNative(u16, sa.port) };
+}
+
+/// Dials from local port `from_port`, which a listener may also hold, for TCP hole punching (TASK-59).
+pub fn connectFrom(from_port: u16, addr: u32, port: u16, timeout_ms: c_int) !Fd
+{
+    try startup();
+    const one: c_int = 1;
+    if (is_windows)
+    {
+        const fd = win32.socket(ws.AF.INET, ws.SOCK.STREAM, ws.IPPROTO.TCP);
+        if (fd == win32.INVALID_SOCKET)
+        {
+            return error.SystemResources;
+        }
+        errdefer close(fd);
+        _ = win32.setsockopt(fd, ws.SOL.SOCKET, ws.SO.REUSEADDR, &one, @sizeOf(c_int));
+        const local: ws.sockaddr.in = .{ .port = std.mem.nativeToBig(u16, from_port), .addr = 0 };
+        if (win32.bind(fd, &local, @sizeOf(ws.sockaddr.in)) != 0)
+        {
+            return error.AddressInUse;
+        }
+        var nb: c_ulong = 1;
+        _ = ioctlsocket(fd, FIONBIO, &nb);
+        const sa: ws.sockaddr.in = .{ .port = std.mem.nativeToBig(u16, port), .addr = addr };
+        if (win32.connect(fd, &sa, @sizeOf(ws.sockaddr.in)) != 0 and win32.WSAGetLastError() != WSAEWOULDBLOCK)
+        {
+            return error.ConnectionRefused;
+        }
+        var pfd = [1]PollFd{.{ .fd = fd, .events = POLL_OUT, .revents = 0 }};
+        if (win32.WSAPoll(&pfd, 1, timeout_ms) <= 0 or pfd[0].revents & POLL_OUT == 0)
+        {
+            return error.ConnectTimeout;
+        }
+        var soerr: c_int = 0;
+        var len: c_int = @sizeOf(c_int);
+        if (getsockopt(fd, ws.SOL.SOCKET, ws.SO.ERROR, &soerr, &len) != 0 or soerr != 0)
+        {
+            return error.ConnectionRefused;
+        }
+        var zero: c_ulong = 0;
+        _ = ioctlsocket(fd, FIONBIO, &zero);
+        _ = win32.setsockopt(fd, ws.IPPROTO.TCP, ws.TCP.NODELAY, &one, @sizeOf(c_int));
+        return fd;
+    }
+    const fd = c.socket(c.AF.INET, c.SOCK.STREAM | c.SOCK.CLOEXEC | c.SOCK.NONBLOCK, 0);
+    if (fd < 0)
+    {
+        return error.SystemResources;
+    }
+    errdefer _ = c.close(fd);
+    _ = c.setsockopt(fd, c.SOL.SOCKET, c.SO.REUSEADDR, std.mem.asBytes(&one), @sizeOf(c_int));
+    _ = c.setsockopt(fd, c.SOL.SOCKET, c.SO.REUSEPORT, std.mem.asBytes(&one), @sizeOf(c_int));
+    var local: c.sockaddr.in = .{ .port = std.mem.nativeToBig(u16, from_port), .addr = 0 };
+    if (c.bind(fd, @ptrCast(&local), @sizeOf(c.sockaddr.in)) != 0)
+    {
+        return error.AddressInUse;
+    }
+    var sa: c.sockaddr.in = .{ .port = std.mem.nativeToBig(u16, port), .addr = addr };
+    if (c.connect(fd, @ptrCast(&sa), @sizeOf(c.sockaddr.in)) != 0 and c._errno().* != @intFromEnum(c.E.INPROGRESS))
+    {
+        return error.ConnectionRefused;
+    }
+    var pfd = [1]PollFd{.{ .fd = fd, .events = POLL_OUT, .revents = 0 }};
+    if (c.poll(&pfd, 1, timeout_ms) <= 0)
+    {
+        return error.ConnectTimeout;
+    }
+    var soerr: c_int = 0;
+    var len: c.socklen_t = @sizeOf(c_int);
+    if (c.getsockopt(fd, c.SOL.SOCKET, c.SO.ERROR, @ptrCast(&soerr), &len) != 0 or soerr != 0)
+    {
+        return error.ConnectionRefused;
+    }
+    const flags = c.fcntl(fd, c.F.GETFL);
+    _ = c.fcntl(fd, c.F.SETFL, flags & ~@as(c_int, @bitCast(c.O{ .NONBLOCK = true })));
+    _ = c.setsockopt(fd, c.IPPROTO.TCP, c.TCP.NODELAY, std.mem.asBytes(&one), @sizeOf(c_int));
+    return fd;
 }
 
 /// One-way channel between threads of this process: a pipe, or on Windows a loopback socket pair.

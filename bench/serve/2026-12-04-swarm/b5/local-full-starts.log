@@ -1,0 +1,23 @@
+caps set to 3800 MB
+11:12:52 +8s idle done: 428 units, 2.86 GB moved in 1 step: 2.75 GB from peers, 0.00 GB from the dashboard, 0.11 GB from Hugging Face; 0 failed a check and came from another source
+caps set to 1900 MB
+11:13:03 +6s idle done: 428 units, 2.86 GB moved in 1 step: 0.82 GB from peers, 1.94 GB from the dashboard, 0.11 GB from Hugging Face; 0 failed a check and came from another source
+=== n2
+move olmoe-1b-7b-0924-instruct-q8_0.gguf: fetching 299 units, 1.99 GB, from 1 peer, the dashboard or Hugging Face
+move olmoe-1b-7b-0924-instruct-q8_0.gguf: peer n1: tcp via 192.168.101.61:47341
+move olmoe-1b-7b-0924-instruct-q8_0.gguf: hashing the new share's 10 pieces
+move olmoe-1b-7b-0924-instruct-q8_0.gguf: prepared: 0.00 GB from peers, 1.94 GB from the dashboard, 0.05 GB from Hugging Face, 0 units failed a check
+move olmoe-1b-7b-0924-instruct-q8_0.gguf: committed: rank 2 of 4, 1.99 GB held, 0.00 GB freed
+peer-paths: n1 tcp 99000000000
+=== n3
+move olmoe-1b-7b-0924-instruct-q8_0.gguf: fetching 131 units, 0.87 GB, from 1 peer, the dashboard or Hugging Face
+move olmoe-1b-7b-0924-instruct-q8_0.gguf: peer n1: tcp blocked; reverse via dialed back
+move olmoe-1b-7b-0924-instruct-q8_0.gguf: peer n1: the remembered reverse way did not link; trying every way again
+move olmoe-1b-7b-0924-instruct-q8_0.gguf: peer n1: tcp blocked; reverse via dialed back
+move olmoe-1b-7b-0924-instruct-q8_0.gguf: peer n1: measured udp 729 MB/s, reverse 50 MB/s, every link now uses udp
+move olmoe-1b-7b-0924-instruct-q8_0.gguf: peer n1: udp via 127.0.0.1:47341
+move olmoe-1b-7b-0924-instruct-q8_0.gguf: peer n1: udp via 192.168.197.12:47341
+move olmoe-1b-7b-0924-instruct-q8_0.gguf: hashing the new share's 6 pieces
+move olmoe-1b-7b-0924-instruct-q8_0.gguf: prepared: 0.82 GB from peers, 0.00 GB from the dashboard, 0.05 GB from Hugging Face, 0 units failed a check
+move olmoe-1b-7b-0924-instruct-q8_0.gguf: committed: rank 3 of 4, 0.87 GB held, 0.00 GB freed
+peer-paths: n1 udp 729035920

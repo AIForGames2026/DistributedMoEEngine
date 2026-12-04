@@ -1,0 +1,39 @@
+node: wsl, engine /home/luke/tfs-scratch/out59/bin/tfswarm, models in /home/luke/t59/wsl/models, dashboard 172.26.64.1:47390
+node: serving share pieces to peers on port 47322
+node: linked to the dashboard as wsl
+share olmoe-1b-7b-0924-instruct-q8_0.gguf: rank 1 of 4, 2.09 GB to fetch from Hugging Face
+share olmoe-1b-7b-0924-instruct-q8_0.gguf: fetching 2.09 GB from Hugging Face
+share olmoe-1b-7b-0924-instruct-q8_0.gguf: fetching 2.09 GB from Hugging Face, with 1 helper on this network
+share olmoe-1b-7b-0924-instruct-q8_0.gguf: helper dashboard: tcp via 172.26.64.1:47391
+node: peer dashboard linked from 172.26.64.1
+node: peer dashboard linked from 172.26.64.1
+node: peer dashboard linked from 172.26.64.1
+node: peer dashboard linked from 172.26.64.1
+share olmoe-1b-7b-0924-instruct-q8_0.gguf: 1.39 GB from Hugging Face
+share olmoe-1b-7b-0924-instruct-q8_0.gguf: 0.71 GB from dashboard
+share olmoe-1b-7b-0924-instruct-q8_0.gguf: fetched 2.09 GB
+share olmoe-1b-7b-0924-instruct-q8_0.gguf: hashing each piece and indexing this rank's experts
+share olmoe-1b-7b-0924-instruct-q8_0.gguf: verified: 2.09 GB held on disk
+move olmoe-1b-7b-0924-instruct-q8_0.gguf: fetching 0 units, 0.00 GB, from 3 peers, the dashboard or Hugging Face
+move olmoe-1b-7b-0924-instruct-q8_0.gguf: hashing the new share's 11 pieces
+node: peer win linked from 172.26.64.1:47323 over UDP
+move olmoe-1b-7b-0924-instruct-q8_0.gguf: prepared: 0.00 GB from peers, 0.00 GB from the dashboard, 0.00 GB from Hugging Face, 0 units failed a check
+move olmoe-1b-7b-0924-instruct-q8_0.gguf: committed: rank 2 of 3, 2.09 GB held, 0.00 GB freed
+move olmoe-1b-7b-0924-instruct-q8_0.gguf: fetching 0 units, 0.00 GB, from 2 peers, the dashboard or Hugging Face
+move olmoe-1b-7b-0924-instruct-q8_0.gguf: hashing the new share's 11 pieces
+move olmoe-1b-7b-0924-instruct-q8_0.gguf: prepared: 0.00 GB from peers, 0.00 GB from the dashboard, 0.00 GB from Hugging Face, 0 units failed a check
+move olmoe-1b-7b-0924-instruct-q8_0.gguf: committed: rank 3 of 4, 2.09 GB held, 0.00 GB freed
+node: link to the dashboard ended: LinkClosed
+node: linked to the dashboard as wsl
+move olmoe-1b-7b-0924-instruct-q8_0.gguf: fetching 0 units, 0.00 GB, from 3 peers, the dashboard or Hugging Face
+move olmoe-1b-7b-0924-instruct-q8_0.gguf: hashing the new share's 11 pieces
+move olmoe-1b-7b-0924-instruct-q8_0.gguf: prepared: 0.00 GB from peers, 0.00 GB from the dashboard, 0.00 GB from Hugging Face, 0 units failed a check
+move olmoe-1b-7b-0924-instruct-q8_0.gguf: committed: rank 2 of 3, 2.09 GB held, 0.00 GB freed
+=== restarted with the trial fix
+node: wsl, engine /home/luke/tfs-scratch/out59/bin/tfswarm, models in /home/luke/t59/wsl/models, dashboard 172.26.64.1:47390
+node: serving share pieces to peers on port 47322
+node: linked to the dashboard as wsl
+move olmoe-1b-7b-0924-instruct-q8_0.gguf: fetching 0 units, 0.00 GB, from 2 peers, the dashboard or Hugging Face
+move olmoe-1b-7b-0924-instruct-q8_0.gguf: hashing the new share's 11 pieces
+move olmoe-1b-7b-0924-instruct-q8_0.gguf: prepared: 0.00 GB from peers, 0.00 GB from the dashboard, 0.00 GB from Hugging Face, 0 units failed a check
+move olmoe-1b-7b-0924-instruct-q8_0.gguf: committed: rank 3 of 4, 2.09 GB held, 0.00 GB freed

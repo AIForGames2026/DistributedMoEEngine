@@ -1,0 +1,22 @@
+== one request of 16 MB
+total 0.02 GB in 0.8s, 22.0 MB/s
+== one request of 64 MB
+total 0.07 GB in 1.3s, 51.7 MB/s
+== one request of 128 MB
+total 0.13 GB in 1.5s, 89.9 MB/s
+== one request of 256 MB
+total 0.27 GB in 2.9s, 91.4 MB/s
+== one request of 512 MB
+total 0.54 GB in 4.9s, 109.5 MB/s
+== one request of 768 MB
++  5.0s 0.50 GB, 100.3 MB/s
+total 0.81 GB in 7.6s, 106.0 MB/s
+== one request of 1024 MB
++  5.0s 0.50 GB, 99.8 MB/s
+total 1.07 GB in 9.9s, 108.8 MB/s
+== one request of 1100 MB
++  5.0s 0.50 GB, 100.8 MB/s
++ 10.0s 1.09 GB, 117.9 MB/s
+== one request of 1536 MB
++  5.0s 0.50 GB, 99.5 MB/s
++ 10.0s 1.09 GB, 118.5 MB/s

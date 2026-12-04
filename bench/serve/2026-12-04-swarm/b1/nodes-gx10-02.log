@@ -1,0 +1,18 @@
+== n1
+node: n1, engine /home/admin/lukehinojosa/src/engine/zig-out-57/bin/tfswarm, models in /home/admin/lukehinojosa/t59/n1/models, dashboard 127.0.0.1:47390
+node: serving share pieces to peers on port 47320
+node: linked to the dashboard as n1
+share olmoe-1b-7b-0924-instruct-q8_0.gguf: rank 1 of 4, 2.09 GB to fetch from Hugging Face
+share olmoe-1b-7b-0924-instruct-q8_0.gguf: fetching 2.09 GB from Hugging Face
+share olmoe-1b-7b-0924-instruct-q8_0.gguf: fetched 2.09 GB
+share olmoe-1b-7b-0924-instruct-q8_0.gguf: hashing each piece and indexing this rank's experts
+share olmoe-1b-7b-0924-instruct-q8_0.gguf: verified: 2.09 GB held on disk
+== n2
+node: n2, engine /home/admin/lukehinojosa/src/engine/zig-out-57/bin/tfswarm, models in /home/admin/lukehinojosa/t59/n2/models, dashboard 127.0.0.1:47390
+node: serving share pieces to peers on port 47321
+node: linked to the dashboard as n2
+share olmoe-1b-7b-0924-instruct-q8_0.gguf: rank 2 of 4, 2.09 GB to fetch from Hugging Face
+share olmoe-1b-7b-0924-instruct-q8_0.gguf: fetching 2.09 GB from Hugging Face
+share olmoe-1b-7b-0924-instruct-q8_0.gguf: fetched 2.09 GB
+share olmoe-1b-7b-0924-instruct-q8_0.gguf: hashing each piece and indexing this rank's experts
+share olmoe-1b-7b-0924-instruct-q8_0.gguf: verified: 2.09 GB held on disk

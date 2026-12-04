@@ -1,0 +1,2 @@
+tcp 127.0.0.1:47597 streams=1 bytes=1073741824 seconds=1.33 MB/s=808.8
+tcp 127.0.0.1:47597 streams=8 bytes=1073741824 seconds=1.02 MB/s=1053.1

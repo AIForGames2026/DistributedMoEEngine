@@ -1,0 +1,12 @@
+node: wsl, engine /home/luke/tfs-scratch/out59/bin/tfswarm, models in /home/luke/t59/wsl/models, dashboard 172.26.64.1:47390
+node: serving share pieces to peers on port 47322
+node: linked to the dashboard as wsl
+move olmoe-1b-7b-0924-instruct-q8_0.gguf: fetching 0 units, 0.00 GB, from 2 peers, the dashboard or Hugging Face
+move olmoe-1b-7b-0924-instruct-q8_0.gguf: hashing the new share's 11 pieces
+move olmoe-1b-7b-0924-instruct-q8_0.gguf: prepared: 0.00 GB from peers, 0.00 GB from the dashboard, 0.00 GB from Hugging Face, 0 units failed a check
+move olmoe-1b-7b-0924-instruct-q8_0.gguf: committed: rank 3 of 4, 2.09 GB held, 0.00 GB freed
+move olmoe-1b-7b-0924-instruct-q8_0.gguf: fetching 0 units, 0.00 GB, from 3 peers, the dashboard or Hugging Face
+move olmoe-1b-7b-0924-instruct-q8_0.gguf: hashing the new share's 11 pieces
+move olmoe-1b-7b-0924-instruct-q8_0.gguf: prepared: 0.00 GB from peers, 0.00 GB from the dashboard, 0.00 GB from Hugging Face, 0 units failed a check
+move olmoe-1b-7b-0924-instruct-q8_0.gguf: committed: rank 2 of 3, 2.09 GB held, 0.00 GB freed
+node: forgot every peer's remembered way; the next moves try every way

@@ -236,6 +236,10 @@ pub fn main(init: std.process.Init) !void {
         {
             return node_agent.main(init.gpa, all.items[2..]);
         }
+        if (all.items.len >= 2 and std.mem.eql(u8, all.items[1], "udp-bench"))
+        {
+            return @import("udp_bench.zig").main(init.gpa, all.items[2..]);
+        }
         if (all.items.len >= 2 and std.mem.eql(u8, all.items[1], "setup"))
         {
             return @import("setup.zig").main(init.gpa, all.items[2..]);

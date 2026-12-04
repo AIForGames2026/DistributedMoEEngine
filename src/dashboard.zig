@@ -28,6 +28,7 @@
 //!   POST /api/shares             {"repo", "revision", "file", "nodes", "source"}  (signed in, TASK-55)
 //!   POST /api/shares/verify      runs the share's relay again    (signed in)
 //!   POST /api/shares/rebalance   {"model", "nodes", "dry"}       (signed in, TASK-57)
+//!   POST /api/peers/refresh      every node forgets its peer ways (signed in, TASK-59)
 //!   GET  /live, /telemetry       the router's live diagram       (signed in)
 //!   GET  /api/settings, POST /api/settings, POST /api/restart  (signed in, TASK-44)
 //!   POST /api/login-link         a one-time sign-in link        (admin token, not from a page)
@@ -58,6 +59,8 @@ const loader = @import("loader.zig");
 const placement = @import("placement.zig");
 const move = @import("move.zig");
 const rebalance = @import("rebalance.zig");
+const udp = @import("udp.zig");
+const netaddr = @import("netaddr.zig");
 const build_options = @import("build_options");
 
 const page_html = @embedFile("dashboard.html");
@@ -75,6 +78,8 @@ const Options = struct {
     addr: u32 = @bitCast([4]u8{ 127, 0, 0, 1 }),
     port: u16 = 8080,
     node_port: u16 = node_agent.default_port,
+    /// Where nodes on this machine's network link to have the dashboard fetch for them; null is the node port plus one, 0 is off.
+    peer_port: ?u16 = null,
     token_file: []const u8 = "dashboard.token",
     secret_file: []const u8 = "node.secret",
     api_key_file: ?[]const u8 = null,
@@ -111,6 +116,9 @@ const Node = struct {
     rtt_us: u32 = 0,
     /// Units it sent with its last seal answer (TASK-57), packed.
     units: std.ArrayList(u8) = .empty,
+    /// Where its UDP packets reach the dashboard from (TASK-59), 0 until it asks.
+    udp_ip: u32 = 0,
+    udp_port: u16 = 0,
 
     fn name(self: *const Node) []const u8
     {
@@ -242,7 +250,7 @@ var codes_mutex: plat.Mutex = .{};
 const code_ttl_ns = 60 * std.time.ns_per_s;
 
 const usage =
-    \\usage: tfswarm dashboard --models DIR [--listen [IP:]PORT] [--node-port P] [--token-file F]
+    \\usage: tfswarm dashboard --models DIR [--listen [IP:]PORT] [--node-port P] [--peer-port P] [--token-file F]
     \\                       [--node-secret-file F] [--api-key-file F] [--nodes-file F] [--engine PATH]
     \\                       [--router-port P] [--expert-port P] [--log-dir DIR]
     \\       tfswarm dashboard --settings FILE [options]
@@ -285,6 +293,10 @@ pub fn main(gpa: std.mem.Allocator, args: []const []const u8) !void
         else if (std.mem.eql(u8, k, "--node-port"))
         {
             opts.node_port = try std.fmt.parseInt(u16, v, 10);
+        }
+        else if (std.mem.eql(u8, k, "--peer-port"))
+        {
+            opts.peer_port = try std.fmt.parseInt(u16, v, 10);
         }
         else if (std.mem.eql(u8, k, "--token-file"))
         {
@@ -356,6 +368,7 @@ pub fn main(gpa: std.mem.Allocator, args: []const []const u8) !void
     const log_z = try gpa.dupeSentinel(u8, opts.log_dir, 0);
     defer gpa.free(log_z);
     plat.makeDir(log_z);
+    @import("peerlink.zig").memory_path = try std.fmt.allocPrint(gpa, "{s}/peer-paths", .{opts.log_dir});
     loadApproved(gpa);
     // A Hugging Face token for gated models stays here; the nodes never see it.
     const token_path = if (opts.settings_path) |sp| try settings_file.beside(gpa, sp, "hf.token") else "hf.token";
@@ -373,6 +386,34 @@ pub fn main(gpa: std.mem.Allocator, args: []const []const u8) !void
     const web_fd = try listenOn(opts.addr, opts.port);
     const node_fd = try listenOn(0, opts.node_port);
     _ = try std.Thread.spawn(.{}, nodeAccept, .{node_fd});
+    // Nodes ask on the same port number over UDP where their packets come from (TASK-59).
+    if (udp.Endpoint.open(opts.node_port, node_secret)) |ep|
+    {
+        ep.on_where = onWhere;
+        try ep.start();
+        // The dashboard's own moves dial peers over it too.
+        @import("peerlink.zig").endpoint = ep;
+    }
+    else |err|
+    {
+        std.debug.print("dashboard: no UDP on port {d} ({t}); nodes behind NAT cannot be punched through over UDP\n", .{ opts.node_port, err });
+    }
+    // A peer server, so the dashboard can fetch from Hugging Face for nodes on its network.
+    const pp = opts.peer_port orelse opts.node_port +% 1;
+    if (pp != 0)
+    {
+        if (sock.listenTcpShared(0, pp, 16, true)) |lfd|
+        {
+            const t = try std.Thread.spawn(.{}, move.servePeers, .{ lfd, opts.models, node_secret });
+            t.detach();
+            dash_peer_port = pp;
+            std.debug.print("dashboard: helping nodes on this network fetch from Hugging Face on port {d}\n", .{pp});
+        }
+        else |err|
+        {
+            std.debug.print("dashboard: cannot listen for peers on port {d} ({t}); the dashboard will not help nodes fetch\n", .{ pp, err });
+        }
+    }
     _ = try std.Thread.spawn(.{}, webAccept, .{web_fd});
     var ip: [16]u8 = undefined;
     std.debug.print("dashboard: http://{s}:{d}/ (sign in with the token in {s}); node agents link on port {d} with the secret in {s}; engine {s}\n", .{
@@ -560,6 +601,12 @@ fn nodeConn(fd: sock.Fd, addr: u32) void
             state.unlock();
             continue;
         }
+        if (f.?.kind == .meet)
+        {
+            state.unlock();
+            forwardMeet(name, f.?.body);
+            continue;
+        }
         if (f.?.kind == .want and validJson(f.?.body))
         {
             state.unlock();
@@ -617,6 +664,97 @@ fn nodeConn(fd: sock.Fd, addr: u32) void
     std.debug.print("dashboard: node {s} went offline ({s})\n", .{ name, why });
 }
 
+fn onWhere(name: []const u8, from: udp.Addr) void
+{
+    if (!auth.validName(name))
+    {
+        return;
+    }
+    state.lock();
+    defer state.unlock();
+    const n = state.find(name) orelse return;
+    if (n.conn == null)
+    {
+        return;
+    }
+    n.udp_ip = from.ip;
+    n.udp_port = from.port;
+}
+
+/// A node asks for help reaching a peer (TASK-59): the peer is told who, where, and how.
+fn forwardMeet(from: []const u8, body: []const u8) void
+{
+    var arena: std.heap.ArenaAllocator = .init(gpa_global);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const M = struct { peer: []const u8, mode: []const u8 };
+    const m = std.json.parseFromSliceLeaky(M, a, body, .{ .ignore_unknown_fields = true }) catch return;
+    const modes = [_][]const u8{ "udp", "reverse", "punch" };
+    var known = false;
+    for (modes) |x|
+    {
+        known = known or std.mem.eql(u8, x, m.mode);
+    }
+    if (!known or !auth.validName(m.peer) or std.mem.eql(u8, m.peer, from))
+    {
+        return;
+    }
+    var out: std.ArrayList(u8) = .empty;
+    {
+        state.lock();
+        defer state.unlock();
+        const n = state.find(from) orelse return;
+        const r = reportOf(a, from) orelse return;
+        if (!n.approved or r.peer_port == 0)
+        {
+            return;
+        }
+        var ib: [16]u8 = undefined;
+        out.appendSlice(a, "{\"name\":") catch return;
+        proc.jsonString(a, &out, from) catch return;
+        out.print(a, ",\"mode\":\"{s}\",\"port\":{d},\"public\":\"{s}\"", .{ m.mode, r.peer_port, proc.formatIp4(n.addr, &ib) }) catch return;
+        writeAddrs(a, &out, n, r) catch return;
+        out.append(a, '}') catch return;
+    }
+    sendTo(m.peer, .meet, out.items) catch {};
+}
+
+/// A node's own addresses, its UDP address and its Tailscale address, for peers (TASK-59).
+fn writeAddrs(a: std.mem.Allocator, out: *std.ArrayList(u8), n: *const Node, r: Report) !void
+{
+    try out.appendSlice(a, ",\"addrs\":[");
+    var ts: []const u8 = "";
+    var k: usize = 0;
+    for (r.addrs) |t|
+    {
+        const ip = tcp.parseIp4(t) catch continue;
+        if (netaddr.isTailscale(ip))
+        {
+            ts = t;
+        }
+        try out.print(a, "{s}\"{s}\"", .{ if (k == 0) "" else ",", t });
+        k += 1;
+    }
+    try out.append(a, ']');
+    if (ts.len == 0)
+    {
+        if (r.advertise) |adv|
+        {
+            const ip = tcp.parseIp4(adv) catch 0;
+            if (netaddr.isTailscale(ip))
+            {
+                ts = adv;
+            }
+        }
+    }
+    try out.print(a, ",\"ts\":\"{s}\"", .{ts});
+    if (n.udp_ip != 0)
+    {
+        var ib: [16]u8 = undefined;
+        try out.print(a, ",\"udp\":\"{s}:{d}\"", .{ proc.formatIp4(n.udp_ip, &ib), n.udp_port });
+    }
+}
+
 fn validJson(body: []const u8) bool
 {
     var arena: std.heap.ArenaAllocator = .init(gpa_global);
@@ -637,6 +775,9 @@ const Report = struct {
     tiers: proc.Tiers = .{},
     limits: node_agent.Limits = .{},
     peer_port: u16 = 0,
+    addrs: []const []const u8 = &.{},
+    nets: []const []const u8 = &.{},
+    gateway: []const u8 = "",
     move_job: ?MoveReport = null,
 };
 
@@ -887,6 +1028,10 @@ fn handle(a: std.mem.Allocator, fd: sock.Fd) !void
     if (std.mem.eql(u8, path, "/api/shares/rebalance"))
     {
         return startRebalance(a, fd, body);
+    }
+    if (std.mem.eql(u8, path, "/api/peers/refresh"))
+    {
+        return refreshPaths(a, fd);
     }
     if (std.mem.eql(u8, path, "/api/restart"))
     {
@@ -2717,6 +2862,8 @@ fn shareSteps(run: *ShareRun, revision: []const u8, file: []const u8) !void
             return err;
         };
         j.token = hf_token;
+        j.secret = node_secret;
+        j.name = "dashboard";
         state.lock();
         run.local = j;
         state.unlock();
@@ -2738,10 +2885,7 @@ fn shareSteps(run: *ShareRun, revision: []const u8, file: []const u8) !void
     try waitStarted(run);
     if (via_dashboard)
     {
-        for (run.nodes, 1..) |name, r|
-        {
-            try pushPieces(run, name, p.pieces[r], local_whole);
-        }
+        try pushAll(run, p.pieces, local_whole);
     }
     try waitPhase(run, .fetched, "fetching");
     try checkAndSeal(run);
@@ -2892,7 +3036,12 @@ fn commandJson(a: std.mem.Allocator, run: *ShareRun, r: u16, source: []const u8)
     {
         try out.print(a, "{s}[{d},{d},{d}]", .{ if (i == 0) "" else ",", pc.file, pc.offset, pc.len });
     }
-    try out.appendSlice(a, "]}");
+    try out.appendSlice(a, "]");
+    if (std.mem.eql(u8, source, "hf"))
+    {
+        try out.print(a, ",\"helpers\":{s}", .{try helpersJson(a, run, r)});
+    }
+    try out.append(a, '}');
     return out.items;
 }
 
@@ -3034,6 +3183,40 @@ fn waitPhase(run: *ShareRun, want: share_node.Phase, doing: []const u8) !void
 }
 
 /// Sends a node its pieces: from the dashboard's whole copy, or fetched from Hugging Face with the token.
+/// Pushes every node its pieces at once, so a node on a fast path does not wait behind a slow one (TASK-59).
+fn pushAll(run: *ShareRun, pieces: []const []const share.Piece, local_whole: bool) !void
+{
+    const gpa = gpa_global;
+    const threads = try gpa.alloc(?std.Thread, run.nodes.len);
+    defer gpa.free(threads);
+    const results = try gpa.alloc(anyerror!void, run.nodes.len);
+    defer gpa.free(results);
+    for (run.nodes, 1.., threads, results) |name, r, *t, *res|
+    {
+        res.* = {};
+        t.* = std.Thread.spawn(.{}, pushOne, .{ run, name, pieces[r], local_whole, res }) catch |err| blk: {
+            res.* = err;
+            break :blk null;
+        };
+    }
+    for (threads) |t|
+    {
+        if (t) |th|
+        {
+            th.join();
+        }
+    }
+    for (results) |res|
+    {
+        try res;
+    }
+}
+
+fn pushOne(run: *ShareRun, name: []const u8, pieces: []const share.Piece, local_whole: bool, result: *anyerror!void) void
+{
+    result.* = pushPieces(run, name, pieces, local_whole);
+}
+
 fn pushPieces(run: *ShareRun, name: []const u8, pieces: []const share.Piece, local_whole: bool) !void
 {
     var arena: std.heap.ArenaAllocator = .init(gpa_global);
@@ -3279,10 +3462,7 @@ fn checkAndSeal(run: *ShareRun) !void
         }
         if (run.proxy)
         {
-            for (run.nodes, 1..) |name, r|
-            {
-                try pushPieces(run, name, run.plan.?.pieces[r], false);
-            }
+            try pushAll(run, run.plan.?.pieces, false);
         }
         try waitPhase(run, .checked, "checking");
         var replaced: u64 = 0;
@@ -3514,13 +3694,16 @@ fn wantMain(name: []u8, body: []u8) void
     var arena: std.heap.ArenaAllocator = .init(gpa_global);
     defer arena.deinit();
     const a = arena.allocator();
+    // A node keeps several `want`s in flight, and the id says which one an answer ends.
+    const Id = struct { id: u16 = 0 };
+    const id = (std.json.parseFromSliceLeaky(Id, a, body, .{ .ignore_unknown_fields = true }) catch Id{}).id;
+    var buf: [128]u8 = undefined;
     serveWant(a, name, body) catch |err|
     {
-        var buf: [96]u8 = undefined;
-        sendTo(name, .answer, std.fmt.bufPrint(&buf, "{{\"kind\":\"want\",\"error\":\"{t}\"}}", .{err}) catch "{}") catch {};
+        sendTo(name, .answer, std.fmt.bufPrint(&buf, "{{\"kind\":\"want\",\"id\":{d},\"error\":\"{t}\"}}", .{ id, err }) catch "{}") catch {};
         return;
     };
-    sendTo(name, .answer, "{\"kind\":\"want\",\"ok\":true}") catch {};
+    sendTo(name, .answer, std.fmt.bufPrint(&buf, "{{\"kind\":\"want\",\"id\":{d},\"ok\":true}}", .{id}) catch "{}") catch {};
 }
 
 fn serveWant(a: std.mem.Allocator, name: []const u8, body: []const u8) !void
@@ -3559,6 +3742,32 @@ fn serveWant(a: std.mem.Allocator, name: []const u8, body: []const u8) !void
     var fw: Forward = .{ .name = name, .file = w.file, .at = w.offset, .frame = frame };
     _ = try fetch.get(a, url, .{ .offset = w.offset, .len = w.len }, hf_token, .{ .ctx = &fw, .write = Forward.write });
     try fw.flush();
+}
+
+/// Has this dashboard and every online node forget its peers' remembered ways, so the next moves try every way.
+fn refreshPaths(a: std.mem.Allocator, fd: sock.Fd) !void
+{
+    @import("peerlink.zig").forgetAll();
+    var names: std.ArrayList([]const u8) = .empty;
+    state.lock();
+    for (&state.nodes) |*n|
+    {
+        if (n.name_len > 0 and n.approved and n.conn != null)
+        {
+            names.append(a, a.dupe(u8, n.name()) catch continue) catch continue;
+        }
+    }
+    state.unlock();
+    var sent: usize = 0;
+    for (names.items) |name|
+    {
+        sendTo(name, .paths, "{}") catch continue;
+        sent += 1;
+    }
+    var t: [16]u8 = undefined;
+    std.debug.print("{s} dashboard: told {d} node{s} to forget their peers' remembered ways\n", .{ stamp(&t), sent, if (sent == 1) "" else "s" });
+    var buf: [64]u8 = undefined;
+    return sendSimple(fd, 200, "application/json", std.fmt.bufPrint(&buf, "{{\"ok\":true,\"nodes\":{d}}}", .{sent}) catch "{}", "");
 }
 
 /// What `POST /api/shares/rebalance` asks for: the shared model, and its nodes after (default the same).
@@ -4039,6 +4248,132 @@ fn rebalanceMain(rb: *Rebalance) void
     state.unlock();
 }
 
+/// A peer source for the ladder (TASK-59): every way to reach node `name`, or false if it serves no peers; call with the lock held.
+fn writeSource(a: std.mem.Allocator, out: *std.ArrayList(u8), name: []const u8, first: bool) !bool
+{
+    const addr = peerAddr(a, name) orelse return false;
+    const n = state.find(name) orelse return false;
+    try out.appendSlice(a, if (first) "{\"name\":" else ",{\"name\":");
+    try proc.jsonString(a, out, name);
+    var ib: [16]u8 = undefined;
+    try out.print(a, ",\"host\":\"{s}\",\"port\":{d},\"public\":\"{s}\"", .{ addr.host, addr.port, proc.formatIp4(n.addr, &ib) });
+    if (reportOf(a, name)) |r|
+    {
+        try writeAddrs(a, out, n, r);
+    }
+    try out.append(a, '}');
+    return true;
+}
+
+/// The port the dashboard's peer server listens on, or 0 when it has none.
+var dash_peer_port: u16 = 0;
+
+/// The dashboard's address that a node on network `m` reaches it at, or null if none is on it.
+fn selfAddrFor(self: netaddr.Net, m: netaddr.Net) ?u32
+{
+    for (self.ifs) |i|
+    {
+        if (i.ip == m.gw)
+        {
+            return i.ip;
+        }
+    }
+    for (self.ifs) |i|
+    {
+        for (m.ifs) |j|
+        {
+            if (j.mask != 0 and i.ip & j.mask == j.ip & j.mask and !netaddr.isLoopback(i.ip))
+            {
+                return i.ip;
+            }
+        }
+    }
+    return null;
+}
+
+/// A node's network as it reports it, for grouping nodes on one network (TASK-59).
+fn netOf(a: std.mem.Allocator, n: *const Node, r: Report) !netaddr.Net
+{
+    var ifs: std.ArrayList(netaddr.Iface) = .empty;
+    for (r.nets) |t|
+    {
+        if (netaddr.parseNet(t)) |i|
+        {
+            try ifs.append(a, i);
+        }
+    }
+    // A node seen from loopback is on the dashboard's machine (or behind a local relay), so its address says nothing.
+    return .{ .gw = tcp.parseIp4(r.gateway) catch 0, .ifs = ifs.items, .seen = if (netaddr.isLoopback(n.addr)) 0 else n.addr };
+}
+
+/// The dashboard machine's own network; it sees itself from its address on the gateway's subnet.
+fn selfNet(a: std.mem.Allocator) !netaddr.Net
+{
+    const ifs = try netaddr.list(a);
+    const gw = netaddr.gateway(a);
+    var seen: u32 = 0;
+    for (ifs) |i|
+    {
+        if (i.mask != 0 and i.ip & i.mask == gw & i.mask)
+        {
+            seen = i.ip;
+        }
+    }
+    return .{ .gw = gw, .ifs = ifs, .seen = seen };
+}
+
+/// Nodes on rank `r`'s network that serve peers, to fetch from Hugging Face for it (TASK-59).
+fn helpersJson(a: std.mem.Allocator, run: *ShareRun, r: u16) ![]const u8
+{
+    var out: std.ArrayList(u8) = .empty;
+    try out.append(a, '[');
+    // A gated model needs the dashboard's token, which helpers do not have.
+    if (!run.proxy)
+    {
+        state.lock();
+        defer state.unlock();
+        const own: []const u8 = if (r == 0) "" else run.nodes[r - 1];
+        const mine: ?netaddr.Net = if (r == 0) try selfNet(a) else blk: {
+            const n = state.find(own) orelse break :blk null;
+            const rep_ = reportOf(a, own) orelse break :blk null;
+            break :blk try netOf(a, n, rep_);
+        };
+        if (mine) |m|
+        {
+            var k: usize = 0;
+            // The dashboard helps too when it serves peers and shares the rank's network.
+            const me = try selfNet(a);
+            if (r != 0 and dash_peer_port != 0 and netaddr.sameNetwork(me, m))
+            {
+                if (selfAddrFor(me, m)) |ip|
+                {
+                    var ib: [16]u8 = undefined;
+                    try out.print(a, "{{\"name\":\"dashboard\",\"host\":\"{s}\",\"port\":{d}}}", .{ proc.formatIp4(ip, &ib), dash_peer_port });
+                    k += 1;
+                }
+            }
+            for (&state.nodes) |*n|
+            {
+                if (n.name_len == 0 or !n.approved or n.conn == null or std.mem.eql(u8, n.name(), own))
+                {
+                    continue;
+                }
+                const rep_ = reportOf(a, n.name()) orelse continue;
+                if (!netaddr.sameNetwork(m, try netOf(a, n, rep_)))
+                {
+                    continue;
+                }
+                if (try writeSource(a, &out, n.name(), k == 0))
+                {
+                    k += 1;
+                }
+            }
+        }
+    }
+    try out.append(a, ']');
+    return out.items;
+}
+
 /// Where a node's peer server is reached, if it serves; call with the lock held.
 fn peerAddr(a: std.mem.Allocator, name: []const u8) ?struct { host: []const u8, port: u16 }
 {
@@ -4092,11 +4427,11 @@ fn rebalanceSteps(rb: *Rebalance) !void
             {
                 continue;
             }
-            const addr = peerAddr(a, name) orelse continue;
+            if (!try writeSource(a, &src_json, name, sources.items.len == 0))
+            {
+                continue;
+            }
             src_of[h] = @intCast(sources.items.len);
-            try src_json.appendSlice(a, if (sources.items.len == 0) "{\"name\":" else ",{\"name\":");
-            try proc.jsonString(a, &src_json, name);
-            try src_json.print(a, ",\"host\":\"{s}\",\"port\":{d}}}", .{ addr.host, addr.port });
             try sources.append(a, @intCast(h));
         }
         state.unlock();

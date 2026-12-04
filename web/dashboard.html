@@ -128,6 +128,8 @@ main.single { grid-template-columns: minmax(0, 1fr); max-width: 760px; }
           <tbody id="nodes"></tbody>
         </table>
       </div>
+      <p class="muted" style="margin-top:8px">Each node remembers the fastest way to reach each peer and tries every way again once a day.
+        <button class="small" id="refreshpaths" type="button">Refresh peer paths</button> <span id="pathsnote"></span></p>
       <details id="addnode">
         <summary>Add a node</summary>
         <p class="muted">On a Windows PC, run <span class="mono">tfswarm-operator.exe</span>, choose "Join a dashboard", enter this machine's address and paste the node secret (Settings, "Copy node secret"). On Linux, copy the node secret file over and start the agent:</p>

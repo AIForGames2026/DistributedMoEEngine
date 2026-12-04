@@ -6,11 +6,21 @@
 const std = @import("std");
 const share = @import("share.zig");
 const fetch = @import("fetch.zig");
+const swarm = @import("swarm.zig");
+/// Hugging Face requests in flight for a share, and the bytes each asks for (TASK-59).
+const hf_workers = 8;
+const hf_slice: u64 = 8 << 20;
 const mf = @import("model_file.zig");
 const loader = @import("loader.zig");
 const proc = @import("proc.zig");
 const plat = @import("plat.zig");
 const placement = @import("placement.zig");
+const peerlink = @import("peerlink.zig");
+const auth = @import("auth.zig");
+const move = @import("move.zig");
+/// Links to each helper on the node's network, and the most helpers a share uses (TASK-59).
+const helper_workers = 4;
+const max_helpers = 16;
 
 /// One file of a model as the planner sees it.
 pub const PlanFile = struct {
@@ -371,7 +381,12 @@ pub const Command = struct {
     pieces: []const [3]u64,
     /// The placement's owner of each (layer, expert), as `placement.encodeOwners` writes them (TASK-56).
     owners: []const u8 = "",
+    /// Nodes on this node's network that fetch from Hugging Face for it (TASK-59).
+    helpers: []const peerlink.Source = &.{},
 };
+
+/// A range a helper supplied, so a bad one can be named at the check.
+const Supplied = struct { file: u32, offset: u64, len: u64, helper: u16 };
 
 pub const Phase = enum(u8) { fetching, fetched, checking, checked, sealing, verified, failed };
 
@@ -399,6 +414,13 @@ pub const Job = struct {
     message_len: usize = 0,
     /// The dashboard's Hugging Face token, used only by the dashboard's own jobs.
     token: ?[]const u8 = null,
+    helpers: []const peerlink.Source = &.{},
+    /// The node secret and this node's name, to link to helpers; helpers are skipped without them.
+    secret: []const u8 = "",
+    name: []const u8 = "",
+    supplied: std.ArrayList(Supplied) = .empty,
+    /// Bytes from each helper that differed from Hugging Face at the check.
+    blamed: []u64 = &.{},
 
     pub fn getPhase(self: *Job) Phase
     {
@@ -454,6 +476,20 @@ pub const Job = struct {
                 return error.BadCommand;
             }
         }
+        if (cmd.helpers.len > max_helpers)
+        {
+            return error.BadCommand;
+        }
+        for (cmd.helpers) |h|
+        {
+            if (!auth.validName(h.name))
+            {
+                return error.BadCommand;
+            }
+        }
+        self.helpers = cmd.helpers;
+        self.blamed = try a.alloc(u64, cmd.helpers.len);
+        @memset(self.blamed, 0);
         self.models = try a.dupe(u8, models);
         self.folder = cmd.folder;
         self.source = cmd.source;
@@ -562,37 +598,271 @@ pub const Job = struct {
 
     fn fetchAll(self: *Job) !void
     {
-        var arena: std.heap.ArenaAllocator = .init(std.heap.smp_allocator);
+        const gpa = std.heap.smp_allocator;
+        var arena: std.heap.ArenaAllocator = .init(gpa);
         defer arena.deinit();
+        const a = arena.allocator();
         self.say("fetching {d:.2} GB from Hugging Face", .{@as(f64, @floatFromInt(self.total)) / 1e9});
+        var ranges: std.ArrayList(share.Range) = .empty;
         for (self.rec.pieces) |p|
         {
-            _ = arena.reset(.retain_capacity);
-            const a = arena.allocator();
-            const u = try self.url(a, p.file);
-            var tries: usize = 0;
-            while (true) : (tries += 1)
+            try ranges.append(a, .{ .file = p.file, .offset = p.offset, .len = p.len });
+        }
+        const items = try swarm.slices(a, ranges.items, hf_slice);
+        if (items.len == 0)
+        {
+            return;
+        }
+        var src: HfSource = .{ .job = self };
+        defer src.deinit();
+        var sources: std.ArrayList(swarm.Source) = .empty;
+        try sources.append(a, .{ .name = "Hugging Face", .workers = hf_workers, .ctx = &src, .fetch = HfSource.fetchItem, .done = HfSource.workerDone });
+        // Helpers fetch from Hugging Face too and pass the bytes on over the local network.
+        const helpers = if (self.secret.len > 0) self.helpers else &.{};
+        const hs = try a.alloc(HelperSource, helpers.len);
+        defer for (hs) |*h|
+        {
+            h.deinit();
+        };
+        for (helpers, hs, 0..) |h, *x, i|
+        {
+            x.* = .{ .job = self, .index = @intCast(i) };
+            try sources.append(a, .{ .name = h.name, .workers = helper_workers, .ctx = x, .fetch = HelperSource.fetchItem, .done = HelperSource.workerDone });
+        }
+        if (helpers.len > 0)
+        {
+            self.say("fetching {d:.2} GB from Hugging Face, with {d} helper{s} on this network", .{ @as(f64, @floatFromInt(self.total)) / 1e9, helpers.len, if (helpers.len == 1) "" else "s" });
+        }
+        var sw = try swarm.Swarm.init(gpa, items, sources.items, .{ .ctx = self, .write = writeItem });
+        defer sw.deinit();
+        const result = sw.run();
+        for (sources.items, 0..) |so, k|
+        {
+            const st = sw.statOf(k);
+            std.debug.print("share {s}: {d:.2} GB from {s}\n", .{ self.rec.model, @as(f64, @floatFromInt(st.bytes)) / 1e9, so.name });
+        }
+        try result;
+    }
+
+    fn writeItem(ctx: *anyopaque, item: *const swarm.Item, data: []const u8, source: usize) anyerror!void
+    {
+        const self: *Job = @ptrCast(@alignCast(ctx));
+        // Source 0 is Hugging Face; the rest are helpers.
+        if (source > 0)
+        {
+            self.mutex.acquire();
+            defer self.mutex.release();
+            for (item.ranges) |r|
             {
-                const before = self.done.load(.monotonic);
-                var w: Writer = .{ .job = self, .file = p.file, .at = p.offset, .check = false };
-                const got = fetch.get(a, u, .{ .offset = p.offset, .len = p.len }, self.token, .{ .ctx = &w, .write = Writer.write });
-                if (got) |_|
+                try self.supplied.append(self.arena.allocator(), .{ .file = r.file, .offset = r.offset, .len = r.len, .helper = @intCast(source - 1) });
+            }
+        }
+        var at: usize = 0;
+        for (item.ranges) |r|
+        {
+            try self.out[r.file].writeAt(r.offset, data[at..][0..@intCast(r.len)]);
+            at += @intCast(r.len);
+        }
+        _ = self.done.fetchAdd(data.len, .monotonic);
+    }
+
+    /// Hugging Face as a swarm source: one open client per worker.
+    const HfSource = struct {
+        job: *Job,
+        clients: [hf_workers]?fetch.Client = @splat(null),
+
+        fn deinit(self: *HfSource) void
+        {
+            for (&self.clients) |*c|
+            {
+                if (c.*) |*cl|
                 {
-                    break;
+                    cl.deinit();
                 }
-                else |err|
+                c.* = null;
+            }
+        }
+
+        fn workerDone(ctx: *anyopaque, worker: u16) void
+        {
+            const self: *HfSource = @ptrCast(@alignCast(ctx));
+            if (self.clients[worker]) |*cl|
+            {
+                cl.deinit();
+            }
+            self.clients[worker] = null;
+        }
+
+        fn fetchItem(ctx: *anyopaque, worker: u16, item: *const swarm.Item, out: []u8, cancel: swarm.Cancel) anyerror!void
+        {
+            const self: *HfSource = @ptrCast(@alignCast(ctx));
+            if (self.clients[worker] == null)
+            {
+                self.clients[worker] = try fetch.Client.init();
+            }
+            var arena: std.heap.ArenaAllocator = .init(std.heap.smp_allocator);
+            defer arena.deinit();
+            const a = arena.allocator();
+            var at: usize = 0;
+            for (item.ranges) |r|
+            {
+                const u = try self.job.url(a, r.file);
+                var w: BufWriter = .{ .buf = out[at..][0..@intCast(r.len)], .cancel = cancel };
+                _ = try self.clients[worker].?.get(a, u, .{ .offset = r.offset, .len = r.len }, self.job.token, .{ .ctx = &w, .write = BufWriter.write });
+                at += @intCast(r.len);
+            }
+        }
+    };
+
+    /// A helper on this node's network as a swarm source: one peer link per worker (TASK-59).
+    const HelperSource = struct {
+        job: *Job,
+        index: u16,
+        peers: [helper_workers]?*peerlink.Peer = @splat(null),
+
+        fn deinit(self: *HelperSource) void
+        {
+            for (&self.peers) |*p|
+            {
+                if (p.*) |x|
                 {
-                    self.done.store(before, .monotonic);
-                    if (tries >= 3 or err == error.HostNotAllowed or err == error.NotFound or err == error.NotAuthorized)
+                    x.close(std.heap.smp_allocator);
+                }
+                p.* = null;
+            }
+        }
+
+        fn workerDone(ctx: *anyopaque, worker: u16) void
+        {
+            const self: *HelperSource = @ptrCast(@alignCast(ctx));
+            if (self.peers[worker]) |x|
+            {
+                x.close(std.heap.smp_allocator);
+            }
+            self.peers[worker] = null;
+        }
+
+        fn link(self: *HelperSource, worker: u16) !*peerlink.Peer
+        {
+            if (self.peers[worker]) |p|
+            {
+                return p;
+            }
+            const src = self.job.helpers[self.index];
+            var notes: peerlink.Notes = .{};
+            // The helper's speed is bound by Hugging Face, and TCP was never the slower way on a local network.
+            const p = peerlink.connect(std.heap.smp_allocator, src, self.job.secret, self.job.name, .tcp, &notes) catch
+                try peerlink.connect(std.heap.smp_allocator, src, self.job.secret, self.job.name, .udp, &notes);
+            if (worker == 0)
+            {
+                std.debug.print("share {s}: helper {s}: {s}\n", .{ self.job.rec.model, src.name, notes.text() });
+            }
+            self.peers[worker] = p;
+            return p;
+        }
+
+        fn fetchItem(ctx: *anyopaque, worker: u16, item: *const swarm.Item, out: []u8, cancel: swarm.Cancel) anyerror!void
+        {
+            const self: *HelperSource = @ptrCast(@alignCast(ctx));
+            const p = try self.link(worker);
+            self.getOver(p, item, out, cancel) catch |err|
+            {
+                // The link may be mid-answer, so it is let go.
+                HelperSource.workerDone(self, worker);
+                return err;
+            };
+        }
+
+        fn getOver(self: *HelperSource, p: *peerlink.Peer, item: *const swarm.Item, out: []u8, cancel: swarm.Cancel) !void
+        {
+            const job = self.job;
+            var arena: std.heap.ArenaAllocator = .init(std.heap.smp_allocator);
+            defer arena.deinit();
+            const a = arena.allocator();
+            var at: usize = 0;
+            for (item.ranges) |r|
+            {
+                const ask: move.Get = .{ .model = job.rec.model, .file = r.file, .offset = r.offset, .len = r.len, .hf = .{ .repo = job.rec.repo, .revision = job.rec.revision, .path = job.repo_paths[r.file] } };
+                try p.link.send(.get, try std.json.Stringify.valueAlloc(a, ask, .{}));
+                const dst = out[at..][0..@intCast(r.len)];
+                var got: u64 = 0;
+                while (true)
+                {
+                    // The helper waits on Hugging Face, so a slow start is allowed.
+                    const f = (try p.link.recv(30_000)) orelse return error.HelperTimeout;
+                    switch (f.kind)
                     {
-                        return err;
+                        .piece =>
+                        {
+                            got += try move.copyPiece(f.body, r, dst);
+                            if (cancel.cancelled())
+                            {
+                                return error.Cancelled;
+                            }
+                        },
+                        .answer =>
+                        {
+                            const Answer = struct { ok: bool = false, sha256: []const u8 = "" };
+                            const ans = std.json.parseFromSliceLeaky(Answer, a, f.body, .{ .ignore_unknown_fields = true, .allocate = .alloc_always }) catch return error.BadAnswer;
+                            if (!ans.ok or got != r.len)
+                            {
+                                return error.HelperFailed;
+                            }
+                            // The helper's hash of what Hugging Face sent it must match what arrived here.
+                            var want: [32]u8 = undefined;
+                            _ = std.fmt.hexToBytes(&want, ans.sha256) catch return error.BadAnswer;
+                            var d: [32]u8 = undefined;
+                            share.Sha256.hash(dst, &d, .{});
+                            if (!std.mem.eql(u8, &d, &want))
+                            {
+                                std.debug.print("share {s}: helper {s} sent bytes that do not match its own hash\n", .{ job.rec.model, job.helpers[self.index].name });
+                                return error.HelperHashMismatch;
+                            }
+                            break;
+                        },
+                        else => return error.BadFrame,
                     }
-                    self.say("retrying a piece after {t}", .{err});
-                    plat.sleepMs(2000);
                 }
+                at += @intCast(r.len);
+            }
+        }
+    };
+
+    /// Counts differing bytes at `offset` against the helper that supplied them, if one did.
+    fn blame(self: *Job, file: u32, offset: u64, diff: u64) void
+    {
+        self.mutex.acquire();
+        defer self.mutex.release();
+        for (self.supplied.items) |sp|
+        {
+            if (sp.file == file and offset >= sp.offset and offset < sp.offset + sp.len)
+            {
+                self.blamed[sp.helper] += diff;
+                return;
             }
         }
     }
+
+    const BufWriter = struct {
+        buf: []u8,
+        at: usize = 0,
+        cancel: swarm.Cancel,
+
+        fn write(ctx: *anyopaque, bytes: []const u8) anyerror!void
+        {
+            const self: *BufWriter = @ptrCast(@alignCast(ctx));
+            if (bytes.len > self.buf.len - self.at)
+            {
+                return error.TooLong;
+            }
+            @memcpy(self.buf[self.at..][0..bytes.len], bytes);
+            self.at += bytes.len;
+            if (self.cancel.cancelled())
+            {
+                return error.Cancelled;
+            }
+        }
+    };
 
     /// Writes (or with `check`, compares and repairs) bytes as they arrive.
     const Writer = struct {
@@ -635,6 +905,7 @@ pub const Job = struct {
                 }
                 try self.out[file].writeAt(offset + i, bytes[i..][0..n]);
                 _ = self.replaced.fetchAdd(diff, .monotonic);
+                self.blame(file, offset + i, diff);
             }
             i += n;
         }
@@ -793,7 +1064,16 @@ pub const Job = struct {
         {
             f.sync();
         }
-        self.say("checked every piece; {d} bytes differed and were replaced", .{self.replaced.load(.monotonic)});
+        var named: [160]u8 = undefined;
+        var w: std.Io.Writer = .fixed(&named);
+        for (self.blamed, 0..) |b, i|
+        {
+            if (b > 0)
+            {
+                w.print("; helper {s} sent {d} of them", .{ self.helpers[i].name, b }) catch {};
+            }
+        }
+        self.say("checked every piece; {d} bytes differed and were replaced{s}", .{ self.replaced.load(.monotonic), w.buffered() });
         self.setPhase(.checked);
     }
 

@@ -1,0 +1,116 @@
+=== n1
+node: n1, engine /home/admin/lukehinojosa/src/engine59/zig-out-59/bin/tfswarm, models in /home/admin/lukehinojosa/t59/n1/models, dashboard 184.171.155.166:47390
+node: serving share pieces to peers on port 47321
+node: linked to the dashboard as n1
+share olmoe-1b-7b-0924-instruct-q8_0.gguf: rank 2 of 4, 2.09 GB to fetch from Hugging Face
+share olmoe-1b-7b-0924-instruct-q8_0.gguf: fetching 2.09 GB from Hugging Face
+share olmoe-1b-7b-0924-instruct-q8_0.gguf: fetching 2.09 GB from Hugging Face, with 1 helper on this network
+node: peer n2 linked from 192.168.101.61
+node: peer n2 linked from 192.168.101.61
+node: peer n2 linked from 192.168.101.61
+node: peer n2 linked from 192.168.101.61
+share olmoe-1b-7b-0924-instruct-q8_0.gguf: helper n2: tcp via 192.168.101.61:47322
+share olmoe-1b-7b-0924-instruct-q8_0.gguf: 1.36 GB from Hugging Face
+share olmoe-1b-7b-0924-instruct-q8_0.gguf: 0.73 GB from n2
+share olmoe-1b-7b-0924-instruct-q8_0.gguf: fetched 2.09 GB
+share olmoe-1b-7b-0924-instruct-q8_0.gguf: hashing each piece and indexing this rank's experts
+share olmoe-1b-7b-0924-instruct-q8_0.gguf: verified: 2.09 GB held on disk
+node: dialed back to peer win at 184.171.155.166
+node: peer win linked from a connection this node dialed
+node: dialed back to peer win at 184.171.155.166
+node: peer win linked from a connection this node dialed
+node: dialed back to peer win at 184.171.155.166
+node: peer win linked from a connection this node dialed
+node: dialed back to peer win at 184.171.155.166
+node: peer win linked from a connection this node dialed
+move olmoe-1b-7b-0924-instruct-q8_0.gguf: fetching 314 units, 2.09 GB, from 2 peers, the dashboard or Hugging Face
+move olmoe-1b-7b-0924-instruct-q8_0.gguf: peer win: udp via 184.171.155.166:47323
+move olmoe-1b-7b-0924-instruct-q8_0.gguf: peer win: tcp via 184.171.155.166:47323
+move olmoe-1b-7b-0924-instruct-q8_0.gguf: peer win: measured udp 3 MB/s, every link now uses udp
+move olmoe-1b-7b-0924-instruct-q8_0.gguf: peer win: udp via 184.171.155.166:47323
+move olmoe-1b-7b-0924-instruct-q8_0.gguf: hashing the new share's 11 pieces
+move olmoe-1b-7b-0924-instruct-q8_0.gguf: prepared: 0.35 GB from peers, 0.00 GB from the dashboard, 1.74 GB from Hugging Face, 0 units failed a check
+move olmoe-1b-7b-0924-instruct-q8_0.gguf: committed: rank 1 of 4, 2.09 GB held, 0.00 GB freed
+node: link to the dashboard ended: LinkClosed
+node: linked to the dashboard as n1
+node: refused a peer link from 184.171.155.166:47323 over UDP: LinkClosed
+node: dialed back to peer win at 184.171.155.166
+node: peer win linked from a connection this node dialed
+node: dialed back to peer win at 184.171.155.166
+node: peer win linked from a connection this node dialed
+node: dialed back to peer win at 184.171.155.166
+node: peer win linked from a connection this node dialed
+node: dialed back to peer win at 184.171.155.166
+node: peer win linked from a connection this node dialed
+=== n2
+node: n2, engine /home/admin/lukehinojosa/src/engine59/zig-out-59/bin/tfswarm, models in /home/admin/lukehinojosa/t59/n2/models, dashboard 184.171.155.166:47390
+node: serving share pieces to peers on port 47322
+node: linked to the dashboard as n2
+node: peer n1 linked from 192.168.101.61
+node: peer n1 linked from 192.168.101.61
+node: peer n1 linked from 192.168.101.61
+node: peer n1 linked from 192.168.101.61
+share olmoe-1b-7b-0924-instruct-q8_0.gguf: rank 3 of 4, 0.57 GB to fetch from Hugging Face
+share olmoe-1b-7b-0924-instruct-q8_0.gguf: fetching 0.57 GB from Hugging Face
+share olmoe-1b-7b-0924-instruct-q8_0.gguf: fetching 0.57 GB from Hugging Face, with 1 helper on this network
+share olmoe-1b-7b-0924-instruct-q8_0.gguf: helper n1: tcp via 192.168.101.61:47321
+share olmoe-1b-7b-0924-instruct-q8_0.gguf: 0.37 GB from Hugging Face
+share olmoe-1b-7b-0924-instruct-q8_0.gguf: 0.20 GB from n1
+share olmoe-1b-7b-0924-instruct-q8_0.gguf: fetched 0.57 GB
+share olmoe-1b-7b-0924-instruct-q8_0.gguf: hashing each piece and indexing this rank's experts
+share olmoe-1b-7b-0924-instruct-q8_0.gguf: verified: 0.57 GB held on disk
+node: dialed back to peer win at 184.171.155.166
+node: peer win linked from a connection this node dialed
+node: dialed back to peer win at 184.171.155.166
+node: peer win linked from a connection this node dialed
+node: dialed back to peer win at 184.171.155.166
+node: peer win linked from a connection this node dialed
+node: dialed back to peer win at 184.171.155.166
+node: peer win linked from a connection this node dialed
+move olmoe-1b-7b-0924-instruct-q8_0.gguf: fetching 86 units, 0.57 GB, from 2 peers, the dashboard or Hugging Face
+move olmoe-1b-7b-0924-instruct-q8_0.gguf: peer win: udp via 184.171.155.166:47323
+move olmoe-1b-7b-0924-instruct-q8_0.gguf: peer win: tcp via 184.171.155.166:47323
+move olmoe-1b-7b-0924-instruct-q8_0.gguf: peer win: measured udp 3 MB/s, every link now uses udp
+move olmoe-1b-7b-0924-instruct-q8_0.gguf: hashing the new share's 5 pieces
+move olmoe-1b-7b-0924-instruct-q8_0.gguf: prepared: 0.07 GB from peers, 0.00 GB from the dashboard, 0.50 GB from Hugging Face, 0 units failed a check
+move olmoe-1b-7b-0924-instruct-q8_0.gguf: committed: rank 2 of 4, 0.57 GB held, 0.00 GB freed
+node: link to the dashboard ended: LinkClosed
+node: linked to the dashboard as n2
+node: refused a peer link from 184.171.155.166:47323 over UDP: HandshakeTimeout
+node: dialed back to peer win at 184.171.155.166
+node: peer win linked from a connection this node dialed
+node: dialed back to peer win at 184.171.155.166
+node: peer win linked from a connection this node dialed
+node: dialed back to peer win at 184.171.155.166
+node: peer win linked from a connection this node dialed
+node: dialed back to peer win at 184.171.155.166
+node: peer win linked from a connection this node dialed
+=== n1, restarted with the trial fix
+node: n1, engine /home/admin/lukehinojosa/src/engine59/zig-out-59/bin/tfswarm, models in /home/admin/lukehinojosa/t59/n1/models, dashboard 184.171.155.166:47390
+node: serving share pieces to peers on port 47321
+node: linked to the dashboard as n1
+move olmoe-1b-7b-0924-instruct-q8_0.gguf: fetching 314 units, 2.09 GB, from 2 peers, the dashboard or Hugging Face
+move olmoe-1b-7b-0924-instruct-q8_0.gguf: peer win: udp via 184.171.155.166:47323
+move olmoe-1b-7b-0924-instruct-q8_0.gguf: peer win: tcp via 184.171.155.166:47323
+udp: the burst to 47323 did not come back (answers per size, largest first: { 0, 0, 0, 1, 0 })
+move olmoe-1b-7b-0924-instruct-q8_0.gguf: peer win: udp failed (UdpCut); tcp via 184.171.155.166:47323
+move olmoe-1b-7b-0924-instruct-q8_0.gguf: peer win: measured udp 4 MB/s, tcp 2 MB/s, every link now uses udp
+move olmoe-1b-7b-0924-instruct-q8_0.gguf: peer win: tcp via 184.171.155.166:47323
+move olmoe-1b-7b-0924-instruct-q8_0.gguf: peer win: tcp via 184.171.155.166:47323
+move olmoe-1b-7b-0924-instruct-q8_0.gguf: peer win: tcp via 184.171.155.166:47323
+move olmoe-1b-7b-0924-instruct-q8_0.gguf: peer win: tcp via 184.171.155.166:47323
+move olmoe-1b-7b-0924-instruct-q8_0.gguf: peer win: tcp via 184.171.155.166:47323
+move olmoe-1b-7b-0924-instruct-q8_0.gguf: hashing the new share's 11 pieces
+move olmoe-1b-7b-0924-instruct-q8_0.gguf: prepared: 0.18 GB from peers, 0.00 GB from the dashboard, 1.92 GB from Hugging Face, 0 units failed a check
+move olmoe-1b-7b-0924-instruct-q8_0.gguf: committed: rank 1 of 4, 2.09 GB held, 0.00 GB freed
+=== n2, restarted with the trial fix
+node: n2, engine /home/admin/lukehinojosa/src/engine59/zig-out-59/bin/tfswarm, models in /home/admin/lukehinojosa/t59/n2/models, dashboard 184.171.155.166:47390
+node: serving share pieces to peers on port 47322
+node: linked to the dashboard as n2
+move olmoe-1b-7b-0924-instruct-q8_0.gguf: fetching 86 units, 0.57 GB, from 2 peers, the dashboard or Hugging Face
+move olmoe-1b-7b-0924-instruct-q8_0.gguf: peer win: udp via 184.171.155.166:47323
+move olmoe-1b-7b-0924-instruct-q8_0.gguf: peer win: tcp via 184.171.155.166:47323
+move olmoe-1b-7b-0924-instruct-q8_0.gguf: peer win: measured udp 4 MB/s, tcp 3 MB/s, every link now uses udp
+move olmoe-1b-7b-0924-instruct-q8_0.gguf: hashing the new share's 5 pieces
+move olmoe-1b-7b-0924-instruct-q8_0.gguf: prepared: 0.08 GB from peers, 0.00 GB from the dashboard, 0.49 GB from Hugging Face, 0 units failed a check
+move olmoe-1b-7b-0924-instruct-q8_0.gguf: committed: rank 2 of 4, 0.57 GB held, 0.00 GB freed

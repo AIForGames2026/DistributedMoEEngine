@@ -140,6 +140,39 @@ pub const Mutex = if (is_windows) struct {
     }
 };
 
+extern "kernel32" fn SleepConditionVariableSRW(cv: *?*anyopaque, lock: *?*anyopaque, ms: u32, flags: u32) callconv(.winapi) i32;
+extern "kernel32" fn WakeAllConditionVariable(cv: *?*anyopaque) callconv(.winapi) void;
+
+/// A condition to wait on with a `Mutex` held (TASK-59).
+pub const Cond = if (is_windows) struct {
+    cv: ?*anyopaque = null,
+
+    /// Waits until woken or `ms` pass; the mutex is held again on return.
+    pub fn wait(self: *Cond, m: *Mutex, ms: u32) void
+    {
+        _ = SleepConditionVariableSRW(&self.cv, &m.lock, ms, 0);
+    }
+    pub fn wakeAll(self: *Cond) void
+    {
+        WakeAllConditionVariable(&self.cv);
+    }
+} else struct {
+    cv: c.pthread_cond_t = .{},
+
+    pub fn wait(self: *Cond, m: *Mutex, ms: u32) void
+    {
+        var now: c.timespec = undefined;
+        _ = c.clock_gettime(.REALTIME, &now);
+        const ns = @as(u64, @intCast(now.nsec)) + @as(u64, ms % 1000) * 1_000_000;
+        const until: c.timespec = .{ .sec = now.sec + @as(@TypeOf(now.sec), @intCast(ms / 1000 + ns / 1_000_000_000)), .nsec = @intCast(ns % 1_000_000_000) };
+        _ = c.pthread_cond_timedwait(&self.cv, &m.m, &until);
+    }
+    pub fn wakeAll(self: *Cond) void
+    {
+        _ = c.pthread_cond_broadcast(&self.cv);
+    }
+};
+
 /// Fills `buf` from the system's cryptographic random source.
 pub fn randomBytes(buf: []u8) void
 {

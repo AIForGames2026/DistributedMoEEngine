@@ -1,0 +1,30 @@
+node: win, engine C:\Users\LUKEHI~1\AppData\Local\Temp\tf59-base\bin\tfswarm.exe, models in E:\shares59\b4win\models, dashboard 184.171.155.166:47390
+node: serving share pieces to peers on port 47323
+node: linked to the dashboard as win
+node: peer n1 linked from 192.168.13.1:47321 over UDP
+node: peer n2 linked from 192.168.13.1:47322 over UDP
+node: peer n1 linked from 192.168.13.1
+node: peer n2 linked from 192.168.13.1
+node: peer n1 linked from 192.168.13.1:47321 over UDP
+node: peer n2 linked from 192.168.13.1:47322 over UDP
+node: peer n2 linked from 192.168.13.1
+node: peer n1 linked from 192.168.13.1
+node: peer n1 linked from 192.168.13.1:47321 over UDP
+node: peer n2 linked from 192.168.13.1:47322 over UDP
+node: refused a peer link from 192.168.13.1:47322 over UDP: LinkClosed
+node: peer n2 linked from 192.168.13.1
+node: peer n2 linked from 192.168.13.1
+node: peer n2 linked from 192.168.13.1
+node: peer n2 linked from 192.168.13.1
+move olmoe-1b-7b-0924-instruct-q8_0.gguf: peer n1: the remembered reverse way is over a day old; trying every way
+move olmoe-1b-7b-0924-instruct-q8_0.gguf: fetching 399 units, 2.66 GB, from 3 peers, the dashboard or Hugging Face
+move olmoe-1b-7b-0924-instruct-q8_0.gguf: peer n2: reverse via dialed back
+move olmoe-1b-7b-0924-instruct-q8_0.gguf: peer n2: the remembered reverse way runs at 29 MB/s (25 MB/s last time)
+move olmoe-1b-7b-0924-instruct-q8_0.gguf: peer n2: reverse via dialed back
+move olmoe-1b-7b-0924-instruct-q8_0.gguf: peer n1: tcp failed (ConnectTimeout); reverse via dialed back
+move olmoe-1b-7b-0924-instruct-q8_0.gguf: peer n1: measured reverse 21 MB/s, every link now uses reverse
+move olmoe-1b-7b-0924-instruct-q8_0.gguf: peer n1: reverse via dialed back
+move olmoe-1b-7b-0924-instruct-q8_0.gguf: hashing the new share's 10 pieces
+move olmoe-1b-7b-0924-instruct-q8_0.gguf: prepared: 2.66 GB from peers, 0.00 GB from the dashboard, 0.00 GB from Hugging Face, 0 units failed a check
+move olmoe-1b-7b-0924-instruct-q8_0.gguf: committed: rank 1 of 3, 2.66 GB held, 0.00 GB freed
+node: forgot every peer's remembered way; the next moves try every way

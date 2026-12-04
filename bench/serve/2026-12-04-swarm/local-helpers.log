@@ -1,0 +1,14 @@
+share olmoe-1b-7b-0924-instruct-q8_0.gguf: fetching 4.50 GB from Hugging Face
+share olmoe-1b-7b-0924-instruct-q8_0.gguf: fetching 4.50 GB from Hugging Face, with 2 helpers on this network
+share olmoe-1b-7b-0924-instruct-q8_0.gguf: helper n1: tcp via 192.168.101.61:47341
+share olmoe-1b-7b-0924-instruct-q8_0.gguf: helper n2: tcp via 192.168.101.61:47342
+swarm: source n2 stopped after 7 failures in a row (last: PeerUnreachable)
+share olmoe-1b-7b-0924-instruct-q8_0.gguf: 2.91 GB from Hugging Face
+share olmoe-1b-7b-0924-instruct-q8_0.gguf: 0.47 GB from n2
+share olmoe-1b-7b-0924-instruct-q8_0.gguf: 1.11 GB from n1
+share olmoe-1b-7b-0924-instruct-q8_0.gguf: fetching 2.86 GB from Hugging Face
+share olmoe-1b-7b-0924-instruct-q8_0.gguf: fetching 2.86 GB from Hugging Face, with 1 helper on this network
+share olmoe-1b-7b-0924-instruct-q8_0.gguf: helper n2: tcp via 192.168.101.61:47342
+swarm: source n2 stopped after 7 failures in a row (last: PeerUnreachable)
+share olmoe-1b-7b-0924-instruct-q8_0.gguf: 2.67 GB from Hugging Face
+share olmoe-1b-7b-0924-instruct-q8_0.gguf: 0.19 GB from n2

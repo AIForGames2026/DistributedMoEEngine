@@ -1,0 +1,58 @@
+dashboard: 4 approved nodes from E:\shares59\b4\dashboard.nodes
+dashboard: helping nodes on this network fetch from Hugging Face on port 47391
+dashboard: http://127.0.0.1:8099/ (sign in with the token in C:\Users\LUKEHI~1\AppData\Local\Temp\dash55\dashboard.token); node agents link on port 47390 with the secret in C:\Users\LUKEHI~1\AppData\Local\Temp\dash55\node.secret; engine C:\Users\LUKEHI~1\AppData\Local\Temp\tf59-base\bin\tfswarm.exe
+dashboard: the OpenAI-compatible API is at http://127.0.0.1:8099/v1 once a model is loaded
+dashboard: settings from E:\shares59\b4\settings.json
+dashboard: node win linked from 184.171.155.166
+dashboard: node wsl linked from 172.26.67.168
+dashboard: node n1 linked from 192.168.13.1
+dashboard: node n2 linked from 192.168.13.1
+16:37:05.756 dashboard: rebalance: step 1 of 1: moving 398 units, 2.66 GB, while the model keeps serving
+move olmoe-1b-7b-0924-instruct-q8_0.gguf: fetching 0 units, 0.00 GB, from 2 peers, the dashboard or Hugging Face
+move olmoe-1b-7b-0924-instruct-q8_0.gguf: hashing the new share's 15 pieces
+16:37:06.279 dashboard: rebalance: step 1 of 1: 0.00 of 2.66 GB checked; 0.00 GB from peers, 0.00 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check
+16:37:08.305 dashboard: rebalance: step 1 of 1: 0.10 of 2.66 GB checked; 0.00 GB from peers, 0.00 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check
+16:37:10.334 dashboard: rebalance: step 1 of 1: 0.28 of 2.66 GB checked; 0.00 GB from peers, 0.00 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check
+16:37:11.861 dashboard: rebalance: step 1 of 1: 0.38 of 2.66 GB checked; 0.00 GB from peers, 0.00 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check
+16:37:12.379 dashboard: rebalance: step 1 of 1: 0.48 of 2.66 GB checked; 0.00 GB from peers, 0.00 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check
+16:37:13.892 dashboard: rebalance: step 1 of 1: 0.67 of 2.66 GB checked; 0.00 GB from peers, 0.00 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check
+16:37:15.934 dashboard: rebalance: step 1 of 1: 0.85 of 2.66 GB checked; 0.00 GB from peers, 0.00 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check
+move olmoe-1b-7b-0924-instruct-q8_0.gguf: prepared: 0.00 GB from peers, 0.00 GB from the dashboard, 0.00 GB from Hugging Face, 0 units failed a check
+16:37:17.962 dashboard: rebalance: step 1 of 1: 1.08 of 2.66 GB checked; 0.00 GB from peers, 0.00 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check
+16:37:19.986 dashboard: rebalance: step 1 of 1: 1.27 of 2.66 GB checked; 0.00 GB from peers, 0.00 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check
+16:37:20.493 dashboard: rebalance: step 1 of 1: 1.28 of 2.66 GB checked; 0.07 GB from peers, 0.00 GB from the dashboard, 0.50 GB from Hugging Face; 0 failed a check
+16:37:22.007 dashboard: rebalance: step 1 of 1: 1.43 of 2.66 GB checked; 0.07 GB from peers, 0.00 GB from the dashboard, 0.50 GB from Hugging Face; 0 failed a check
+16:37:24.032 dashboard: rebalance: step 1 of 1: 1.61 of 2.66 GB checked; 0.07 GB from peers, 0.00 GB from the dashboard, 0.50 GB from Hugging Face; 0 failed a check
+16:37:26.481 dashboard: rebalance: step 1 of 1: 1.80 of 2.66 GB checked; 0.07 GB from peers, 0.00 GB from the dashboard, 0.50 GB from Hugging Face; 0 failed a check
+16:37:28.001 dashboard: rebalance: step 1 of 1: 1.97 of 2.66 GB checked; 0.07 GB from peers, 0.00 GB from the dashboard, 0.50 GB from Hugging Face; 0 failed a check
+16:37:30.026 dashboard: rebalance: step 1 of 1: 2.15 of 2.66 GB checked; 0.07 GB from peers, 0.00 GB from the dashboard, 0.50 GB from Hugging Face; 0 failed a check
+16:37:32.054 dashboard: rebalance: step 1 of 1: 2.32 of 2.66 GB checked; 0.07 GB from peers, 0.00 GB from the dashboard, 0.50 GB from Hugging Face; 0 failed a check
+16:37:34.079 dashboard: rebalance: step 1 of 1: 2.50 of 2.66 GB checked; 0.07 GB from peers, 0.00 GB from the dashboard, 0.50 GB from Hugging Face; 0 failed a check
+16:37:36.105 dashboard: rebalance: step 1 of 1: 2.66 of 2.66 GB checked; 0.46 GB from peers, 0.00 GB from the dashboard, 2.20 GB from Hugging Face; 0 failed a check
+16:37:38.660 dashboard: rebalance: switching: holding new requests while the ranks restart on the new owners
+move olmoe-1b-7b-0924-instruct-q8_0.gguf: committed: rank 0 of 4, 2.61 GB held, 0.00 GB freed
+16:37:38.768 dashboard: rebalance: done: 398 units, 2.66 GB moved in 1 step: 0.46 GB from peers, 0.00 GB from the dashboard, 2.20 GB from Hugging Face; 0 failed a check and came from another source
+16:37:42.282 dashboard: rebalance: step 1 of 1: moving 398 units, 2.66 GB, while the model keeps serving
+move olmoe-1b-7b-0924-instruct-q8_0.gguf: fetching 0 units, 0.00 GB, from 3 peers, the dashboard or Hugging Face
+move olmoe-1b-7b-0924-instruct-q8_0.gguf: hashing the new share's 15 pieces
+16:37:42.803 dashboard: rebalance: step 1 of 1: 0.00 of 2.66 GB checked; 0.00 GB from peers, 0.00 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check
+16:37:46.882 dashboard: rebalance: step 1 of 1: 0.06 of 2.66 GB checked; 0.00 GB from peers, 0.00 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check
+16:37:48.913 dashboard: rebalance: step 1 of 1: 0.19 of 2.66 GB checked; 0.00 GB from peers, 0.00 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check
+16:37:50.936 dashboard: rebalance: step 1 of 1: 0.36 of 2.66 GB checked; 0.00 GB from peers, 0.00 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check
+16:37:52.956 dashboard: rebalance: step 1 of 1: 0.59 of 2.66 GB checked; 0.00 GB from peers, 0.00 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check
+move olmoe-1b-7b-0924-instruct-q8_0.gguf: prepared: 0.00 GB from peers, 0.00 GB from the dashboard, 0.00 GB from Hugging Face, 0 units failed a check
+16:37:54.992 dashboard: rebalance: step 1 of 1: 0.80 of 2.66 GB checked; 0.00 GB from peers, 0.00 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check
+16:37:57.024 dashboard: rebalance: step 1 of 1: 1.02 of 2.66 GB checked; 0.00 GB from peers, 0.00 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check
+16:37:59.054 dashboard: rebalance: step 1 of 1: 1.24 of 2.66 GB checked; 0.00 GB from peers, 0.00 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check
+16:38:01.083 dashboard: rebalance: step 1 of 1: 1.47 of 2.66 GB checked; 0.00 GB from peers, 0.00 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check
+16:38:03.122 dashboard: rebalance: step 1 of 1: 1.69 of 2.66 GB checked; 0.00 GB from peers, 0.00 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check
+16:38:05.150 dashboard: rebalance: step 1 of 1: 1.93 of 2.66 GB checked; 0.00 GB from peers, 0.00 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check
+16:38:07.176 dashboard: rebalance: step 1 of 1: 2.16 of 2.66 GB checked; 0.00 GB from peers, 0.00 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check
+16:38:09.204 dashboard: rebalance: step 1 of 1: 2.39 of 2.66 GB checked; 0.00 GB from peers, 0.00 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check
+16:38:11.230 dashboard: rebalance: step 1 of 1: 2.62 of 2.66 GB checked; 0.00 GB from peers, 0.00 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check
+16:38:13.280 dashboard: rebalance: step 1 of 1: 2.66 of 2.66 GB checked; 2.66 GB from peers, 0.00 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check
+16:38:27.570 dashboard: rebalance: switching: holding new requests while the ranks restart on the new owners
+move olmoe-1b-7b-0924-instruct-q8_0.gguf: committed: rank 0 of 3, 2.61 GB held, 0.00 GB freed
+16:38:27.648 dashboard: rebalance: done: 398 units, 2.66 GB moved in 1 step: 2.66 GB from peers, 0.00 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check and came from another source
+dashboard: an operator signed in with a one-time link
+16:38:57.067 dashboard: told 4 nodes to forget their peers' remembered ways

@@ -133,51 +133,173 @@ pub const Sink = struct {
 const max_redirects = 6;
 
 /// GETs `url`, or `range` of it, into `sink`, following redirects to allowed hosts.
-/// Fails unless exactly the asked-for bytes arrive.
+/// Fails unless exactly the asked-for bytes arrive. Opens and closes its own connections.
 pub fn get(a: std.mem.Allocator, url: []const u8, range: ?Range, token: ?[]const u8, sink: Sink) !u64
 {
-    var current: []const u8 = try a.dupe(u8, url);
-    var hops: usize = 0;
-    while (true) : (hops += 1)
+    var client = try Client.init();
+    defer client.deinit();
+    return client.get(a, url, range, token, sink);
+}
+
+/// How long a redirect's target is reused before asking Hugging Face again.
+const redirect_ttl_ns: u64 = 5 * 60 * std.time.ns_per_s;
+
+/// One worker's HTTPS client (TASK-59): connections stay open between requests, and the
+/// download host a file redirects to is reused for a few minutes. Use one per thread.
+pub const Client = struct {
+    session: if (is_windows) HINTERNET else void,
+    http: if (is_windows) void else *std.http.Client,
+    from_buf: [2048]u8 = undefined,
+    from_len: usize = 0,
+    to_buf: [8192]u8 = undefined,
+    to_len: usize = 0,
+    cached_at: u64 = 0,
+
+    pub fn init() !Client
     {
-        const host = httpsHost(current) orelse return error.NotHttps;
-        if (!allowedHost(host))
+        if (is_windows)
         {
-            std.debug.print("fetch: refusing {s}, which is not a Hugging Face host\n", .{host});
-            return error.HostNotAllowed;
+            const agent = comptime std.unicode.utf8ToUtf16LeStringLiteral(user_agent);
+            const s = win.WinHttpOpen(agent, WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, null, null, 0) orelse return error.NoSession;
+            return .{ .session = s, .http = {} };
         }
-        const send_token = if (std.ascii.eqlIgnoreCase(host, "huggingface.co")) token else null;
-        const r = if (is_windows) try getWindows(a, current, range, send_token, sink) else try getLinux(a, current, range, send_token, sink);
-        switch (r)
+        const h = try std.heap.smp_allocator.create(std.http.Client);
+        h.* = .{ .allocator = std.heap.smp_allocator, .io = ioInstance() };
+        return .{ .session = {}, .http = h };
+    }
+
+    pub fn deinit(self: *Client) void
+    {
+        if (is_windows)
         {
-            .done => |n|
-            {
-                if (range) |rg|
-                {
-                    if (n != rg.len)
-                    {
-                        return error.ShortBody;
-                    }
-                }
-                return n;
-            },
-            .redirect => |loc|
-            {
-                if (hops + 1 >= max_redirects)
-                {
-                    return error.TooManyRedirects;
-                }
-                if (std.mem.startsWith(u8, loc, "/"))
-                {
-                    current = try std.fmt.allocPrint(a, "https://{s}{s}", .{ host, loc });
-                }
-                else
-                {
-                    current = try a.dupe(u8, loc);
-                }
-            },
+            _ = win.WinHttpCloseHandle(self.session);
+        }
+        else
+        {
+            self.http.deinit();
+            std.heap.smp_allocator.destroy(self.http);
         }
     }
+
+    fn cachedTarget(self: *Client, url: []const u8) ?[]const u8
+    {
+        if (self.to_len == 0 or !std.mem.eql(u8, self.from_buf[0..self.from_len], url) or nowNs() -% self.cached_at > redirect_ttl_ns)
+        {
+            return null;
+        }
+        return self.to_buf[0..self.to_len];
+    }
+
+    fn remember(self: *Client, url: []const u8, target: []const u8) void
+    {
+        if (url.len > self.from_buf.len or target.len > self.to_buf.len)
+        {
+            return;
+        }
+        @memcpy(self.from_buf[0..url.len], url);
+        self.from_len = url.len;
+        @memcpy(self.to_buf[0..target.len], target);
+        self.to_len = target.len;
+        self.cached_at = nowNs();
+    }
+
+    /// Like `get`, over this client's open connections.
+    pub fn get(self: *Client, a: std.mem.Allocator, url: []const u8, range: ?Range, token: ?[]const u8, sink: Sink) !u64
+    {
+        if (self.cachedTarget(url)) |target|
+        {
+            var counted: Counted = .{ .inner = sink };
+            const t = try a.dupe(u8, target);
+            if (self.follow(a, t, range, null, counted.sink())) |r|
+            {
+                return r.n;
+            }
+            else |err|
+            {
+                // A stale target is asked for again, unless some bytes already went to the sink.
+                self.to_len = 0;
+                if (counted.n > 0)
+                {
+                    return err;
+                }
+            }
+        }
+        const r = try self.follow(a, url, range, token, sink);
+        if (r.hops > 0)
+        {
+            self.remember(url, r.final);
+        }
+        return r.n;
+    }
+
+    fn follow(self: *Client, a: std.mem.Allocator, url: []const u8, range: ?Range, token: ?[]const u8, sink: Sink) !struct { n: u64, final: []const u8, hops: usize }
+    {
+        var current: []const u8 = try a.dupe(u8, url);
+        var hops: usize = 0;
+        while (true) : (hops += 1)
+        {
+            const host = httpsHost(current) orelse return error.NotHttps;
+            if (!allowedHost(host))
+            {
+                std.debug.print("fetch: refusing {s}, which is not a Hugging Face host\n", .{host});
+                return error.HostNotAllowed;
+            }
+            const send_token = if (std.ascii.eqlIgnoreCase(host, "huggingface.co")) token else null;
+            const r = if (is_windows) try getWindows(a, self.session, current, range, send_token, sink) else try getLinux(a, self.http, current, range, send_token, sink);
+            switch (r)
+            {
+                .done => |n|
+                {
+                    if (range) |rg|
+                    {
+                        if (n != rg.len)
+                        {
+                            return error.ShortBody;
+                        }
+                    }
+                    return .{ .n = n, .final = current, .hops = hops };
+                },
+                .redirect => |loc|
+                {
+                    if (hops + 1 >= max_redirects)
+                    {
+                        return error.TooManyRedirects;
+                    }
+                    if (std.mem.startsWith(u8, loc, "/"))
+                    {
+                        current = try std.fmt.allocPrint(a, "https://{s}{s}", .{ host, loc });
+                    }
+                    else
+                    {
+                        current = try a.dupe(u8, loc);
+                    }
+                },
+            }
+        }
+    }
+};
+
+/// Passes bytes on to a sink, counting them.
+const Counted = struct {
+    inner: Sink,
+    n: u64 = 0,
+
+    fn sink(self: *Counted) Sink
+    {
+        return .{ .ctx = self, .write = write };
+    }
+
+    fn write(ctx: *anyopaque, bytes: []const u8) anyerror!void
+    {
+        const self: *Counted = @ptrCast(@alignCast(ctx));
+        try self.inner.write(self.inner.ctx, bytes);
+        self.n += bytes.len;
+    }
+};
+
+fn nowNs() u64
+{
+    return @import("auth.zig").monoNs();
 }
 
 /// A whole small file, at most `max` bytes.
@@ -234,14 +356,12 @@ fn ioInstance() std.Io
     return io_threaded.?.io();
 }
 
-fn getLinux(a: std.mem.Allocator, url: []const u8, range: ?Range, token: ?[]const u8, sink: Sink) !Outcome
+fn getLinux(a: std.mem.Allocator, client: *std.http.Client, url: []const u8, range: ?Range, token: ?[]const u8, sink: Sink) !Outcome
 {
     if (is_windows)
     {
         unreachable;
     }
-    var client: std.http.Client = .{ .allocator = std.heap.smp_allocator, .io = ioInstance() };
-    defer client.deinit();
     const uri = try std.Uri.parse(url);
     var extra: [1]std.http.Header = undefined;
     var n_extra: usize = 0;
@@ -259,7 +379,7 @@ fn getLinux(a: std.mem.Allocator, url: []const u8, range: ?Range, token: ?[]cons
     }
     var req = try client.request(.GET, uri, .{
         .redirect_behavior = .unhandled,
-        .keep_alive = false,
+        .keep_alive = true,
         .headers = .{ .user_agent = .{ .override = user_agent }, .accept_encoding = .omit },
         .extra_headers = extra[0..n_extra],
         .privileged_headers = private[0..n_private],
@@ -342,7 +462,7 @@ const WINHTTP_OPTION_REDIRECT_POLICY_NEVER: u32 = 0;
 const WINHTTP_OPTION_DISABLE_FEATURE = 63;
 const WINHTTP_DISABLE_COOKIES: u32 = 0x1;
 
-fn getWindows(a: std.mem.Allocator, url: []const u8, range: ?Range, token: ?[]const u8, sink: Sink) !Outcome
+fn getWindows(a: std.mem.Allocator, session: HINTERNET, url: []const u8, range: ?Range, token: ?[]const u8, sink: Sink) !Outcome
 {
     if (!is_windows)
     {
@@ -356,8 +476,6 @@ fn getWindows(a: std.mem.Allocator, url: []const u8, range: ?Range, token: ?[]co
     }
     const host = try a.dupeSentinel(u16, parts.host.?[0..parts.host_len], 0);
     const object = try a.dupeSentinel(u16, parts.path.?[0 .. parts.path_len + parts.extra_len], 0);
-    const session = win.WinHttpOpen(try std.unicode.utf8ToUtf16LeAllocZ(a, user_agent), WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, null, null, 0) orelse return error.NoSession;
-    defer _ = win.WinHttpCloseHandle(session);
     const conn = win.WinHttpConnect(session, host, parts.port, 0) orelse return error.ConnectFailed;
     defer _ = win.WinHttpCloseHandle(conn);
     const req = win.WinHttpOpenRequest(conn, W("GET"), object, null, null, null, WINHTTP_FLAG_SECURE) orelse return error.RequestFailed;

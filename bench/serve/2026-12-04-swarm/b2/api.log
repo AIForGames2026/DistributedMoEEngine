@@ -1,0 +1,85 @@
+{"ok":true}
+05:52:35 +0s busy reading allenai/OLMoE-1B-7B-0924-Instruct-GGUF at main from Hugging Face
+05:52:40 +5s busy sending n1 its pieces: 0.00 of 2.09 GB
+05:52:45 +10s busy sending n1 its pieces: 0.02 of 2.09 GB
+05:52:50 +15s busy sending n1 its pieces: 0.03 of 2.09 GB
+05:52:56 +21s busy sending n1 its pieces: 0.05 of 2.09 GB
+05:53:01 +26s busy sending n1 its pieces: 0.05 of 2.09 GB
+05:53:06 +31s busy sending n1 its pieces: 0.05 of 2.09 GB
+05:53:11 +36s busy sending n1 its pieces: 0.05 of 2.09 GB
+05:53:16 +41s busy sending n1 its pieces: 0.05 of 2.09 GB
+05:53:21 +46s busy sending n1 its pieces: 0.05 of 2.09 GB
+05:53:26 +51s busy sending n1 its pieces: 0.05 of 2.09 GB
+05:53:32 +57s busy sending n1 its pieces: 0.05 of 2.09 GB
+05:53:37 +62s busy sending n1 its pieces: 0.05 of 2.09 GB
+05:53:42 +67s busy sending n1 its pieces: 0.05 of 2.09 GB
+05:53:47 +72s busy sending n1 its pieces: 0.05 of 2.09 GB
+05:53:52 +77s busy sending n1 its pieces: 0.05 of 2.09 GB
+05:53:57 +82s busy sending n1 its pieces: 0.05 of 2.09 GB
+05:54:03 +88s busy sending n1 its pieces: 0.05 of 2.09 GB
+05:54:08 +93s busy sending n1 its pieces: 0.05 of 2.09 GB
+05:54:13 +98s busy sending n1 its pieces: 0.05 of 2.09 GB
+05:54:18 +103s busy sending n1 its pieces: 0.05 of 2.09 GB
+05:54:23 +108s busy sending n1 its pieces: 0.05 of 2.09 GB
+05:54:28 +113s busy sending n1 its pieces: 0.05 of 2.09 GB
+05:54:33 +118s busy sending n1 its pieces: 0.05 of 2.09 GB
+05:54:39 +124s busy sending n1 its pieces: 0.05 of 2.09 GB
+05:54:44 +129s busy sending n1 its pieces: 0.05 of 2.09 GB
+05:54:49 +134s busy sending n1 its pieces: 0.05 of 2.09 GB
+05:54:54 +139s busy sending n1 its pieces: 0.05 of 2.09 GB
+05:54:59 +144s busy sending n1 its pieces: 0.05 of 2.09 GB
+05:55:04 +149s busy sending n1 its pieces: 0.05 of 2.09 GB
+05:55:09 +154s busy sending n1 its pieces: 0.05 of 2.09 GB
+05:55:15 +160s busy sending n1 its pieces: 0.05 of 2.09 GB
+05:55:20 +165s busy sending n1 its pieces: 0.05 of 2.09 GB
+05:55:25 +170s busy sending n1 its pieces: 0.48 of 2.09 GB
+05:55:30 +175s busy sending n1 its pieces: 0.48 of 2.09 GB
+05:55:35 +180s busy sending n1 its pieces: 0.48 of 2.09 GB
+05:55:40 +185s busy sending n1 its pieces: 0.48 of 2.09 GB
+05:55:45 +190s busy sending n1 its pieces: 0.48 of 2.09 GB
+05:55:51 +196s busy sending n1 its pieces: 0.48 of 2.09 GB
+05:55:56 +201s busy sending n1 its pieces: 0.48 of 2.09 GB
+05:56:01 +206s busy sending n1 its pieces: 0.48 of 2.09 GB
+05:56:06 +211s busy sending n1 its pieces: 0.48 of 2.09 GB
+05:56:11 +216s busy sending n1 its pieces: 0.48 of 2.09 GB
+05:56:16 +221s busy sending n1 its pieces: 0.48 of 2.09 GB
+05:56:21 +227s busy sending n1 its pieces: 0.48 of 2.09 GB
+05:56:27 +232s busy sending n1 its pieces: 0.48 of 2.09 GB
+05:56:32 +237s busy sending n1 its pieces: 0.48 of 2.09 GB
+05:56:37 +242s busy sending n1 its pieces: 0.48 of 2.09 GB
+05:56:42 +247s busy sending n1 its pieces: 0.48 of 2.09 GB
+05:56:47 +252s busy sending n1 its pieces: 0.48 of 2.09 GB
+05:56:52 +257s busy sending n1 its pieces: 0.48 of 2.09 GB
+05:56:57 +262s busy sending n1 its pieces: 0.48 of 2.09 GB
+05:57:03 +268s busy sending n1 its pieces: 0.48 of 2.09 GB
+05:57:08 +273s busy sending n1 its pieces: 0.48 of 2.09 GB
+05:57:13 +278s busy sending n1 its pieces: 0.48 of 2.09 GB
+05:57:18 +283s busy sending n1 its pieces: 0.48 of 2.09 GB
+05:57:23 +288s busy sending n1 its pieces: 0.48 of 2.09 GB
+05:57:28 +293s busy sending n1 its pieces: 0.48 of 2.09 GB
+05:57:34 +299s busy sending n1 its pieces: 0.48 of 2.09 GB
+05:57:39 +304s busy sending n1 its pieces: 0.48 of 2.09 GB
+05:57:44 +309s busy sending n1 its pieces: 0.48 of 2.09 GB
+05:57:49 +314s busy sending n1 its pieces: 0.48 of 2.09 GB
+05:57:54 +319s busy sending n1 its pieces: 0.90 of 2.09 GB
+05:57:59 +324s busy sending n1 its pieces: 0.90 of 2.09 GB
+05:58:04 +329s busy sending n1 its pieces: 0.90 of 2.09 GB
+05:58:10 +335s busy sending n1 its pieces: 0.90 of 2.09 GB
+05:58:15 +340s busy sending n1 its pieces: 0.90 of 2.09 GB
+05:58:20 +345s busy sending n1 its pieces: 0.90 of 2.09 GB
+05:58:25 +350s busy sending n1 its pieces: 0.90 of 2.09 GB
+Traceback (most recent call last):
+  File "<string>", line 1, in <module>
+  File "C:\Program Files\Python312\Lib\json\__init__.py", line 293, in load
+    return loads(fp.read(),
+           ^^^^^^^^^^^^^^^^
+  File "C:\Program Files\Python312\Lib\json\__init__.py", line 346, in loads
+    return _default_decoder.decode(s)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Program Files\Python312\Lib\json\decoder.py", line 337, in decode
+    obj, end = self.raw_decode(s, idx=_w(s, 0).end())
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Program Files\Python312\Lib\json\decoder.py", line 355, in raw_decode
+    raise JSONDecodeError("Expecting value", s, err.value) from None
+json.decoder.JSONDecodeError: Expecting value: line 1 column 1 (char 0)
+05:58:33 +358s 

@@ -91,6 +91,10 @@ test {
     _ = @import("share_node.zig");
     _ = @import("move.zig");
     _ = @import("rebalance.zig");
+    _ = @import("swarm.zig");
+    _ = @import("udp.zig");
+    _ = @import("peerlink.zig");
+    _ = @import("netaddr.zig");
     _ = @import("placement.zig");
     _ = @import("olmoe.zig");
     _ = @import("kv_format.zig");

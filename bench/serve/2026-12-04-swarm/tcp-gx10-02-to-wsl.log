@@ -1,0 +1,2 @@
+tcp 100.122.124.37:47599 streams=1 bytes=134217728 seconds=47.30 MB/s=2.8
+tcp 100.122.124.37:47599 streams=8 bytes=134217728 seconds=47.10 MB/s=2.8

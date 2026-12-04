@@ -1,0 +1,144 @@
+dashboard: http://127.0.0.1:8099/ (sign in with the token in C:\Users\LUKEHI~1\AppData\Local\Temp\dash55\dashboard.token); node agents link on port 47390 with the secret in C:\Users\LUKEHI~1\AppData\Local\Temp\dash55\node.secret; engine C:\Users\LUKEHI~1\AppData\Local\Temp\tf59-base\bin\tfswarm.exe
+dashboard: the OpenAI-compatible API is at http://127.0.0.1:8099/v1 once a model is loaded
+dashboard: node n1 linked from 127.0.0.1, waiting for approval
+dashboard: node n2 linked from 127.0.0.1, waiting for approval
+dashboard: node wsl linked from 127.0.0.1, waiting for approval
+dashboard: node n1 approved by the operator
+dashboard: node n2 approved by the operator
+dashboard: node wsl approved by the operator
+10:24:11.774 dashboard: share: reading allenai/OLMoE-1B-7B-0924-Instruct-GGUF at main from Hugging Face
+10:24:11.960 dashboard: share: reading the header of olmoe-1b-7b-0924-instruct-q8_0.gguf
+10:24:12.939 dashboard: share: olmoe-1b-7b-0924-instruct-q8_0.gguf: rank 0 here and 3 nodes; 0.00 GB for rank 1
+share olmoe-1b-7b-0924-instruct-q8_0.gguf: fetching 7.36 GB from Hugging Face
+10:24:13.659 dashboard: share: fetching olmoe-1b-7b-0924-instruct-q8_0.gguf: 0.06 of 7.37 GB
+10:24:14.169 dashboard: share: fetching olmoe-1b-7b-0924-instruct-q8_0.gguf: 0.12 of 7.37 GB
+10:24:14.682 dashboard: share: fetching olmoe-1b-7b-0924-instruct-q8_0.gguf: 0.18 of 7.37 GB
+10:24:15.186 dashboard: share: fetching olmoe-1b-7b-0924-instruct-q8_0.gguf: 0.23 of 7.37 GB
+10:24:15.694 dashboard: share: fetching olmoe-1b-7b-0924-instruct-q8_0.gguf: 0.30 of 7.37 GB
+10:24:16.201 dashboard: share: fetching olmoe-1b-7b-0924-instruct-q8_0.gguf: 0.36 of 7.37 GB
+10:24:16.722 dashboard: share: fetching olmoe-1b-7b-0924-instruct-q8_0.gguf: 0.42 of 7.37 GB
+10:24:17.227 dashboard: share: fetching olmoe-1b-7b-0924-instruct-q8_0.gguf: 0.48 of 7.37 GB
+10:24:17.730 dashboard: share: fetching olmoe-1b-7b-0924-instruct-q8_0.gguf: 0.54 of 7.37 GB
+10:24:18.251 dashboard: share: fetching olmoe-1b-7b-0924-instruct-q8_0.gguf: 0.60 of 7.37 GB
+10:24:18.757 dashboard: share: fetching olmoe-1b-7b-0924-instruct-q8_0.gguf: 0.66 of 7.37 GB
+10:24:19.265 dashboard: share: fetching olmoe-1b-7b-0924-instruct-q8_0.gguf: 0.72 of 7.37 GB
+10:24:19.771 dashboard: share: fetching olmoe-1b-7b-0924-instruct-q8_0.gguf: 0.78 of 7.37 GB
+10:24:20.278 dashboard: share: fetching olmoe-1b-7b-0924-instruct-q8_0.gguf: 0.84 of 7.37 GB
+10:24:20.788 dashboard: share: fetching olmoe-1b-7b-0924-instruct-q8_0.gguf: 0.90 of 7.37 GB
+10:24:21.294 dashboard: share: fetching olmoe-1b-7b-0924-instruct-q8_0.gguf: 0.96 of 7.37 GB
+10:24:21.802 dashboard: share: fetching olmoe-1b-7b-0924-instruct-q8_0.gguf: 1.02 of 7.37 GB
+10:24:22.308 dashboard: share: fetching olmoe-1b-7b-0924-instruct-q8_0.gguf: 1.08 of 7.37 GB
+10:24:22.817 dashboard: share: fetching olmoe-1b-7b-0924-instruct-q8_0.gguf: 1.12 of 7.37 GB
+10:24:23.322 dashboard: share: fetching olmoe-1b-7b-0924-instruct-q8_0.gguf: 1.17 of 7.37 GB
+10:24:23.830 dashboard: share: fetching olmoe-1b-7b-0924-instruct-q8_0.gguf: 1.23 of 7.37 GB
+10:24:24.335 dashboard: share: fetching olmoe-1b-7b-0924-instruct-q8_0.gguf: 1.29 of 7.37 GB
+10:24:24.851 dashboard: share: fetching olmoe-1b-7b-0924-instruct-q8_0.gguf: 1.35 of 7.37 GB
+10:24:25.356 dashboard: share: fetching olmoe-1b-7b-0924-instruct-q8_0.gguf: 1.41 of 7.37 GB
+10:24:25.864 dashboard: share: fetching olmoe-1b-7b-0924-instruct-q8_0.gguf: 1.47 of 7.37 GB
+10:24:26.376 dashboard: share: fetching olmoe-1b-7b-0924-instruct-q8_0.gguf: 1.53 of 7.37 GB
+10:24:26.885 dashboard: share: fetching olmoe-1b-7b-0924-instruct-q8_0.gguf: 1.59 of 7.37 GB
+10:24:27.393 dashboard: share: fetching olmoe-1b-7b-0924-instruct-q8_0.gguf: 1.65 of 7.37 GB
+10:24:27.900 dashboard: share: fetching olmoe-1b-7b-0924-instruct-q8_0.gguf: 1.71 of 7.37 GB
+10:24:28.407 dashboard: share: fetching olmoe-1b-7b-0924-instruct-q8_0.gguf: 1.77 of 7.37 GB
+10:24:28.911 dashboard: share: fetching olmoe-1b-7b-0924-instruct-q8_0.gguf: 1.83 of 7.37 GB
+10:24:29.416 dashboard: share: fetching olmoe-1b-7b-0924-instruct-q8_0.gguf: 1.89 of 7.37 GB
+10:24:29.926 dashboard: share: fetching olmoe-1b-7b-0924-instruct-q8_0.gguf: 1.95 of 7.37 GB
+10:24:30.433 dashboard: share: fetching olmoe-1b-7b-0924-instruct-q8_0.gguf: 2.01 of 7.37 GB
+10:24:30.939 dashboard: share: fetching olmoe-1b-7b-0924-instruct-q8_0.gguf: 2.07 of 7.37 GB
+10:24:31.446 dashboard: share: fetching olmoe-1b-7b-0924-instruct-q8_0.gguf: 2.13 of 7.37 GB
+10:24:31.954 dashboard: share: fetching olmoe-1b-7b-0924-instruct-q8_0.gguf: 2.19 of 7.37 GB
+10:24:32.466 dashboard: share: fetching olmoe-1b-7b-0924-instruct-q8_0.gguf: 2.25 of 7.37 GB
+10:24:32.975 dashboard: share: fetching olmoe-1b-7b-0924-instruct-q8_0.gguf: 2.29 of 7.37 GB
+10:24:33.481 dashboard: share: fetching olmoe-1b-7b-0924-instruct-q8_0.gguf: 2.34 of 7.37 GB
+10:24:33.991 dashboard: share: fetching olmoe-1b-7b-0924-instruct-q8_0.gguf: 2.40 of 7.37 GB
+10:24:34.509 dashboard: share: fetching olmoe-1b-7b-0924-instruct-q8_0.gguf: 2.46 of 7.37 GB
+10:24:35.013 dashboard: share: fetching olmoe-1b-7b-0924-instruct-q8_0.gguf: 2.52 of 7.37 GB
+10:24:35.519 dashboard: share: fetching olmoe-1b-7b-0924-instruct-q8_0.gguf: 2.58 of 7.37 GB
+10:24:36.028 dashboard: share: fetching olmoe-1b-7b-0924-instruct-q8_0.gguf: 2.64 of 7.37 GB
+10:24:36.534 dashboard: share: fetching olmoe-1b-7b-0924-instruct-q8_0.gguf: 2.70 of 7.37 GB
+10:24:37.057 dashboard: share: fetching olmoe-1b-7b-0924-instruct-q8_0.gguf: 2.76 of 7.37 GB
+10:24:37.565 dashboard: share: fetching olmoe-1b-7b-0924-instruct-q8_0.gguf: 2.82 of 7.37 GB
+10:24:38.078 dashboard: share: fetching olmoe-1b-7b-0924-instruct-q8_0.gguf: 2.88 of 7.37 GB
+10:24:38.584 dashboard: share: fetching olmoe-1b-7b-0924-instruct-q8_0.gguf: 2.94 of 7.37 GB
+10:24:39.094 dashboard: share: fetching olmoe-1b-7b-0924-instruct-q8_0.gguf: 3.00 of 7.37 GB
+10:24:39.599 dashboard: share: fetching olmoe-1b-7b-0924-instruct-q8_0.gguf: 3.06 of 7.37 GB
+10:24:40.107 dashboard: share: fetching olmoe-1b-7b-0924-instruct-q8_0.gguf: 3.12 of 7.37 GB
+10:24:40.627 dashboard: share: fetching olmoe-1b-7b-0924-instruct-q8_0.gguf: 3.19 of 7.37 GB
+10:24:41.130 dashboard: share: fetching olmoe-1b-7b-0924-instruct-q8_0.gguf: 3.25 of 7.37 GB
+10:24:41.642 dashboard: share: fetching olmoe-1b-7b-0924-instruct-q8_0.gguf: 3.31 of 7.37 GB
+10:24:42.148 dashboard: share: fetching olmoe-1b-7b-0924-instruct-q8_0.gguf: 3.36 of 7.37 GB
+10:24:42.657 dashboard: share: fetching olmoe-1b-7b-0924-instruct-q8_0.gguf: 3.42 of 7.37 GB
+10:24:43.175 dashboard: share: fetching olmoe-1b-7b-0924-instruct-q8_0.gguf: 3.49 of 7.37 GB
+10:24:43.682 dashboard: share: fetching olmoe-1b-7b-0924-instruct-q8_0.gguf: 3.55 of 7.37 GB
+10:24:44.499 dashboard: share: fetching olmoe-1b-7b-0924-instruct-q8_0.gguf: 3.64 of 7.37 GB
+10:24:45.005 dashboard: share: fetching olmoe-1b-7b-0924-instruct-q8_0.gguf: 3.70 of 7.37 GB
+10:24:45.508 dashboard: share: fetching olmoe-1b-7b-0924-instruct-q8_0.gguf: 3.76 of 7.37 GB
+10:24:46.018 dashboard: share: fetching olmoe-1b-7b-0924-instruct-q8_0.gguf: 3.82 of 7.37 GB
+10:24:46.534 dashboard: share: fetching olmoe-1b-7b-0924-instruct-q8_0.gguf: 3.88 of 7.37 GB
+10:24:47.050 dashboard: share: fetching olmoe-1b-7b-0924-instruct-q8_0.gguf: 3.94 of 7.37 GB
+10:24:47.570 dashboard: share: fetching olmoe-1b-7b-0924-instruct-q8_0.gguf: 4.01 of 7.37 GB
+10:24:48.082 dashboard: share: fetching olmoe-1b-7b-0924-instruct-q8_0.gguf: 4.07 of 7.37 GB
+10:24:48.589 dashboard: share: fetching olmoe-1b-7b-0924-instruct-q8_0.gguf: 4.13 of 7.37 GB
+10:24:49.099 dashboard: share: fetching olmoe-1b-7b-0924-instruct-q8_0.gguf: 4.19 of 7.37 GB
+10:24:49.743 dashboard: share: fetching olmoe-1b-7b-0924-instruct-q8_0.gguf: 4.26 of 7.37 GB
+10:24:50.251 dashboard: share: fetching olmoe-1b-7b-0924-instruct-q8_0.gguf: 4.32 of 7.37 GB
+10:24:50.756 dashboard: share: fetching olmoe-1b-7b-0924-instruct-q8_0.gguf: 4.38 of 7.37 GB
+10:24:51.262 dashboard: share: fetching olmoe-1b-7b-0924-instruct-q8_0.gguf: 4.41 of 7.37 GB
+10:24:51.768 dashboard: share: fetching olmoe-1b-7b-0924-instruct-q8_0.gguf: 4.47 of 7.37 GB
+10:24:52.280 dashboard: share: fetching olmoe-1b-7b-0924-instruct-q8_0.gguf: 4.53 of 7.37 GB
+10:24:52.787 dashboard: share: fetching olmoe-1b-7b-0924-instruct-q8_0.gguf: 4.59 of 7.37 GB
+10:24:53.308 dashboard: share: fetching olmoe-1b-7b-0924-instruct-q8_0.gguf: 4.66 of 7.37 GB
+10:24:53.818 dashboard: share: fetching olmoe-1b-7b-0924-instruct-q8_0.gguf: 4.72 of 7.37 GB
+10:24:54.326 dashboard: share: fetching olmoe-1b-7b-0924-instruct-q8_0.gguf: 4.78 of 7.37 GB
+10:24:54.828 dashboard: share: fetching olmoe-1b-7b-0924-instruct-q8_0.gguf: 4.84 of 7.37 GB
+10:24:55.346 dashboard: share: fetching olmoe-1b-7b-0924-instruct-q8_0.gguf: 4.90 of 7.37 GB
+10:24:55.855 dashboard: share: fetching olmoe-1b-7b-0924-instruct-q8_0.gguf: 4.96 of 7.37 GB
+10:24:56.359 dashboard: share: fetching olmoe-1b-7b-0924-instruct-q8_0.gguf: 5.02 of 7.37 GB
+10:24:56.861 dashboard: share: fetching olmoe-1b-7b-0924-instruct-q8_0.gguf: 5.08 of 7.37 GB
+10:24:57.369 dashboard: share: fetching olmoe-1b-7b-0924-instruct-q8_0.gguf: 5.14 of 7.37 GB
+10:24:57.877 dashboard: share: fetching olmoe-1b-7b-0924-instruct-q8_0.gguf: 5.20 of 7.37 GB
+10:24:58.384 dashboard: share: fetching olmoe-1b-7b-0924-instruct-q8_0.gguf: 5.26 of 7.37 GB
+10:24:58.889 dashboard: share: fetching olmoe-1b-7b-0924-instruct-q8_0.gguf: 5.32 of 7.37 GB
+10:24:59.397 dashboard: share: fetching olmoe-1b-7b-0924-instruct-q8_0.gguf: 5.38 of 7.37 GB
+10:24:59.904 dashboard: share: fetching olmoe-1b-7b-0924-instruct-q8_0.gguf: 5.44 of 7.37 GB
+10:25:00.409 dashboard: share: fetching olmoe-1b-7b-0924-instruct-q8_0.gguf: 5.49 of 7.37 GB
+10:25:00.915 dashboard: share: fetching olmoe-1b-7b-0924-instruct-q8_0.gguf: 5.56 of 7.37 GB
+10:25:01.425 dashboard: share: fetching olmoe-1b-7b-0924-instruct-q8_0.gguf: 5.59 of 7.37 GB
+10:25:01.951 dashboard: share: fetching olmoe-1b-7b-0924-instruct-q8_0.gguf: 5.65 of 7.37 GB
+10:25:02.462 dashboard: share: fetching olmoe-1b-7b-0924-instruct-q8_0.gguf: 5.71 of 7.37 GB
+10:25:02.971 dashboard: share: fetching olmoe-1b-7b-0924-instruct-q8_0.gguf: 5.77 of 7.37 GB
+10:25:03.476 dashboard: share: fetching olmoe-1b-7b-0924-instruct-q8_0.gguf: 5.83 of 7.37 GB
+10:25:03.986 dashboard: share: fetching olmoe-1b-7b-0924-instruct-q8_0.gguf: 5.89 of 7.37 GB
+10:25:04.493 dashboard: share: fetching olmoe-1b-7b-0924-instruct-q8_0.gguf: 5.95 of 7.37 GB
+10:25:04.998 dashboard: share: fetching olmoe-1b-7b-0924-instruct-q8_0.gguf: 6.01 of 7.37 GB
+10:25:05.502 dashboard: share: fetching olmoe-1b-7b-0924-instruct-q8_0.gguf: 6.07 of 7.37 GB
+10:25:06.013 dashboard: share: fetching olmoe-1b-7b-0924-instruct-q8_0.gguf: 6.13 of 7.37 GB
+10:25:06.519 dashboard: share: fetching olmoe-1b-7b-0924-instruct-q8_0.gguf: 6.19 of 7.37 GB
+10:25:07.039 dashboard: share: fetching olmoe-1b-7b-0924-instruct-q8_0.gguf: 6.24 of 7.37 GB
+10:25:07.544 dashboard: share: fetching olmoe-1b-7b-0924-instruct-q8_0.gguf: 6.29 of 7.37 GB
+10:25:08.056 dashboard: share: fetching olmoe-1b-7b-0924-instruct-q8_0.gguf: 6.35 of 7.37 GB
+10:25:08.564 dashboard: share: fetching olmoe-1b-7b-0924-instruct-q8_0.gguf: 6.41 of 7.37 GB
+10:25:09.076 dashboard: share: fetching olmoe-1b-7b-0924-instruct-q8_0.gguf: 6.47 of 7.37 GB
+10:25:09.584 dashboard: share: fetching olmoe-1b-7b-0924-instruct-q8_0.gguf: 6.53 of 7.37 GB
+10:25:10.092 dashboard: share: fetching olmoe-1b-7b-0924-instruct-q8_0.gguf: 6.59 of 7.37 GB
+10:25:10.602 dashboard: share: fetching olmoe-1b-7b-0924-instruct-q8_0.gguf: 6.65 of 7.37 GB
+10:25:11.110 dashboard: share: fetching olmoe-1b-7b-0924-instruct-q8_0.gguf: 6.71 of 7.37 GB
+10:25:11.614 dashboard: share: fetching olmoe-1b-7b-0924-instruct-q8_0.gguf: 6.77 of 7.37 GB
+10:25:12.127 dashboard: share: fetching olmoe-1b-7b-0924-instruct-q8_0.gguf: 6.83 of 7.37 GB
+10:25:12.640 dashboard: share: fetching olmoe-1b-7b-0924-instruct-q8_0.gguf: 6.89 of 7.37 GB
+10:25:13.149 dashboard: share: fetching olmoe-1b-7b-0924-instruct-q8_0.gguf: 6.92 of 7.37 GB
+10:25:13.656 dashboard: share: fetching olmoe-1b-7b-0924-instruct-q8_0.gguf: 6.98 of 7.37 GB
+10:25:14.165 dashboard: share: fetching olmoe-1b-7b-0924-instruct-q8_0.gguf: 7.04 of 7.37 GB
+10:25:14.669 dashboard: share: fetching olmoe-1b-7b-0924-instruct-q8_0.gguf: 7.10 of 7.37 GB
+10:25:15.185 dashboard: share: fetching olmoe-1b-7b-0924-instruct-q8_0.gguf: 7.16 of 7.37 GB
+10:25:15.699 dashboard: share: fetching olmoe-1b-7b-0924-instruct-q8_0.gguf: 7.22 of 7.37 GB
+10:25:16.203 dashboard: share: fetching olmoe-1b-7b-0924-instruct-q8_0.gguf: 7.28 of 7.37 GB
+10:25:16.708 dashboard: share: fetching olmoe-1b-7b-0924-instruct-q8_0.gguf: 7.34 of 7.37 GB
+10:25:17.215 dashboard: share: fetching olmoe-1b-7b-0924-instruct-q8_0.gguf: 7.37 of 7.37 GB
+share olmoe-1b-7b-0924-instruct-q8_0.gguf: fetched 7.36 GB
+10:25:19.626 dashboard: share: running the SHA-256 relay over olmoe-1b-7b-0924-instruct-q8_0.gguf
+10:25:24.719 dashboard: share: relay over olmoe-1b-7b-0924-instruct-q8_0.gguf in 1 hops: d089e8b12dee00764c1783f6c557a2ddd1f680ffb0d22b44ad28ef25f8909c66, matches Hugging Face
+10:25:24.721 dashboard: share: the relay matches Hugging Face; sealing every share
+share olmoe-1b-7b-0924-instruct-q8_0.gguf: hashing each piece and indexing this rank's experts
+share olmoe-1b-7b-0924-instruct-q8_0.gguf: verified: 7.36 GB held on disk
+10:26:03.097 dashboard: share: olmoe-1b-7b-0924-instruct-q8_0.gguf is shared and verified on this machine and 3 nodes; load it with the same nodes in the same order

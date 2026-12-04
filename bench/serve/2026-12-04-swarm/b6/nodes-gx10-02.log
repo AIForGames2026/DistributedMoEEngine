@@ -1,0 +1,50 @@
+=== n1
+=== daily test
+node: n1, engine /home/admin/lukehinojosa/src/engine59/zig-out-59/bin/tfswarm, models in /home/admin/lukehinojosa/t59/n1/models, dashboard 184.171.155.166:47390
+node: serving share pieces to peers on port 47321
+node: linked to the dashboard as n1
+move olmoe-1b-7b-0924-instruct-q8_0.gguf: peer win: the remembered tcp way is over a day old; trying every way
+move olmoe-1b-7b-0924-instruct-q8_0.gguf: fetching 86 units, 0.57 GB, from 2 peers, the dashboard or Hugging Face
+move olmoe-1b-7b-0924-instruct-q8_0.gguf: peer win: udp via 184.171.155.166:47323
+move olmoe-1b-7b-0924-instruct-q8_0.gguf: peer win: tcp via 184.171.155.166:47323
+move olmoe-1b-7b-0924-instruct-q8_0.gguf: peer win: measured udp 3 MB/s, every link now uses udp
+move olmoe-1b-7b-0924-instruct-q8_0.gguf: peer win: udp via 184.171.155.166:47323
+move olmoe-1b-7b-0924-instruct-q8_0.gguf: hashing the new share's 5 pieces
+move olmoe-1b-7b-0924-instruct-q8_0.gguf: prepared: 0.07 GB from peers, 0.00 GB from the dashboard, 0.50 GB from Hugging Face, 0 units failed a check
+move olmoe-1b-7b-0924-instruct-q8_0.gguf: committed: rank 1 of 4, 0.57 GB held, 0.00 GB freed
+node: dialed back to peer win at 184.171.155.166
+node: peer win linked from a connection this node dialed
+node: dialed back to peer win at 184.171.155.166
+node: peer win linked from a connection this node dialed
+node: dialed back to peer win at 184.171.155.166
+node: peer win linked from a connection this node dialed
+node: dialed back to peer win at 184.171.155.166
+node: peer win linked from a connection this node dialed
+node: forgot every peer's remembered way; the next moves try every way
+=== n2
+=== daily test
+node: n2, engine /home/admin/lukehinojosa/src/engine59/zig-out-59/bin/tfswarm, models in /home/admin/lukehinojosa/t59/n2/models, dashboard 184.171.155.166:47390
+node: serving share pieces to peers on port 47322
+node: linked to the dashboard as n2
+move olmoe-1b-7b-0924-instruct-q8_0.gguf: peer win: the remembered udp way is over a day old; trying every way
+move olmoe-1b-7b-0924-instruct-q8_0.gguf: fetching 314 units, 2.09 GB, from 2 peers, the dashboard or Hugging Face
+move olmoe-1b-7b-0924-instruct-q8_0.gguf: peer win: udp via 184.171.155.166:47323
+move olmoe-1b-7b-0924-instruct-q8_0.gguf: peer win: tcp via 184.171.155.166:47323
+move olmoe-1b-7b-0924-instruct-q8_0.gguf: peer win: measured udp 2 MB/s, every link now uses udp
+move olmoe-1b-7b-0924-instruct-q8_0.gguf: peer win: udp via 184.171.155.166:47323
+udp: the burst to 47323 did not come back (answers per size, largest first: { 0, 0, 0, 1, 1 })
+move olmoe-1b-7b-0924-instruct-q8_0.gguf: peer win: udp failed (UdpCut); tcp via 184.171.155.166:47323
+move olmoe-1b-7b-0924-instruct-q8_0.gguf: peer win: tcp via 184.171.155.166:47323
+move olmoe-1b-7b-0924-instruct-q8_0.gguf: peer win: tcp via 184.171.155.166:47323
+move olmoe-1b-7b-0924-instruct-q8_0.gguf: hashing the new share's 11 pieces
+move olmoe-1b-7b-0924-instruct-q8_0.gguf: prepared: 0.40 GB from peers, 0.00 GB from the dashboard, 1.70 GB from Hugging Face, 0 units failed a check
+move olmoe-1b-7b-0924-instruct-q8_0.gguf: committed: rank 2 of 4, 2.09 GB held, 0.00 GB freed
+node: dialed back to peer win at 184.171.155.166
+node: peer win linked from a connection this node dialed
+node: dialed back to peer win at 184.171.155.166
+node: peer win linked from a connection this node dialed
+node: dialed back to peer win at 184.171.155.166
+node: peer win linked from a connection this node dialed
+node: dialed back to peer win at 184.171.155.166
+node: peer win linked from a connection this node dialed
+node: forgot every peer's remembered way; the next moves try every way

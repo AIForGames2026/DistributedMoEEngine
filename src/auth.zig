@@ -348,6 +348,10 @@ pub const Kind = enum(u8) {
     want = 18,
     /// Peer to peer: send these bytes of a verified share (JSON); pieces then an answer come back.
     get = 19,
+    /// Node to dashboard: help me reach this peer (JSON); dashboard to that peer: how to (TASK-59).
+    meet = 20,
+    /// Dashboard to agent: forget every remembered way to peers, so the next moves try every way (TASK-59).
+    paths = 21,
     _,
 };
 
@@ -364,11 +368,21 @@ pub const FrameHead = extern struct {
     seq: u64,
 };
 
-/// One end of a node link over a blocking socket. Frames before the handshake
+/// A byte stream other than a socket that a link can run over, such as a UDP stream (TASK-59).
+pub const Pipe = struct {
+    ctx: *anyopaque,
+    /// Writes all the parts, in order.
+    write: *const fn (ctx: *anyopaque, parts: []const []const u8) anyerror!void,
+    /// Reads what has arrived: null on a timeout, 0 once the other end closed.
+    read: *const fn (ctx: *anyopaque, out: []u8, timeout_ms: u32) anyerror!?usize,
+};
+
+/// One end of a node link over a blocking socket or a `Pipe`. Frames before the handshake
 /// completes carry no signature; after it, every frame is signed.
 pub const Link = struct {
     fd: sock.Fd,
     is_node: bool,
+    pipe: ?Pipe = null,
     key: ?[mac_len]u8 = null,
     send_seq: u64 = 0,
     recv_seq: u64 = 0,
@@ -399,6 +413,11 @@ pub const Link = struct {
         if (self.key) |k|
         {
             macParts(&mac, &k, &.{ std.mem.asBytes(&head), body });
+        }
+        if (self.pipe) |p|
+        {
+            p.write(p.ctx, &.{ std.mem.asBytes(&head), body, &mac }) catch return error.LinkClosed;
+            return;
         }
         try sendAll(self.fd, std.mem.asBytes(&head));
         try sendAll(self.fd, body);
@@ -447,6 +466,17 @@ pub const Link = struct {
                     self.returned = total;
                     return .{ .kind = head.kind, .body = body };
                 }
+            }
+            if (self.pipe) |p|
+            {
+                const got = p.read(p.ctx, self.buf[self.len..], @intCast(@max(timeout_ms, 0))) catch return error.LinkClosed;
+                const n = got orelse return null;
+                if (n == 0)
+                {
+                    return error.LinkClosed;
+                }
+                self.len += n;
+                continue;
             }
             const ready = sock.waitReadable(self.fd, timeout_ms) orelse continue;
             if (!ready)

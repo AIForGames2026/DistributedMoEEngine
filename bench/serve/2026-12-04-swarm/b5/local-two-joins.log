@@ -1,0 +1,39 @@
+caps set to 1900 MB
+{"model":"olmoe-1b-7b-0924-instruct-q8_0.gguf","units":726,"bytes":4856636352,"steps":1,"cost_now":8.002,"cost_new":8.005,"nodes":[{"name":"this machine","in":0,"out":1992032256,"after":true},{"name":"n1","in":1992032256,"out":2861039616,"after":true},{"name":"n2","in":1993814496,"out":0,"after":true},{"name":"n3","in":870789600,"out":0,"after":true}]}
+11:12:09 +0s busy step 1 of 1: moving 726 units, 4.85 GB, while the model keeps serving
+11:12:11 +2s busy step 1 of 1: 0.00 of 4.86 GB checked; 0.00 GB from peers, 0.00 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check
+11:12:13 +4s busy step 1 of 1: 4.82 of 4.86 GB checked; 0.00 GB from peers, 0.00 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check
+11:12:15 +6s busy step 1 of 1: 4.86 of 4.86 GB checked; 2.76 GB from peers, 1.94 GB from the dashboard, 0.16 GB from Hugging Face; 0 failed a check
+11:12:17 +8s idle done: 726 units, 4.86 GB moved in 1 step: 2.76 GB from peers, 1.94 GB from the dashboard, 0.16 GB from Hugging Face; 0 failed a check and came from another source
+=== n2
+move olmoe-1b-7b-0924-instruct-q8_0.gguf: fetching 299 units, 1.99 GB, from 1 peer, the dashboard or Hugging Face
+move olmoe-1b-7b-0924-instruct-q8_0.gguf: peer n1: udp via 127.0.0.1:47341
+move olmoe-1b-7b-0924-instruct-q8_0.gguf: peer n1: tcp via 192.168.101.61:47341
+move olmoe-1b-7b-0924-instruct-q8_0.gguf: peer n1: measured udp 569 MB/s, tcp 961 MB/s, every link now uses tcp
+move olmoe-1b-7b-0924-instruct-q8_0.gguf: peer n1: tcp via 192.168.101.61:47341
+move olmoe-1b-7b-0924-instruct-q8_0.gguf: hashing the new share's 10 pieces
+move olmoe-1b-7b-0924-instruct-q8_0.gguf: prepared: 1.94 GB from peers, 0.00 GB from the dashboard, 0.05 GB from Hugging Face, 0 units failed a check
+move olmoe-1b-7b-0924-instruct-q8_0.gguf: committed: rank 2 of 4, 1.99 GB held, 0.00 GB freed
+=== n3
+move olmoe-1b-7b-0924-instruct-q8_0.gguf: fetching 131 units, 0.87 GB, from 1 peer, the dashboard or Hugging Face
+move olmoe-1b-7b-0924-instruct-q8_0.gguf: peer n1: udp via 192.168.197.12:47341
+move olmoe-1b-7b-0924-instruct-q8_0.gguf: peer n1: tcp via 192.168.101.61:47341
+move olmoe-1b-7b-0924-instruct-q8_0.gguf: peer n1: measured udp 519 MB/s, tcp 782 MB/s, every link now uses tcp
+move olmoe-1b-7b-0924-instruct-q8_0.gguf: peer n1: tcp via 192.168.101.61:47341
+move olmoe-1b-7b-0924-instruct-q8_0.gguf: hashing the new share's 6 pieces
+move olmoe-1b-7b-0924-instruct-q8_0.gguf: prepared: 0.82 GB from peers, 0.00 GB from the dashboard, 0.05 GB from Hugging Face, 0 units failed a check
+move olmoe-1b-7b-0924-instruct-q8_0.gguf: committed: rank 3 of 4, 0.87 GB held, 0.00 GB freed
+=== n1
+move olmoe-1b-7b-0924-instruct-q8_0.gguf: fetching 298 units, 1.99 GB, from 1 peer, the dashboard or Hugging Face
+move olmoe-1b-7b-0924-instruct-q8_0.gguf: hashing the new share's 11 pieces
+move olmoe-1b-7b-0924-instruct-q8_0.gguf: prepared: 0.00 GB from peers, 1.94 GB from the dashboard, 0.05 GB from Hugging Face, 0 units failed a check
+move olmoe-1b-7b-0924-instruct-q8_0.gguf: committed: rank 1 of 4, 1.99 GB held, 2.86 GB freed
+190
+16:12:09.910 dashboard: rebalance: step 1 of 1: 0.00 of 4.86 GB checked; 0.00 GB from peers, 0.00 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check
+16:12:11.910 dashboard: rebalance: step 1 of 1: 4.82 of 4.86 GB checked; 0.00 GB from peers, 0.00 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check
+16:12:13.911 dashboard: rebalance: step 1 of 1: 4.86 of 4.86 GB checked; 2.76 GB from peers, 1.94 GB from the dashboard, 0.16 GB from Hugging Face; 0 failed a check
+16:12:15.913 dashboard: rebalance: switching: holding new requests while the ranks restart on the new owners
+16:12:16.046 dashboard: rebalance: done: 726 units, 4.86 GB moved in 1 step: 2.76 GB from peers, 1.94 GB from the dashboard, 0.16 GB from Hugging Face; 0 failed a check and came from another source
+n1: 
+n2: n1 tcp 960546037;
+n3: n1 tcp 782354430;

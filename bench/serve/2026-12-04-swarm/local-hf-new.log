@@ -1,0 +1,18 @@
+cp: warning: behavior of -n is non-portable and may change in future; use --update=none instead
+{"ok":true}
+{"ok":true}
+{"ok":true}
+06:34:27 +6s busy fetching olmoe-1b-7b-0924-instruct-q8_0.gguf: 0.37 of 7.36 GB
+06:34:37 +16s busy fetching olmoe-1b-7b-0924-instruct-q8_0.gguf: 1.51 of 7.36 GB
+06:34:47 +26s busy fetching olmoe-1b-7b-0924-instruct-q8_0.gguf: 2.59 of 7.36 GB
+06:34:57 +37s busy fetching olmoe-1b-7b-0924-instruct-q8_0.gguf: 3.70 of 7.36 GB
+06:35:07 +47s busy fetching olmoe-1b-7b-0924-instruct-q8_0.gguf: 4.79 of 7.36 GB
+06:35:18 +57s busy fetching olmoe-1b-7b-0924-instruct-q8_0.gguf: 5.92 of 7.36 GB
+06:35:28 +67s busy fetching olmoe-1b-7b-0924-instruct-q8_0.gguf: 7.07 of 7.36 GB
+06:35:32 +71s busy running the SHA-256 relay over olmoe-1b-7b-0924-instruct-q8_0.gguf
+06:35:34 +73s busy running the SHA-256 relay over olmoe-1b-7b-0924-instruct-q8_0.gguf
+06:35:36 +75s busy the relay matches Hugging Face; sealing every share
+06:35:38 +77s busy the relay matches Hugging Face; sealing every share
+06:35:40 +79s idle olmoe-1b-7b-0924-instruct-q8_0.gguf is shared and verified on this machine and 1 node; load it with the same nodes in the same order
+local/dash.log:dashboard: http://127.0.0.1:8096/ (sign in with the token in /home/admin/lukehinojosa/t59/local/dashboard.token); node agents link on port 47396 with the secret in /home/admin/lukehinojosa/t59/local/node.secret; engine /home/admin/lukehinojosa/src/engine59/zig-out-59/bin/tfswarm
+local/n1/node.log:node: n1, engine /home/admin/lukehinojosa/src/engine59/zig-out-59/bin/tfswarm, models in /home/admin/lukehinojosa/t59/local/n1/models, dashboard 127.0.0.1:47396

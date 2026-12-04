@@ -1,0 +1,312 @@
+=== n1
+=== rate-trigger test
+node: n1, engine /home/admin/lukehinojosa/src/engine59/zig-out-59/bin/tfswarm, models in /home/admin/lukehinojosa/t59/n1/models, dashboard 184.171.155.166:47390
+node: serving share pieces to peers on port 47321
+node: linked to the dashboard as n1
+move olmoe-1b-7b-0924-instruct-q8_0.gguf: fetching 314 units, 2.09 GB, from 2 peers, the dashboard or Hugging Face
+move olmoe-1b-7b-0924-instruct-q8_0.gguf: peer win: udp via 184.171.155.166:47323
+udp: the burst to 47323 did not come back (answers per size, largest first: { 0, 0, 0, 0, 0 })
+move olmoe-1b-7b-0924-instruct-q8_0.gguf: peer win: udp failed (UdpCut); tcp via 184.171.155.166:47323
+move olmoe-1b-7b-0924-instruct-q8_0.gguf: peer win: the remembered udp way did not link; trying every way again
+move olmoe-1b-7b-0924-instruct-q8_0.gguf: peer win: udp via 184.171.155.166:47323
+move olmoe-1b-7b-0924-instruct-q8_0.gguf: peer win: measured udp 3 MB/s, tcp 5 MB/s, every link now uses tcp
+move olmoe-1b-7b-0924-instruct-q8_0.gguf: peer win: tcp via 184.171.155.166:47323
+move olmoe-1b-7b-0924-instruct-q8_0.gguf: hashing the new share's 11 pieces
+move olmoe-1b-7b-0924-instruct-q8_0.gguf: prepared: 0.53 GB from peers, 0.00 GB from the dashboard, 1.56 GB from Hugging Face, 0 units failed a check
+move olmoe-1b-7b-0924-instruct-q8_0.gguf: committed: rank 1 of 4, 2.09 GB held, 0.00 GB freed
+node: dialed back to peer win at 184.171.155.166
+node: peer win linked from a connection this node dialed
+node: dialed back to peer win at 184.171.155.166
+node: peer win linked from a connection this node dialed
+node: dialed back to peer win at 184.171.155.166
+node: peer win linked from a connection this node dialed
+node: dialed back to peer win at 184.171.155.166
+node: peer win linked from a connection this node dialed
+node: dialed back to peer win at 184.171.155.166
+node: peer win linked from a connection this node dialed
+node: dialed back to peer win at 184.171.155.166
+node: peer win linked from a connection this node dialed
+node: link to the dashboard ended: LinkClosed
+node: link to the dashboard ended: DashboardUnreachable
+node: linked to the dashboard as n1
+move olmoe-1b-7b-0924-instruct-q8_0.gguf: fetching 314 units, 2.09 GB, from 2 peers, the dashboard or Hugging Face
+move olmoe-1b-7b-0924-instruct-q8_0.gguf: peer win: tcp via 184.171.155.166:47323
+move olmoe-1b-7b-0924-instruct-q8_0.gguf: peer win: tcp via 184.171.155.166:47323
+move olmoe-1b-7b-0924-instruct-q8_0.gguf: peer win: the remembered tcp way runs at 2 MB/s against 5 MB/s last time; trying every way again
+udp: the burst to 47323 did not come back (answers per size, largest first: { 0, 0, 0, 0, 0 })
+move olmoe-1b-7b-0924-instruct-q8_0.gguf: peer win: udp failed (UdpCut); tcp via 184.171.155.166:47323
+move olmoe-1b-7b-0924-instruct-q8_0.gguf: peer win: measured tcp 2 MB/s, every link now uses tcp
+move olmoe-1b-7b-0924-instruct-q8_0.gguf: peer win: tcp via 184.171.155.166:47323
+move olmoe-1b-7b-0924-instruct-q8_0.gguf: hashing the new share's 11 pieces
+move olmoe-1b-7b-0924-instruct-q8_0.gguf: prepared: 0.37 GB from peers, 0.00 GB from the dashboard, 1.72 GB from Hugging Face, 0 units failed a check
+move olmoe-1b-7b-0924-instruct-q8_0.gguf: committed: rank 1 of 4, 2.09 GB held, 0.00 GB freed
+node: dialed back to peer win at 184.171.155.166
+node: peer win linked from a connection this node dialed
+node: dialed back to peer win at 184.171.155.166
+node: peer win linked from a connection this node dialed
+node: dialed back to peer win at 184.171.155.166
+node: peer win linked from a connection this node dialed
+node: dialed back to peer win at 184.171.155.166
+node: peer win linked from a connection this node dialed
+node: dialed back to peer win at 184.171.155.166
+node: peer win linked from a connection this node dialed
+=== n2
+=== rate-trigger test
+node: n2, engine /home/admin/lukehinojosa/src/engine59/zig-out-59/bin/tfswarm, models in /home/admin/lukehinojosa/t59/n2/models, dashboard 184.171.155.166:47390
+node: serving share pieces to peers on port 47322
+node: linked to the dashboard as n2
+move olmoe-1b-7b-0924-instruct-q8_0.gguf: fetching 86 units, 0.57 GB, from 2 peers, the dashboard or Hugging Face
+move olmoe-1b-7b-0924-instruct-q8_0.gguf: peer win: udp via 184.171.155.166:47323
+move olmoe-1b-7b-0924-instruct-q8_0.gguf: peer win: udp via 184.171.155.166:47323
+move olmoe-1b-7b-0924-instruct-q8_0.gguf: peer win: the remembered udp way runs at 4 MB/s (4 MB/s last time)
+move olmoe-1b-7b-0924-instruct-q8_0.gguf: hashing the new share's 5 pieces
+move olmoe-1b-7b-0924-instruct-q8_0.gguf: prepared: 0.12 GB from peers, 0.00 GB from the dashboard, 0.45 GB from Hugging Face, 0 units failed a check
+move olmoe-1b-7b-0924-instruct-q8_0.gguf: committed: rank 2 of 4, 0.57 GB held, 0.00 GB freed
+node: dialed back to peer win at 184.171.155.166
+node: peer win linked from a connection this node dialed
+node: dialed back to peer win at 184.171.155.166
+node: peer win linked from a connection this node dialed
+node: dialed back to peer win at 184.171.155.166
+node: peer win linked from a connection this node dialed
+node: dialed back to peer win at 184.171.155.166
+node: peer win linked from a connection this node dialed
+node: link to the dashboard ended: LinkClosed
+node: link to the dashboard ended: DashboardUnreachable
+node: linked to the dashboard as n2
+move olmoe-1b-7b-0924-instruct-q8_0.gguf: fetching 86 units, 0.57 GB, from 2 peers, the dashboard or Hugging Face
+move olmoe-1b-7b-0924-instruct-q8_0.gguf: peer win: udp via 184.171.155.166:47323
+move olmoe-1b-7b-0924-instruct-q8_0.gguf: peer win: udp via 184.171.155.166:47323
+move olmoe-1b-7b-0924-instruct-q8_0.gguf: peer win: the remembered udp way runs at 3 MB/s (4 MB/s last time)
+move olmoe-1b-7b-0924-instruct-q8_0.gguf: hashing the new share's 5 pieces
+move olmoe-1b-7b-0924-instruct-q8_0.gguf: prepared: 0.10 GB from peers, 0.00 GB from the dashboard, 0.47 GB from Hugging Face, 0 units failed a check
+move olmoe-1b-7b-0924-instruct-q8_0.gguf: committed: rank 2 of 4, 0.57 GB held, 0.00 GB freed
+node: dialed back to peer win at 184.171.155.166
+node: peer win linked from a connection this node dialed
+node: dialed back to peer win at 184.171.155.166
+node: peer win linked from a connection this node dialed
+node: dialed back to peer win at 184.171.155.166
+node: peer win linked from a connection this node dialed
+node: dialed back to peer win at 184.171.155.166
+node: peer win linked from a connection this node dialed
+dashboard: 2 approved nodes from /home/admin/lukehinojosa/t59/local/dashboard.nodes
+dashboard: helping nodes on this network fetch from Hugging Face on port 47397
+dashboard: http://127.0.0.1:8096/ (sign in with the token in /home/admin/lukehinojosa/t59/local/dashboard.token); node agents link on port 47396 with the secret in /home/admin/lukehinojosa/t59/local/node.secret; engine /home/admin/lukehinojosa/src/engine59/zig-out-59/bin/tfswarm
+dashboard: the OpenAI-compatible API is at http://127.0.0.1:8096/v1 once a model is loaded
+dashboard: settings from /home/admin/lukehinojosa/t59/local/settings.json
+dashboard: node n1 linked from 127.0.0.1
+dashboard: node n3 linked from 127.0.0.1, waiting for approval
+dashboard: node n2 linked from 127.0.0.1
+dashboard: node n1 approved by the operator
+dashboard: node n2 approved by the operator
+dashboard: node n3 approved by the operator
+16:10:37.007 dashboard: share: reading allenai/OLMoE-1B-7B-0924-Instruct-GGUF at main from Hugging Face
+16:10:37.142 dashboard: share: reading the header of olmoe-1b-7b-0924-instruct-q8_0.gguf
+share olmoe-1b-7b-0924-instruct-q8_0.gguf: fetching 4.50 GB from Hugging Face
+share olmoe-1b-7b-0924-instruct-q8_0.gguf: fetching 4.50 GB from Hugging Face, with 3 helpers on this network
+16:10:38.548 dashboard: share: olmoe-1b-7b-0924-instruct-q8_0.gguf: rank 0 here and 1 node; 2.86 GB for rank 1
+share olmoe-1b-7b-0924-instruct-q8_0.gguf: helper n3: tcp via 192.168.101.61:47343
+share olmoe-1b-7b-0924-instruct-q8_0.gguf: helper n2: tcp via 192.168.101.61:47342
+node: peer n1 linked from 192.168.101.61
+share olmoe-1b-7b-0924-instruct-q8_0.gguf: helper n1: tcp via 192.168.101.61:47341
+node: peer n1 linked from 192.168.101.61
+node: peer n1 linked from 192.168.101.61
+node: peer n1 linked from 192.168.101.61
+16:10:39.748 dashboard: share: fetching olmoe-1b-7b-0924-instruct-q8_0.gguf: 0.02 of 7.36 GB
+16:10:40.248 dashboard: share: fetching olmoe-1b-7b-0924-instruct-q8_0.gguf: 0.03 of 7.36 GB
+16:10:40.748 dashboard: share: fetching olmoe-1b-7b-0924-instruct-q8_0.gguf: 0.10 of 7.36 GB
+16:10:41.248 dashboard: share: fetching olmoe-1b-7b-0924-instruct-q8_0.gguf: 0.12 of 7.36 GB
+16:10:41.748 dashboard: share: fetching olmoe-1b-7b-0924-instruct-q8_0.gguf: 0.14 of 7.36 GB
+16:10:42.248 dashboard: share: fetching olmoe-1b-7b-0924-instruct-q8_0.gguf: 0.14 of 7.36 GB
+16:10:42.748 dashboard: share: fetching olmoe-1b-7b-0924-instruct-q8_0.gguf: 0.23 of 7.36 GB
+16:10:43.249 dashboard: share: fetching olmoe-1b-7b-0924-instruct-q8_0.gguf: 0.25 of 7.36 GB
+16:10:43.749 dashboard: share: fetching olmoe-1b-7b-0924-instruct-q8_0.gguf: 0.29 of 7.36 GB
+16:10:44.249 dashboard: share: fetching olmoe-1b-7b-0924-instruct-q8_0.gguf: 0.31 of 7.36 GB
+16:10:44.749 dashboard: share: fetching olmoe-1b-7b-0924-instruct-q8_0.gguf: 0.45 of 7.36 GB
+16:10:45.249 dashboard: share: fetching olmoe-1b-7b-0924-instruct-q8_0.gguf: 0.47 of 7.36 GB
+16:10:45.750 dashboard: share: fetching olmoe-1b-7b-0924-instruct-q8_0.gguf: 0.49 of 7.36 GB
+16:10:46.250 dashboard: share: fetching olmoe-1b-7b-0924-instruct-q8_0.gguf: 0.53 of 7.36 GB
+16:10:46.750 dashboard: share: fetching olmoe-1b-7b-0924-instruct-q8_0.gguf: 0.65 of 7.36 GB
+16:10:47.250 dashboard: share: fetching olmoe-1b-7b-0924-instruct-q8_0.gguf: 0.69 of 7.36 GB
+16:10:47.750 dashboard: share: fetching olmoe-1b-7b-0924-instruct-q8_0.gguf: 0.74 of 7.36 GB
+16:10:48.250 dashboard: share: fetching olmoe-1b-7b-0924-instruct-q8_0.gguf: 0.76 of 7.36 GB
+16:10:48.750 dashboard: share: fetching olmoe-1b-7b-0924-instruct-q8_0.gguf: 0.87 of 7.36 GB
+16:10:49.250 dashboard: share: fetching olmoe-1b-7b-0924-instruct-q8_0.gguf: 0.88 of 7.36 GB
+16:10:49.750 dashboard: share: fetching olmoe-1b-7b-0924-instruct-q8_0.gguf: 0.92 of 7.36 GB
+16:10:50.251 dashboard: share: fetching olmoe-1b-7b-0924-instruct-q8_0.gguf: 0.96 of 7.36 GB
+16:10:50.751 dashboard: share: fetching olmoe-1b-7b-0924-instruct-q8_0.gguf: 1.08 of 7.36 GB
+16:10:51.251 dashboard: share: fetching olmoe-1b-7b-0924-instruct-q8_0.gguf: 1.11 of 7.36 GB
+16:10:51.751 dashboard: share: fetching olmoe-1b-7b-0924-instruct-q8_0.gguf: 1.14 of 7.36 GB
+16:10:52.251 dashboard: share: fetching olmoe-1b-7b-0924-instruct-q8_0.gguf: 1.16 of 7.36 GB
+16:10:52.751 dashboard: share: fetching olmoe-1b-7b-0924-instruct-q8_0.gguf: 1.27 of 7.36 GB
+16:10:53.251 dashboard: share: fetching olmoe-1b-7b-0924-instruct-q8_0.gguf: 1.34 of 7.36 GB
+16:10:53.751 dashboard: share: fetching olmoe-1b-7b-0924-instruct-q8_0.gguf: 1.36 of 7.36 GB
+16:10:54.251 dashboard: share: fetching olmoe-1b-7b-0924-instruct-q8_0.gguf: 1.39 of 7.36 GB
+16:10:54.751 dashboard: share: fetching olmoe-1b-7b-0924-instruct-q8_0.gguf: 1.40 of 7.36 GB
+16:10:55.252 dashboard: share: fetching olmoe-1b-7b-0924-instruct-q8_0.gguf: 1.55 of 7.36 GB
+16:10:55.752 dashboard: share: fetching olmoe-1b-7b-0924-instruct-q8_0.gguf: 1.57 of 7.36 GB
+16:10:56.252 dashboard: share: fetching olmoe-1b-7b-0924-instruct-q8_0.gguf: 1.64 of 7.36 GB
+16:10:56.752 dashboard: share: fetching olmoe-1b-7b-0924-instruct-q8_0.gguf: 1.65 of 7.36 GB
+16:10:57.252 dashboard: share: fetching olmoe-1b-7b-0924-instruct-q8_0.gguf: 1.79 of 7.36 GB
+16:10:58.252 dashboard: share: fetching olmoe-1b-7b-0924-instruct-q8_0.gguf: 1.82 of 7.36 GB
+16:10:58.752 dashboard: share: fetching olmoe-1b-7b-0924-instruct-q8_0.gguf: 1.84 of 7.36 GB
+16:10:59.253 dashboard: share: fetching olmoe-1b-7b-0924-instruct-q8_0.gguf: 1.95 of 7.36 GB
+16:10:59.753 dashboard: share: fetching olmoe-1b-7b-0924-instruct-q8_0.gguf: 1.98 of 7.36 GB
+16:11:00.253 dashboard: share: fetching olmoe-1b-7b-0924-instruct-q8_0.gguf: 2.02 of 7.36 GB
+16:11:00.753 dashboard: share: fetching olmoe-1b-7b-0924-instruct-q8_0.gguf: 2.07 of 7.36 GB
+16:11:01.253 dashboard: share: fetching olmoe-1b-7b-0924-instruct-q8_0.gguf: 2.23 of 7.36 GB
+16:11:01.753 dashboard: share: fetching olmoe-1b-7b-0924-instruct-q8_0.gguf: 2.26 of 7.36 GB
+16:11:02.753 dashboard: share: fetching olmoe-1b-7b-0924-instruct-q8_0.gguf: 2.29 of 7.36 GB
+16:11:03.253 dashboard: share: fetching olmoe-1b-7b-0924-instruct-q8_0.gguf: 2.38 of 7.36 GB
+16:11:03.753 dashboard: share: fetching olmoe-1b-7b-0924-instruct-q8_0.gguf: 2.41 of 7.36 GB
+16:11:04.253 dashboard: share: fetching olmoe-1b-7b-0924-instruct-q8_0.gguf: 2.44 of 7.36 GB
+16:11:04.754 dashboard: share: fetching olmoe-1b-7b-0924-instruct-q8_0.gguf: 2.45 of 7.36 GB
+16:11:05.254 dashboard: share: fetching olmoe-1b-7b-0924-instruct-q8_0.gguf: 2.59 of 7.36 GB
+16:11:05.754 dashboard: share: fetching olmoe-1b-7b-0924-instruct-q8_0.gguf: 2.66 of 7.36 GB
+16:11:06.254 dashboard: share: fetching olmoe-1b-7b-0924-instruct-q8_0.gguf: 2.69 of 7.36 GB
+16:11:06.754 dashboard: share: fetching olmoe-1b-7b-0924-instruct-q8_0.gguf: 2.71 of 7.36 GB
+16:11:07.254 dashboard: share: fetching olmoe-1b-7b-0924-instruct-q8_0.gguf: 2.84 of 7.36 GB
+16:11:07.754 dashboard: share: fetching olmoe-1b-7b-0924-instruct-q8_0.gguf: 2.85 of 7.36 GB
+16:11:08.254 dashboard: share: fetching olmoe-1b-7b-0924-instruct-q8_0.gguf: 2.89 of 7.36 GB
+16:11:08.755 dashboard: share: fetching olmoe-1b-7b-0924-instruct-q8_0.gguf: 2.90 of 7.36 GB
+16:11:09.255 dashboard: share: fetching olmoe-1b-7b-0924-instruct-q8_0.gguf: 3.02 of 7.36 GB
+16:11:09.755 dashboard: share: fetching olmoe-1b-7b-0924-instruct-q8_0.gguf: 3.06 of 7.36 GB
+16:11:10.255 dashboard: share: fetching olmoe-1b-7b-0924-instruct-q8_0.gguf: 3.08 of 7.36 GB
+16:11:10.755 dashboard: share: fetching olmoe-1b-7b-0924-instruct-q8_0.gguf: 3.12 of 7.36 GB
+16:11:11.255 dashboard: share: fetching olmoe-1b-7b-0924-instruct-q8_0.gguf: 3.24 of 7.36 GB
+16:11:11.755 dashboard: share: fetching olmoe-1b-7b-0924-instruct-q8_0.gguf: 3.27 of 7.36 GB
+16:11:12.256 dashboard: share: fetching olmoe-1b-7b-0924-instruct-q8_0.gguf: 3.29 of 7.36 GB
+16:11:12.756 dashboard: share: fetching olmoe-1b-7b-0924-instruct-q8_0.gguf: 3.32 of 7.36 GB
+16:11:13.256 dashboard: share: fetching olmoe-1b-7b-0924-instruct-q8_0.gguf: 3.45 of 7.36 GB
+16:11:13.756 dashboard: share: fetching olmoe-1b-7b-0924-instruct-q8_0.gguf: 3.48 of 7.36 GB
+16:11:14.256 dashboard: share: fetching olmoe-1b-7b-0924-instruct-q8_0.gguf: 3.52 of 7.36 GB
+16:11:14.756 dashboard: share: fetching olmoe-1b-7b-0924-instruct-q8_0.gguf: 3.55 of 7.36 GB
+16:11:15.256 dashboard: share: fetching olmoe-1b-7b-0924-instruct-q8_0.gguf: 3.67 of 7.36 GB
+16:11:15.756 dashboard: share: fetching olmoe-1b-7b-0924-instruct-q8_0.gguf: 3.69 of 7.36 GB
+16:11:16.256 dashboard: share: fetching olmoe-1b-7b-0924-instruct-q8_0.gguf: 3.71 of 7.36 GB
+16:11:16.757 dashboard: share: fetching olmoe-1b-7b-0924-instruct-q8_0.gguf: 3.74 of 7.36 GB
+16:11:17.257 dashboard: share: fetching olmoe-1b-7b-0924-instruct-q8_0.gguf: 3.89 of 7.36 GB
+16:11:18.257 dashboard: share: fetching olmoe-1b-7b-0924-instruct-q8_0.gguf: 3.93 of 7.36 GB
+16:11:18.757 dashboard: share: fetching olmoe-1b-7b-0924-instruct-q8_0.gguf: 3.94 of 7.36 GB
+16:11:19.257 dashboard: share: fetching olmoe-1b-7b-0924-instruct-q8_0.gguf: 4.09 of 7.36 GB
+16:11:19.757 dashboard: share: fetching olmoe-1b-7b-0924-instruct-q8_0.gguf: 4.11 of 7.36 GB
+16:11:20.258 dashboard: share: fetching olmoe-1b-7b-0924-instruct-q8_0.gguf: 4.15 of 7.36 GB
+16:11:20.758 dashboard: share: fetching olmoe-1b-7b-0924-instruct-q8_0.gguf: 4.19 of 7.36 GB
+16:11:21.258 dashboard: share: fetching olmoe-1b-7b-0924-instruct-q8_0.gguf: 4.31 of 7.36 GB
+16:11:21.758 dashboard: share: fetching olmoe-1b-7b-0924-instruct-q8_0.gguf: 4.32 of 7.36 GB
+16:11:22.258 dashboard: share: fetching olmoe-1b-7b-0924-instruct-q8_0.gguf: 4.35 of 7.36 GB
+16:11:22.758 dashboard: share: fetching olmoe-1b-7b-0924-instruct-q8_0.gguf: 4.38 of 7.36 GB
+16:11:23.258 dashboard: share: fetching olmoe-1b-7b-0924-instruct-q8_0.gguf: 4.53 of 7.36 GB
+16:11:23.758 dashboard: share: fetching olmoe-1b-7b-0924-instruct-q8_0.gguf: 4.54 of 7.36 GB
+16:11:24.259 dashboard: share: fetching olmoe-1b-7b-0924-instruct-q8_0.gguf: 4.56 of 7.36 GB
+16:11:24.759 dashboard: share: fetching olmoe-1b-7b-0924-instruct-q8_0.gguf: 4.59 of 7.36 GB
+16:11:25.259 dashboard: share: fetching olmoe-1b-7b-0924-instruct-q8_0.gguf: 4.78 of 7.36 GB
+16:11:25.759 dashboard: share: fetching olmoe-1b-7b-0924-instruct-q8_0.gguf: 4.79 of 7.36 GB
+16:11:26.759 dashboard: share: fetching olmoe-1b-7b-0924-instruct-q8_0.gguf: 4.83 of 7.36 GB
+16:11:27.259 dashboard: share: fetching olmoe-1b-7b-0924-instruct-q8_0.gguf: 4.98 of 7.36 GB
+16:11:27.759 dashboard: share: fetching olmoe-1b-7b-0924-instruct-q8_0.gguf: 5.00 of 7.36 GB
+16:11:28.260 dashboard: share: fetching olmoe-1b-7b-0924-instruct-q8_0.gguf: 5.03 of 7.36 GB
+16:11:28.760 dashboard: share: fetching olmoe-1b-7b-0924-instruct-q8_0.gguf: 5.05 of 7.36 GB
+16:11:29.260 dashboard: share: fetching olmoe-1b-7b-0924-instruct-q8_0.gguf: 5.20 of 7.36 GB
+16:11:29.760 dashboard: share: fetching olmoe-1b-7b-0924-instruct-q8_0.gguf: 5.21 of 7.36 GB
+16:11:30.260 dashboard: share: fetching olmoe-1b-7b-0924-instruct-q8_0.gguf: 5.23 of 7.36 GB
+16:11:30.760 dashboard: share: fetching olmoe-1b-7b-0924-instruct-q8_0.gguf: 5.28 of 7.36 GB
+16:11:31.261 dashboard: share: fetching olmoe-1b-7b-0924-instruct-q8_0.gguf: 5.42 of 7.36 GB
+16:11:31.761 dashboard: share: fetching olmoe-1b-7b-0924-instruct-q8_0.gguf: 5.43 of 7.36 GB
+16:11:32.261 dashboard: share: fetching olmoe-1b-7b-0924-instruct-q8_0.gguf: 5.46 of 7.36 GB
+16:11:32.761 dashboard: share: fetching olmoe-1b-7b-0924-instruct-q8_0.gguf: 5.50 of 7.36 GB
+16:11:33.261 dashboard: share: fetching olmoe-1b-7b-0924-instruct-q8_0.gguf: 5.62 of 7.36 GB
+16:11:33.761 dashboard: share: fetching olmoe-1b-7b-0924-instruct-q8_0.gguf: 5.67 of 7.36 GB
+16:11:34.261 dashboard: share: fetching olmoe-1b-7b-0924-instruct-q8_0.gguf: 5.69 of 7.36 GB
+16:11:34.761 dashboard: share: fetching olmoe-1b-7b-0924-instruct-q8_0.gguf: 5.78 of 7.36 GB
+16:11:35.261 dashboard: share: fetching olmoe-1b-7b-0924-instruct-q8_0.gguf: 5.82 of 7.36 GB
+16:11:35.762 dashboard: share: fetching olmoe-1b-7b-0924-instruct-q8_0.gguf: 5.85 of 7.36 GB
+16:11:36.262 dashboard: share: fetching olmoe-1b-7b-0924-instruct-q8_0.gguf: 5.89 of 7.36 GB
+16:11:36.762 dashboard: share: fetching olmoe-1b-7b-0924-instruct-q8_0.gguf: 5.94 of 7.36 GB
+16:11:37.262 dashboard: share: fetching olmoe-1b-7b-0924-instruct-q8_0.gguf: 6.02 of 7.36 GB
+16:11:37.762 dashboard: share: fetching olmoe-1b-7b-0924-instruct-q8_0.gguf: 6.06 of 7.36 GB
+16:11:38.262 dashboard: share: fetching olmoe-1b-7b-0924-instruct-q8_0.gguf: 6.10 of 7.36 GB
+16:11:38.762 dashboard: share: fetching olmoe-1b-7b-0924-instruct-q8_0.gguf: 6.15 of 7.36 GB
+16:11:39.262 dashboard: share: fetching olmoe-1b-7b-0924-instruct-q8_0.gguf: 6.20 of 7.36 GB
+16:11:39.763 dashboard: share: fetching olmoe-1b-7b-0924-instruct-q8_0.gguf: 6.24 of 7.36 GB
+16:11:40.263 dashboard: share: fetching olmoe-1b-7b-0924-instruct-q8_0.gguf: 6.28 of 7.36 GB
+16:11:40.763 dashboard: share: fetching olmoe-1b-7b-0924-instruct-q8_0.gguf: 6.34 of 7.36 GB
+16:11:41.263 dashboard: share: fetching olmoe-1b-7b-0924-instruct-q8_0.gguf: 6.38 of 7.36 GB
+16:11:41.763 dashboard: share: fetching olmoe-1b-7b-0924-instruct-q8_0.gguf: 6.42 of 7.36 GB
+16:11:42.263 dashboard: share: fetching olmoe-1b-7b-0924-instruct-q8_0.gguf: 6.47 of 7.36 GB
+16:11:42.763 dashboard: share: fetching olmoe-1b-7b-0924-instruct-q8_0.gguf: 6.52 of 7.36 GB
+16:11:43.263 dashboard: share: fetching olmoe-1b-7b-0924-instruct-q8_0.gguf: 6.54 of 7.36 GB
+16:11:43.763 dashboard: share: fetching olmoe-1b-7b-0924-instruct-q8_0.gguf: 6.61 of 7.36 GB
+16:11:44.264 dashboard: share: fetching olmoe-1b-7b-0924-instruct-q8_0.gguf: 6.67 of 7.36 GB
+16:11:44.764 dashboard: share: fetching olmoe-1b-7b-0924-instruct-q8_0.gguf: 6.69 of 7.36 GB
+16:11:45.264 dashboard: share: fetching olmoe-1b-7b-0924-instruct-q8_0.gguf: 6.74 of 7.36 GB
+16:11:45.764 dashboard: share: fetching olmoe-1b-7b-0924-instruct-q8_0.gguf: 6.79 of 7.36 GB
+16:11:46.264 dashboard: share: fetching olmoe-1b-7b-0924-instruct-q8_0.gguf: 6.86 of 7.36 GB
+16:11:46.764 dashboard: share: fetching olmoe-1b-7b-0924-instruct-q8_0.gguf: 6.91 of 7.36 GB
+16:11:47.264 dashboard: share: fetching olmoe-1b-7b-0924-instruct-q8_0.gguf: 6.94 of 7.36 GB
+16:11:47.764 dashboard: share: fetching olmoe-1b-7b-0924-instruct-q8_0.gguf: 7.00 of 7.36 GB
+16:11:48.264 dashboard: share: fetching olmoe-1b-7b-0924-instruct-q8_0.gguf: 7.03 of 7.36 GB
+16:11:48.765 dashboard: share: fetching olmoe-1b-7b-0924-instruct-q8_0.gguf: 7.08 of 7.36 GB
+16:11:49.265 dashboard: share: fetching olmoe-1b-7b-0924-instruct-q8_0.gguf: 7.13 of 7.36 GB
+16:11:49.765 dashboard: share: fetching olmoe-1b-7b-0924-instruct-q8_0.gguf: 7.16 of 7.36 GB
+16:11:50.265 dashboard: share: fetching olmoe-1b-7b-0924-instruct-q8_0.gguf: 7.21 of 7.36 GB
+16:11:50.765 dashboard: share: fetching olmoe-1b-7b-0924-instruct-q8_0.gguf: 7.23 of 7.36 GB
+16:11:51.265 dashboard: share: fetching olmoe-1b-7b-0924-instruct-q8_0.gguf: 7.28 of 7.36 GB
+16:11:51.765 dashboard: share: fetching olmoe-1b-7b-0924-instruct-q8_0.gguf: 7.32 of 7.36 GB
+16:11:52.265 dashboard: share: fetching olmoe-1b-7b-0924-instruct-q8_0.gguf: 7.33 of 7.36 GB
+16:11:52.766 dashboard: share: fetching olmoe-1b-7b-0924-instruct-q8_0.gguf: 7.34 of 7.36 GB
+16:11:53.266 dashboard: share: fetching olmoe-1b-7b-0924-instruct-q8_0.gguf: 7.35 of 7.36 GB
+share olmoe-1b-7b-0924-instruct-q8_0.gguf: 2.33 GB from Hugging Face
+share olmoe-1b-7b-0924-instruct-q8_0.gguf: 0.57 GB from n2
+share olmoe-1b-7b-0924-instruct-q8_0.gguf: 0.55 GB from n1
+share olmoe-1b-7b-0924-instruct-q8_0.gguf: 1.05 GB from n3
+16:11:53.766 dashboard: share: fetching olmoe-1b-7b-0924-instruct-q8_0.gguf: 7.36 of 7.36 GB
+share olmoe-1b-7b-0924-instruct-q8_0.gguf: fetched 4.50 GB
+16:11:54.267 dashboard: share: running the SHA-256 relay over olmoe-1b-7b-0924-instruct-q8_0.gguf
+16:11:58.230 dashboard: share: relay over olmoe-1b-7b-0924-instruct-q8_0.gguf in 19 hops: d089e8b12dee00764c1783f6c557a2ddd1f680ffb0d22b44ad28ef25f8909c66, matches Hugging Face
+16:11:58.230 dashboard: share: the relay matches Hugging Face; sealing every share
+share olmoe-1b-7b-0924-instruct-q8_0.gguf: hashing each piece and indexing this rank's experts
+share olmoe-1b-7b-0924-instruct-q8_0.gguf: verified: 4.50 GB held on disk
+16:12:02.898 dashboard: share: olmoe-1b-7b-0924-instruct-q8_0.gguf is shared and verified on this machine and 1 node; load it with the same nodes in the same order
+dashboard: settings saved to /home/admin/lukehinojosa/t59/local/settings.json
+16:12:09.396 dashboard: rebalance: step 1 of 1: moving 726 units, 4.85 GB, while the model keeps serving
+move olmoe-1b-7b-0924-instruct-q8_0.gguf: fetching 0 units, 0.00 GB, from 1 peer, the dashboard or Hugging Face
+move olmoe-1b-7b-0924-instruct-q8_0.gguf: hashing the new share's 15 pieces
+16:12:09.910 dashboard: rebalance: step 1 of 1: 0.00 of 4.86 GB checked; 0.00 GB from peers, 0.00 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check
+move olmoe-1b-7b-0924-instruct-q8_0.gguf: prepared: 0.00 GB from peers, 0.00 GB from the dashboard, 0.00 GB from Hugging Face, 0 units failed a check
+16:12:11.910 dashboard: rebalance: step 1 of 1: 4.82 of 4.86 GB checked; 0.00 GB from peers, 0.00 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check
+16:12:13.911 dashboard: rebalance: step 1 of 1: 4.86 of 4.86 GB checked; 2.76 GB from peers, 1.94 GB from the dashboard, 0.16 GB from Hugging Face; 0 failed a check
+16:12:15.913 dashboard: rebalance: switching: holding new requests while the ranks restart on the new owners
+move olmoe-1b-7b-0924-instruct-q8_0.gguf: committed: rank 0 of 4, 2.51 GB held, 1.99 GB freed
+16:12:16.046 dashboard: rebalance: done: 726 units, 4.86 GB moved in 1 step: 2.76 GB from peers, 1.94 GB from the dashboard, 0.16 GB from Hugging Face; 0 failed a check and came from another source
+dashboard: settings saved to /home/admin/lukehinojosa/t59/local/settings.json
+16:12:44.255 dashboard: rebalance: step 1 of 1: moving 428 units, 2.86 GB, while the model keeps serving
+move olmoe-1b-7b-0924-instruct-q8_0.gguf: fetching 298 units, 1.99 GB, from 3 peers, the dashboard or Hugging Face
+move olmoe-1b-7b-0924-instruct-q8_0.gguf: peer n2: udp via 127.0.0.1:47342
+move olmoe-1b-7b-0924-instruct-q8_0.gguf: peer n2: tcp via 192.168.101.61:47342
+move olmoe-1b-7b-0924-instruct-q8_0.gguf: peer n2: measured udp 660 MB/s, tcp 867 MB/s, every link now uses tcp
+move olmoe-1b-7b-0924-instruct-q8_0.gguf: peer n2: tcp via 192.168.101.61:47342
+16:12:44.765 dashboard: rebalance: step 1 of 1: 0.57 of 2.86 GB checked; 0.00 GB from peers, 0.00 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check
+16:12:45.265 dashboard: rebalance: step 1 of 1: 1.24 of 2.86 GB checked; 0.00 GB from peers, 0.00 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check
+16:12:45.765 dashboard: rebalance: step 1 of 1: 1.84 of 2.86 GB checked; 0.00 GB from peers, 0.00 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check
+16:12:46.265 dashboard: rebalance: step 1 of 1: 1.99 of 2.86 GB checked; 0.00 GB from peers, 0.00 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check
+move olmoe-1b-7b-0924-instruct-q8_0.gguf: hashing the new share's 16 pieces
+16:12:46.766 dashboard: rebalance: step 1 of 1: 2.85 of 2.86 GB checked; 1.93 GB from peers, 0.00 GB from the dashboard, 0.06 GB from Hugging Face; 0 failed a check
+16:12:48.767 dashboard: rebalance: step 1 of 1: 2.86 of 2.86 GB checked; 2.75 GB from peers, 0.00 GB from the dashboard, 0.11 GB from Hugging Face; 0 failed a check
+move olmoe-1b-7b-0924-instruct-q8_0.gguf: prepared: 1.93 GB from peers, 0.00 GB from the dashboard, 0.06 GB from Hugging Face, 0 units failed a check
+16:12:50.768 dashboard: rebalance: switching: holding new requests while the ranks restart on the new owners
+move olmoe-1b-7b-0924-instruct-q8_0.gguf: committed: rank 0 of 2, 4.50 GB held, 0.00 GB freed
+16:12:50.790 dashboard: rebalance: done: 428 units, 2.86 GB moved in 1 step: 2.75 GB from peers, 0.00 GB from the dashboard, 0.11 GB from Hugging Face; 0 failed a check and came from another source
+dashboard: node n2 went offline (LinkClosed)
+dashboard: node n3 went offline (LinkClosed)
+dashboard: node n2 linked from 127.0.0.1
+dashboard: node n3 linked from 127.0.0.1
+dashboard: settings saved to /home/admin/lukehinojosa/t59/local/settings.json
+16:12:57.488 dashboard: rebalance: step 1 of 1: moving 428 units, 2.86 GB, while the model keeps serving
+move olmoe-1b-7b-0924-instruct-q8_0.gguf: fetching 0 units, 0.00 GB, from 1 peer, the dashboard or Hugging Face
+move olmoe-1b-7b-0924-instruct-q8_0.gguf: hashing the new share's 15 pieces
+16:12:58.000 dashboard: rebalance: step 1 of 1: 0.00 of 2.86 GB checked; 0.00 GB from peers, 0.00 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check
+move olmoe-1b-7b-0924-instruct-q8_0.gguf: prepared: 0.00 GB from peers, 0.00 GB from the dashboard, 0.00 GB from Hugging Face, 0 units failed a check
+16:13:00.001 dashboard: rebalance: step 1 of 1: 2.86 of 2.86 GB checked; 0.82 GB from peers, 0.00 GB from the dashboard, 0.05 GB from Hugging Face; 0 failed a check
+16:13:02.002 dashboard: rebalance: switching: holding new requests while the ranks restart on the new owners
+move olmoe-1b-7b-0924-instruct-q8_0.gguf: committed: rank 0 of 4, 2.51 GB held, 1.99 GB freed
+16:13:02.098 dashboard: rebalance: done: 428 units, 2.86 GB moved in 1 step: 0.82 GB from peers, 1.94 GB from the dashboard, 0.11 GB from Hugging Face; 0 failed a check and came from another source

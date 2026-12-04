@@ -1,0 +1,17 @@
+cp: warning: behavior of -n is non-portable and may change in future; use --update=none instead
+{"ok":true}
+{"ok":true}
+{"ok":true}
+06:32:38 +6s busy fetching olmoe-1b-7b-0924-instruct-q8_0.gguf: 0.35 of 7.36 GB
+06:32:48 +16s busy fetching olmoe-1b-7b-0924-instruct-q8_0.gguf: 1.31 of 7.36 GB
+06:32:58 +26s busy fetching olmoe-1b-7b-0924-instruct-q8_0.gguf: 2.28 of 7.36 GB
+06:33:08 +37s busy fetching olmoe-1b-7b-0924-instruct-q8_0.gguf: 3.27 of 7.36 GB
+06:33:18 +47s busy fetching olmoe-1b-7b-0924-instruct-q8_0.gguf: 4.36 of 7.36 GB
+06:33:29 +57s busy fetching olmoe-1b-7b-0924-instruct-q8_0.gguf: 5.31 of 7.36 GB
+06:33:39 +67s busy fetching olmoe-1b-7b-0924-instruct-q8_0.gguf: 6.35 of 7.36 GB
+06:33:49 +77s busy fetching olmoe-1b-7b-0924-instruct-q8_0.gguf: 7.02 of 7.36 GB
+06:33:59 +87s busy running the SHA-256 relay over olmoe-1b-7b-0924-instruct-q8_0.gguf
+06:34:01 +89s busy running the SHA-256 relay over olmoe-1b-7b-0924-instruct-q8_0.gguf
+06:34:03 +91s busy the relay matches Hugging Face; sealing every share
+06:34:05 +93s busy the relay matches Hugging Face; sealing every share
+06:34:07 +95s idle olmoe-1b-7b-0924-instruct-q8_0.gguf is shared and verified on this machine and 1 node; load it with the same nodes in the same order

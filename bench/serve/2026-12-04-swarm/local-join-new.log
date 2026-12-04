@@ -1,0 +1,11 @@
+{"model":"olmoe-1b-7b-0924-instruct-q8_0.gguf","units":240,"bytes":1606103520,"steps":1,"cost_now":8.003,"cost_new":8.004,"nodes":[{"name":"this machine","in":0,"out":1363673088,"after":true},{"name":"n1","in":0,"out":240648192,"after":true},{"name":"n2","in":1606103520,"out":0,"after":true}]}
+06:36:00 +0s busy step 1 of 1: moving 240 units, 1.60 GB, while the model keeps serving
+06:36:02 +2s busy step 1 of 1: 0.00 of 1.61 GB checked; 0.00 GB from peers, 0.00 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check
+06:36:04 +4s busy step 1 of 1: 1.12 of 1.61 GB checked; 0.00 GB from peers, 0.00 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check
+06:36:06 +6s busy step 1 of 1: 1.61 of 1.61 GB checked; 0.24 GB from peers, 1.17 GB from the dashboard, 0.19 GB from Hugging Face; 0 failed a check
+06:36:08 +8s idle done: 240 units, 1.61 GB moved in 1 step: 0.24 GB from peers, 1.17 GB from the dashboard, 0.19 GB from Hugging Face; 0 failed a check and came from another source
+node: n2, engine /home/admin/lukehinojosa/src/engine59/zig-out-59/bin/tfswarm, models in /home/admin/lukehinojosa/t59/local/n2/models, dashboard 127.0.0.1:47396
+move olmoe-1b-7b-0924-instruct-q8_0.gguf: fetching 241 units, 1.61 GB, from 1 peer, the dashboard or Hugging Face
+move olmoe-1b-7b-0924-instruct-q8_0.gguf: hashing the new share's 12 pieces
+move olmoe-1b-7b-0924-instruct-q8_0.gguf: prepared: 0.24 GB from peers, 1.17 GB from the dashboard, 0.19 GB from Hugging Face, 0 units failed a check
+move olmoe-1b-7b-0924-instruct-q8_0.gguf: committed: rank 2 of 3, 1.61 GB held, 0.00 GB freed

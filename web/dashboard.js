@@ -628,6 +628,16 @@ $("loginform").addEventListener("submit", async (ev) => {
   }
 });
 
+$("refreshpaths").addEventListener("click", async () => {
+  $("pathsnote").textContent = "";
+  try {
+    const r = await api("/api/peers/refresh", {});
+    $("pathsnote").textContent = `${r.nodes} node${r.nodes === 1 ? "" : "s"} will try every way on their next move.`;
+  } catch (e) {
+    $("pathsnote").textContent = e.message;
+  }
+});
+
 $("logout").addEventListener("click", async () => {
   await fetch("/api/logout", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
   showLogin();

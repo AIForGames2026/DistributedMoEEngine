@@ -17,8 +17,14 @@ const mf = @import("model_file.zig");
 const proc = @import("proc.zig");
 const plat = @import("plat.zig");
 const placement = @import("placement.zig");
+const swarm = @import("swarm.zig");
+const peerlink = @import("peerlink.zig");
+const udp = @import("udp.zig");
 
 pub const default_peer_port: u16 = 47320;
+/// Links each peer serves a move at once, and Hugging Face requests in flight (TASK-59).
+const peer_workers = 4;
+const hf_workers = 8;
 const chunk = 192 << 10;
 
 /// What the dashboard sends with `move`; the units come before it in `units` frames.
@@ -30,7 +36,7 @@ pub const Command = struct {
     /// Which step of the rebalance this is, so a report is not taken for an earlier one.
     step: u32 = 0,
     /// Where each unit's `from` is reached.
-    sources: []const struct { name: []const u8, host: []const u8, port: u16 } = &.{},
+    sources: []const peerlink.Source = &.{},
     /// Each file's path in the repository, for Hugging Face.
     paths: []const []const u8 = &.{},
     /// Hugging Face is reached through the dashboard, which holds the token.
@@ -44,16 +50,51 @@ pub const Command = struct {
 
 pub const Phase = enum(u8) { moving, prepared, committed, failed };
 
-/// What a peer is asked for over its link.
-pub const Get = struct { model: []const u8, file: u32, offset: u64, len: u64 };
+/// What a peer is asked for over its link. With `hf`, the peer fetches the bytes from Hugging
+/// Face for the asker and answers with their SHA-256, for a node on its network (TASK-59).
+pub const Get = struct { model: []const u8, file: u32, offset: u64, len: u64, hf: ?HfAsk = null };
+pub const HfAsk = struct { repo: []const u8, revision: []const u8, path: []const u8 };
+/// The most a helper fetches for one `get`.
+const max_hf_get: u64 = 64 << 20;
+/// Test option: as a helper, change one byte of each fetch and hash the changed bytes.
+pub var helper_corrupt = false;
+/// Test option: a move fetches only from peers, never the dashboard or Hugging Face.
+pub var peers_only = false;
 
 /// What a node asks the dashboard for over its link.
-pub const Want = struct { model: []const u8, file: u32, offset: u64, len: u64, hf: bool = false };
-
-const Peer = struct {
-    fd: sock.Fd,
-    link: auth.Link,
+pub const Want = struct { model: []const u8, file: u32, offset: u64, len: u64, hf: bool = false, id: u16 = 0 };
+/// `want`s a move keeps in flight to the dashboard at once.
+const want_workers = 4;
+const WantSlot = struct {
+    /// 0 idle, 1 waiting for the dashboard's pieces, 2 done, 3 refused.
+    state: std.atomic.Value(u8) = .init(0),
+    range: share.Range = .{ .file = 0, .offset = 0, .len = 0 },
+    buf: []u8 = &.{},
 };
+
+const Peer = peerlink.Peer;
+
+/// How fast each way of reaching one peer turned out (TASK-59). The first links try the
+/// ladder's first rung and the best TCP rung side by side; every link then uses the faster.
+const Trial = struct {
+    chosen: peerlink.Rung = .none,
+    /// Where the TCP side of the trial starts, raised as those rungs fail.
+    alt_floor: u8 = @intFromEnum(peerlink.Rung.tcp),
+    /// Rungs that links have landed on, one bit each.
+    landed: u8 = 0,
+    bytes: [5]u64 = @splat(0),
+    ns: [5]u64 = @splat(0),
+    items: [5]u32 = @splat(0),
+    first_ns: u64 = 0,
+    /// Set while the way remembered from last time is timed against its old speed.
+    checking: bool = false,
+    remembered_rate: f64 = 0,
+    /// Raised at a full start, so the first links re-climb the ladder.
+    gen: u32 = 0,
+};
+const trial_items = 3;
+/// A remembered way slower than this share of its old speed gets a full start.
+const full_start_below = 0.5;
 
 pub const Move = struct {
     arena: std.heap.ArenaAllocator,
@@ -85,15 +126,21 @@ pub const Move = struct {
     message_len: usize = 0,
     /// Sends a `want` to the dashboard; null on the dashboard's own machine.
     want: ?*const fn ([]const u8) anyerror!void = null,
-    /// 0 idle, 1 waiting for the dashboard's pieces, 2 done, 3 refused.
-    want_state: std.atomic.Value(u8) = .init(0),
-    want_file: u32 = 0,
-    want_lo: u64 = 0,
-    want_hi: u64 = 0,
+    wants: [want_workers]WantSlot = @splat(.{}),
+    /// One open Hugging Face client per worker.
+    hf_clients: []?fetch.Client = &.{},
     /// The dashboard's Hugging Face token, on its own machine.
     token: ?[]const u8 = null,
     peers: []?*Peer,
     dead: []bool,
+    /// The rung each peer's next link starts at, raised when a link stalls (TASK-59).
+    floor: []u8,
+    ladder: []plat.Mutex,
+    /// One worker at a time climbs each peer's ladder, without holding `ladder` while it dials.
+    climb: []plat.Mutex,
+    trials: []Trial,
+    /// The trial generation each peer link was made in.
+    gens: []u32,
 
     pub fn getPhase(self: *Move) Phase
     {
@@ -126,7 +173,7 @@ pub const Move = struct {
     {
         const self = try gpa.create(Move);
         errdefer gpa.destroy(self);
-        self.* = .{ .arena = .init(gpa), .models = "", .secret = "", .name = "", .folder = false, .rec = undefined, .paths = &.{}, .out = &.{}, .cmd = undefined, .incoming = &.{}, .drops = &.{}, .peers = &.{}, .dead = &.{} };
+        self.* = .{ .arena = .init(gpa), .models = "", .secret = "", .name = "", .folder = false, .rec = undefined, .paths = &.{}, .out = &.{}, .cmd = undefined, .incoming = &.{}, .drops = &.{}, .peers = &.{}, .dead = &.{}, .floor = &.{}, .ladder = &.{}, .climb = &.{}, .trials = &.{}, .gens = &.{} };
         errdefer self.arena.deinit();
         const a = self.arena.allocator();
         self.cmd = try std.json.parseFromSliceLeaky(Command, a, body, .{ .ignore_unknown_fields = true, .allocate = .alloc_always });
@@ -235,10 +282,39 @@ pub const Move = struct {
             o.* = try share.SparseFile.open(p, f.bytes);
             opened += 1;
         }
-        self.peers = try a.alloc(?*Peer, cmd.sources.len);
+        self.peers = try a.alloc(?*Peer, cmd.sources.len * peer_workers);
         @memset(self.peers, null);
+        self.hf_clients = try a.alloc(?fetch.Client, hf_workers);
+        @memset(self.hf_clients, null);
         self.dead = try a.alloc(bool, cmd.sources.len);
         @memset(self.dead, false);
+        self.floor = try a.alloc(u8, cmd.sources.len);
+        @memset(self.floor, 0);
+        self.ladder = try a.alloc(plat.Mutex, cmd.sources.len);
+        @memset(self.ladder, .{});
+        self.climb = try a.alloc(plat.Mutex, cmd.sources.len);
+        @memset(self.climb, .{});
+        self.trials = try a.alloc(Trial, cmd.sources.len);
+        @memset(self.trials, .{});
+        self.gens = try a.alloc(u32, cmd.sources.len * peer_workers);
+        @memset(self.gens, 0);
+        // A peer's way from last time is tried first, skipping the rungs that failed then.
+        for (cmd.sources, self.trials, self.floor) |s, *t, *fl|
+        {
+            if (peerlink.recall(s.name)) |p|
+            {
+                // Once a day the whole trial runs again, in case a better way has appeared.
+                if (plat.unixNow() - p.at >= peerlink.path_max_age_s)
+                {
+                    std.debug.print("move {s}: peer {s}: the remembered {t} way is over a day old; trying every way\n", .{ cmd.model, s.name, p.rung });
+                    continue;
+                }
+                t.chosen = p.rung;
+                t.checking = true;
+                t.remembered_rate = p.rate;
+                fl.* = @intFromEnum(p.rung);
+            }
+        }
         return self;
     }
 
@@ -246,9 +322,12 @@ pub const Move = struct {
     {
         self.closeFiles();
         // Peers are made with their own allocator, so dropPeer frees them.
-        for (0..self.peers.len) |i|
+        for (0..self.cmd.sources.len) |i|
         {
-            self.dropPeer(@intCast(i));
+            for (0..peer_workers) |w|
+            {
+                self.dropPeer(@intCast(i), @intCast(w));
+            }
         }
         self.arena.deinit();
         gpa.destroy(self);
@@ -284,15 +363,12 @@ pub const Move = struct {
     pub fn run(self: *Move) void
     {
         self.say("fetching {d} units, {d:.2} GB, from {d} peer{s}, the dashboard or Hugging Face", .{ self.incoming.len, @as(f64, @floatFromInt(self.total)) / 1e9, self.cmd.sources.len, if (self.cmd.sources.len == 1) "" else "s" });
+        self.fetchAll() catch |err|
+        {
+            return self.fail("no source gave every unit so that it passes its check ({t})", .{err});
+        };
         const buf = std.heap.smp_allocator.alloc(u8, 4 << 20) catch return self.fail("out of memory", .{});
         defer std.heap.smp_allocator.free(buf);
-        for (self.incoming) |u|
-        {
-            self.fetchUnit(u, buf) catch |err|
-            {
-                return self.fail("no source gave a unit that passes its check ({t})", .{err});
-            };
-        }
         self.prepare(buf) catch |err|
         {
             return self.fail("preparing the new share failed: {t}", .{err});
@@ -303,227 +379,551 @@ pub const Move = struct {
         self.setPhase(.prepared);
     }
 
-    /// Tries each source in turn until the unit's bytes on disk match its hash.
-    fn fetchUnit(self: *Move, u: share.Unit, buf: []u8) !void
+    const SourceKind = enum { peer, dashboard, hf };
+
+    /// One source of the swarm, as its fetch sees it.
+    const Src = struct {
+        move: *Move,
+        kind: SourceKind,
+        peer: u16 = 0,
+    };
+
+    /// Fetches every incoming unit from all sources at once (TASK-59).
+    fn fetchAll(self: *Move) !void
     {
-        const n = u.bytes();
-        if (u.from != share.no_source and !self.dead[u.from])
+        if (self.incoming.len == 0)
         {
-            if (self.peerGet(u.from, u)) |_|
+            return;
+        }
+        const gpa = std.heap.smp_allocator;
+        var arena: std.heap.ArenaAllocator = .init(gpa);
+        defer arena.deinit();
+        const a = arena.allocator();
+        const items = try a.alloc(swarm.Item, self.incoming.len);
+        for (self.incoming, items) |u, *it|
+        {
+            it.* = .{ .ranges = u.ranges, .bytes = u.bytes(), .sha256 = u.sha256 };
+        }
+        var srcs: std.ArrayList(Src) = .empty;
+        var sources: std.ArrayList(swarm.Source) = .empty;
+        for (self.cmd.sources, 0..) |s, i|
+        {
+            const holds = try a.alloc(bool, items.len);
+            var any = false;
+            for (self.incoming, holds) |u, *h|
             {
-                if (try self.check(u, buf))
+                h.* = u.from == i;
+                any = any or h.*;
+            }
+            if (!any)
+            {
+                continue;
+            }
+            try srcs.append(a, .{ .move = self, .kind = .peer, .peer = @intCast(i) });
+            try sources.append(a, .{ .name = s.name, .workers = peer_workers, .holds = holds, .ctx = undefined, .fetch = fetchFrom, .done = workerDone });
+        }
+        if (self.want != null and !peers_only)
+        {
+            try srcs.append(a, .{ .move = self, .kind = .dashboard });
+            try sources.append(a, .{ .name = "the dashboard", .workers = want_workers, .ctx = undefined, .fetch = fetchFrom, .done = workerDone });
+        }
+        if (!self.cmd.gated and !peers_only)
+        {
+            try srcs.append(a, .{ .move = self, .kind = .hf });
+            try sources.append(a, .{ .name = "Hugging Face", .workers = hf_workers, .ctx = undefined, .fetch = fetchFrom, .done = workerDone });
+        }
+        for (sources.items, srcs.items) |*s, *c|
+        {
+            s.ctx = c;
+        }
+        var sw = try swarm.Swarm.init(gpa, items, sources.items, .{ .ctx = self, .write = writeItem });
+        defer sw.deinit();
+        const result = sw.run();
+        for (srcs.items, 0..) |c, k|
+        {
+            const st = sw.statOf(k);
+            const counter = switch (c.kind)
+            {
+                .peer => &self.from_peer,
+                .dashboard => &self.from_dashboard,
+                .hf => &self.from_hf,
+            };
+            _ = counter.fetchAdd(st.bytes, .monotonic);
+            _ = self.bad.fetchAdd(st.bad, .monotonic);
+        }
+        try result;
+    }
+
+    fn writeItem(ctx: *anyopaque, item: *const swarm.Item, data: []const u8, source: usize) anyerror!void
+    {
+        _ = source;
+        const self: *Move = @ptrCast(@alignCast(ctx));
+        var at: usize = 0;
+        for (item.ranges) |r|
+        {
+            try self.out[r.file].writeAt(r.offset, data[at..][0..@intCast(r.len)]);
+            at += @intCast(r.len);
+        }
+        _ = self.done.fetchAdd(data.len, .monotonic);
+    }
+
+    fn fetchFrom(ctx: *anyopaque, worker: u16, item: *const swarm.Item, out: []u8, cancel: swarm.Cancel) anyerror!void
+    {
+        const c: *Src = @ptrCast(@alignCast(ctx));
+        switch (c.kind)
+        {
+            .peer => try c.move.peerGet(c.peer, worker, item, out, cancel),
+            .dashboard =>
+            {
+                c.move.dashboardGet(worker, item, out, false) catch |err|
                 {
-                    _ = self.from_peer.fetchAdd(n, .monotonic);
-                    _ = self.done.fetchAdd(n, .monotonic);
-                    return;
-                }
-            }
-            else |err|
-            {
-                std.debug.print("move {s}: peer {s} did not give unit {d}: {t}\n", .{ self.rec.model, self.cmd.sources[u.from].name, u.key, err });
-            }
-        }
-        if (self.want != null)
-        {
-            if (self.dashboardGet(u, false)) |_|
-            {
-                if (try self.check(u, buf))
-                {
-                    _ = self.from_dashboard.fetchAdd(n, .monotonic);
-                    _ = self.done.fetchAdd(n, .monotonic);
-                    return;
-                }
-            }
-            else |_|
-            {
-            }
-        }
-        const got = if (self.cmd.gated) self.dashboardGet(u, true) else self.hfGet(u);
-        if (got) |_|
-        {
-            if (try self.check(u, buf))
-            {
-                _ = self.from_hf.fetchAdd(n, .monotonic);
-                _ = self.done.fetchAdd(n, .monotonic);
-                return;
-            }
-            return error.HuggingFaceMismatch;
-        }
-        else |err|
-        {
-            return err;
+                    if (!c.move.cmd.gated)
+                    {
+                        return err;
+                    }
+                    try c.move.dashboardGet(worker, item, out, true);
+                };
+            },
+            .hf => try c.move.hfGet(worker, item, out, cancel),
         }
     }
 
-    /// True if the unit's bytes on disk have its hash; counts it as bad otherwise.
-    fn check(self: *Move, u: share.Unit, buf: []u8) !bool
+    fn workerDone(ctx: *anyopaque, worker: u16) void
     {
-        const got = try share.hashUnit(self.out, u, buf);
-        if (std.mem.eql(u8, &got, &u.sha256))
+        const c: *Src = @ptrCast(@alignCast(ctx));
+        switch (c.kind)
         {
-            return true;
+            .peer => c.move.dropPeer(c.peer, worker),
+            .hf =>
+            {
+                if (c.move.hf_clients[worker]) |*cl|
+                {
+                    cl.deinit();
+                }
+                c.move.hf_clients[worker] = null;
+            },
+            .dashboard => {},
         }
-        _ = self.bad.fetchAdd(1, .monotonic);
-        std.debug.print("move {s}: unit {d} failed its check; trying the next source\n", .{ self.rec.model, u.key });
-        return false;
     }
 
-    fn peerFor(self: *Move, i: u16) !*Peer
+    fn peerFor(self: *Move, i: u16, worker: u16) !*Peer
     {
-        if (self.peers[i]) |p|
+        const slot = @as(usize, i) * peer_workers + worker;
+        if (self.peers[slot]) |p|
         {
             return p;
         }
-        const gpa = std.heap.smp_allocator;
+        // One worker at a time climbs the ladder; links already up keep recording while it dials.
+        self.climb[i].acquire();
+        defer self.climb[i].release();
         const s = self.cmd.sources[i];
-        const fd = sock.connectWithin(try tcp.parseIp4(s.host), s.port, 3000) catch |err|
+        var notes: peerlink.Notes = .{};
+        const t = &self.trials[i];
+        self.ladder[i].acquire();
+        if (self.dead[i])
         {
+            self.ladder[i].release();
+            return error.PeerUnreachable;
+        }
+        const tcp_side = t.chosen == .none and worker % 2 == 1;
+        const start = if (t.chosen != .none) @max(self.floor[i], @intFromEnum(t.chosen)) else if (tcp_side) @max(self.floor[i], t.alt_floor) else self.floor[i];
+        const was_checking = t.checking;
+        self.ladder[i].release();
+        const from: peerlink.Rung = @enumFromInt(start);
+        const p = peerlink.connect(std.heap.smp_allocator, s, self.secret, self.name, from, &notes) catch |err| retry: {
+            if (was_checking and start > 0)
+            {
+                // Nothing at or after the remembered way worked; the rungs before it get a try.
+                self.ladder[i].acquire();
+                if (t.checking)
+                {
+                    self.fullStart(i, "did not link", false);
+                }
+                self.ladder[i].release();
+                var again: peerlink.Notes = .{};
+                if (peerlink.connect(std.heap.smp_allocator, s, self.secret, self.name, .udp, &again)) |q|
+                {
+                    notes = again;
+                    break :retry q;
+                }
+                else |_|
+                {}
+            }
+            self.ladder[i].acquire();
+            defer self.ladder[i].release();
             self.dead[i] = true;
             _ = self.unreachable_peers.fetchAdd(1, .monotonic);
-            self.say("peer {s} at {s}:{d} cannot be reached ({t}); its units come from the next source", .{ s.name, s.host, s.port, err });
+            self.say("peer {s}: no link ({s}); its units come from the next source", .{ s.name, notes.text() });
             return err;
         };
-        errdefer sock.close(fd);
-        const p = try gpa.create(Peer);
-        errdefer gpa.destroy(p);
-        p.* = .{ .fd = fd, .link = try auth.Link.init(gpa, fd, true) };
-        errdefer p.link.deinit(gpa);
-        auth.handshakePeerClient(&p.link, self.secret, self.name) catch |err|
+        self.ladder[i].acquire();
+        defer self.ladder[i].release();
+        const landed = @intFromEnum(p.rung);
+        if (worker <= 1 or landed != start)
         {
-            self.dead[i] = true;
-            _ = self.unreachable_peers.fetchAdd(1, .monotonic);
-            self.say("peer {s} refused the link ({t}); its units come from the next source", .{ s.name, err });
-            return err;
-        };
-        self.peers[i] = p;
+            self.say("peer {s}: {s}", .{ s.name, notes.text() });
+        }
+        if (t.checking and landed != start)
+        {
+            self.fullStart(i, "did not link", false);
+        }
+        else if (landed > start)
+        {
+            // The rungs it climbed past failed, so later links skip them.
+            if (tcp_side)
+            {
+                t.alt_floor = landed;
+            }
+            else
+            {
+                self.floor[i] = landed;
+            }
+            if (t.chosen != .none)
+            {
+                t.chosen = p.rung;
+            }
+        }
+        if (t.chosen == .none)
+        {
+            t.landed |= @as(u8, 1) << @intCast(landed);
+        }
+        self.gens[slot] = t.gen;
+        self.peers[slot] = p;
         return p;
     }
 
-    fn dropPeer(self: *Move, i: u16) void
+    /// Drops the remembered way and runs the whole trial again, from the ladder's top; call with the ladder held.
+    fn fullStart(self: *Move, i: u16, why: []const u8, keep_old: bool) void
     {
-        const gpa = std.heap.smp_allocator;
-        if (self.peers[i]) |p|
+        const t = &self.trials[i];
+        const old = t.chosen;
+        t.* = .{ .gen = t.gen + 1 };
+        // Links still on a slow but working way stay in the trial.
+        if (keep_old and old != .none)
         {
-            p.link.deinit(gpa);
-            sock.close(p.fd);
-            gpa.destroy(p);
+            t.landed = @as(u8, 1) << @intCast(@intFromEnum(old));
         }
-        self.peers[i] = null;
+        self.floor[i] = 0;
+        peerlink.forget(self.cmd.sources[i].name);
+        self.say("peer {s}: the remembered {t} way {s}; trying every way again", .{ self.cmd.sources[i].name, old, why });
     }
 
-    fn peerGet(self: *Move, i: u16, u: share.Unit) !void
+    /// Times one item fetched over a link; once each rung tried has a few, picks the fastest.
+    fn record(self: *Move, i: u16, rung: peerlink.Rung, bytes: u64, ns: u64) void
     {
-        const p = try self.peerFor(i);
-        errdefer self.dropPeer(i);
+        self.ladder[i].acquire();
+        defer self.ladder[i].release();
+        const t = &self.trials[i];
+        const r = @intFromEnum(rung);
+        if (t.checking and rung == t.chosen)
+        {
+            self.checkRemembered(i, r, bytes, ns);
+            return;
+        }
+        if (t.chosen != .none)
+        {
+            return;
+        }
+        t.bytes[r] += bytes;
+        t.ns[r] += @max(ns, 1);
+        t.items[r] += 1;
+        const now = plat.monoNs();
+        if (t.first_ns == 0)
+        {
+            t.first_ns = now;
+        }
+        var ready = true;
+        var best: ?u8 = null;
+        var best_rate: f64 = 0;
+        var line: [200]u8 = undefined;
+        var w: std.Io.Writer = .fixed(&line);
+        for (0..5) |k|
+        {
+            if (t.landed & (@as(u8, 1) << @intCast(k)) == 0)
+            {
+                continue;
+            }
+            if (t.items[k] < trial_items)
+            {
+                ready = false;
+            }
+            // After the deadline, a rung with even one item is compared, so the first to finish three does not win alone.
+            if (t.items[k] == 0)
+            {
+                continue;
+            }
+            const rate = @as(f64, @floatFromInt(t.bytes[k])) * 1e9 / @as(f64, @floatFromInt(t.ns[k]));
+            w.print("{t} {d:.0} MB/s, ", .{ @as(peerlink.Rung, @enumFromInt(k)), rate / 1e6 }) catch {};
+            if (best == null or rate > best_rate)
+            {
+                best = @intCast(k);
+                best_rate = rate;
+            }
+        }
+        // A rung that gives nothing for a few seconds loses to one that does.
+        if (best == null or (!ready and now - t.first_ns < 3 * std.time.ns_per_s))
+        {
+            return;
+        }
+        t.chosen = @enumFromInt(best.?);
+        self.say("peer {s}: measured {s}every link now uses {t}", .{ self.cmd.sources[i].name, w.buffered(), t.chosen });
+        peerlink.remember(self.cmd.sources[i].name, t.chosen, best_rate, true);
+    }
+
+    /// Times the remembered way; one much slower than last time gets a full start, in case another is now better.
+    fn checkRemembered(self: *Move, i: u16, r: u8, bytes: u64, ns: u64) void
+    {
+        const t = &self.trials[i];
+        t.bytes[r] += bytes;
+        t.ns[r] += @max(ns, 1);
+        t.items[r] += 1;
+        const now = plat.monoNs();
+        if (t.first_ns == 0)
+        {
+            t.first_ns = now;
+        }
+        if (t.items[r] < trial_items and now - t.first_ns < 3 * std.time.ns_per_s)
+        {
+            return;
+        }
+        const rate = @as(f64, @floatFromInt(t.bytes[r])) * 1e9 / @as(f64, @floatFromInt(t.ns[r]));
+        const name = self.cmd.sources[i].name;
+        if (rate < t.remembered_rate * full_start_below)
+        {
+            var why: [96]u8 = undefined;
+            const text = std.fmt.bufPrint(&why, "runs at {d:.0} MB/s against {d:.0} MB/s last time", .{ rate / 1e6, t.remembered_rate / 1e6 }) catch "is slower than last time";
+            self.fullStart(i, text, true);
+            return;
+        }
+        t.checking = false;
+        self.say("peer {s}: the remembered {t} way runs at {d:.0} MB/s ({d:.0} MB/s last time)", .{ name, t.chosen, rate / 1e6, t.remembered_rate / 1e6 });
+        peerlink.remember(name, t.chosen, rate, false);
+    }
+
+    fn genOf(self: *Move, i: u16) u32
+    {
+        self.ladder[i].acquire();
+        defer self.ladder[i].release();
+        return self.trials[i].gen;
+    }
+
+    fn chosenRung(self: *Move, i: u16) peerlink.Rung
+    {
+        self.ladder[i].acquire();
+        defer self.ladder[i].release();
+        return self.trials[i].chosen;
+    }
+
+    /// A link that stalled or broke mid-transfer: later links to that peer start one rung lower.
+    fn demote(self: *Move, i: u16, rung: peerlink.Rung, err: anyerror) void
+    {
+        self.ladder[i].acquire();
+        defer self.ladder[i].release();
+        const next = @intFromEnum(rung) + 1;
+        if (self.floor[i] >= next)
+        {
+            return;
+        }
+        self.floor[i] = next;
+        // A failed rung leaves the trial; if it was the choice, the trial starts again.
+        const t = &self.trials[i];
+        t.landed &= ~(@as(u8, 1) << @intCast(@intFromEnum(rung)));
+        t.alt_floor = @max(t.alt_floor, next);
+        if (t.chosen == rung)
+        {
+            if (t.checking)
+            {
+                peerlink.forget(self.cmd.sources[i].name);
+            }
+            t.* = .{ .alt_floor = t.alt_floor, .gen = t.gen };
+        }
+        self.say("peer {s}: the {t} link failed mid-transfer ({t}); trying the next way", .{ self.cmd.sources[i].name, rung, err });
+        if (next >= @intFromEnum(peerlink.Rung.none))
+        {
+            self.dead[i] = true;
+        }
+    }
+
+    fn dropPeer(self: *Move, i: u16, worker: u16) void
+    {
+        const slot = @as(usize, i) * peer_workers + worker;
+        if (self.peers[slot]) |p|
+        {
+            p.close(std.heap.smp_allocator);
+        }
+        self.peers[slot] = null;
+    }
+
+    fn peerGet(self: *Move, i: u16, worker: u16, item: *const swarm.Item, out: []u8, cancel: swarm.Cancel) !void
+    {
+        const p = try self.peerFor(i, worker);
+        const t0 = plat.monoNs();
+        self.getOver(p, item, out, cancel) catch |err|
+        {
+            const rung = p.rung;
+            self.dropPeer(i, worker);
+            if (err != error.NotHeld and err != error.Cancelled)
+            {
+                self.demote(i, rung, err);
+            }
+            return err;
+        };
+        self.record(i, p.rung, item.bytes, plat.monoNs() - t0);
+        // A link on the slower way is let go; the next item links on the faster.
+        const chosen = self.chosenRung(i);
+        if (chosen != .none and chosen != p.rung)
+        {
+            self.dropPeer(i, worker);
+        }
+        else if (worker <= 1 and self.genOf(i) != self.gens[@as(usize, i) * peer_workers + worker])
+        {
+            self.dropPeer(i, worker);
+        }
+    }
+
+    fn getOver(self: *Move, p: *Peer, item: *const swarm.Item, out: []u8, cancel: swarm.Cancel) !void
+    {
         var body: [400]u8 = undefined;
-        for (u.ranges) |r|
+        var at: usize = 0;
+        for (item.ranges) |r|
         {
             var w: std.Io.Writer = .fixed(&body);
             try w.writeAll("{\"model\":");
             try std.json.Stringify.value(self.rec.model, .{}, &w);
             try w.print(",\"file\":{d},\"offset\":{d},\"len\":{d}}}", .{ r.file, r.offset, r.len });
             try p.link.send(.get, w.buffered());
+            const dst = out[at..][0..@intCast(r.len)];
             var got: u64 = 0;
             while (true)
             {
-                const f = (try p.link.recv(60_000)) orelse return error.PeerTimeout;
+                // A few seconds with nothing from the peer is a stalled link.
+                const f = (try p.link.recv(8_000)) orelse return error.PeerTimeout;
                 switch (f.kind)
                 {
-                    .piece => got += try self.writePiece(f.body, r.file, r.offset, r.offset + r.len),
+                    .piece =>
+                    {
+                        got += try copyPiece(f.body, r, dst);
+                        if (cancel.cancelled())
+                        {
+                            // The rest of this answer is still on its way, so the link is dropped.
+                            return error.Cancelled;
+                        }
+                    },
                     .answer =>
                     {
                         if (std.mem.indexOf(u8, f.body, "\"ok\":true") == null or got != r.len)
                         {
-                            return error.PeerRefused;
+                            return error.NotHeld;
                         }
                         break;
                     },
                     else => return error.BadFrame,
                 }
             }
+            at += @intCast(r.len);
         }
     }
 
-    /// Writes a piece frame (file, offset, data) that must fall in [lo, hi) of `file`; returns its length.
-    fn writePiece(self: *Move, body: []const u8, file: u32, lo: u64, hi: u64) !u64
-    {
-        if (body.len < 12)
-        {
-            return error.BadPiece;
-        }
-        const f = std.mem.readInt(u32, body[0..4], .little);
-        const at = std.mem.readInt(u64, body[4..12], .little);
-        const data = body[12..];
-        if (f != file or at < lo or at + data.len > hi)
-        {
-            return error.BadPiece;
-        }
-        try self.out[f].writeAt(at, data);
-        return data.len;
-    }
-
-    fn dashboardGet(self: *Move, u: share.Unit, hf: bool) !void
+    fn dashboardGet(self: *Move, worker: u16, item: *const swarm.Item, out: []u8, hf: bool) !void
     {
         const send = self.want orelse return error.NoDashboard;
+        const slot = &self.wants[worker];
         var body: [400]u8 = undefined;
-        for (u.ranges) |r|
+        var at: usize = 0;
+        for (item.ranges) |r|
         {
-            self.want_file = r.file;
-            self.want_lo = r.offset;
-            self.want_hi = r.offset + r.len;
-            self.want_state.store(1, .release);
+            slot.range = r;
+            slot.buf = out[at..][0..@intCast(r.len)];
+            slot.state.store(1, .release);
             var w: std.Io.Writer = .fixed(&body);
             try w.writeAll("{\"model\":");
             try std.json.Stringify.value(self.rec.model, .{}, &w);
-            try w.print(",\"file\":{d},\"offset\":{d},\"len\":{d},\"hf\":{}}}", .{ r.file, r.offset, r.len, hf });
-            try send(w.buffered());
+            try w.print(",\"file\":{d},\"offset\":{d},\"len\":{d},\"hf\":{},\"id\":{d}}}", .{ r.file, r.offset, r.len, hf, worker });
+            send(w.buffered()) catch |err|
+            {
+                slot.state.store(0, .release);
+                return err;
+            };
             var waited: u32 = 0;
-            while (self.want_state.load(.acquire) == 1)
+            while (slot.state.load(.acquire) == 1)
             {
                 if (waited > 30 * 60 * 1000)
                 {
-                    self.want_state.store(0, .release);
+                    slot.state.store(0, .release);
                     return error.DashboardTimeout;
                 }
                 plat.sleepMs(2);
                 waited += 2;
             }
-            if (self.want_state.swap(0, .acq_rel) != 2)
+            if (slot.state.swap(0, .acq_rel) != 2)
             {
-                return error.DashboardRefused;
+                return error.NotHeld;
             }
+            at += @intCast(r.len);
         }
     }
 
-    /// A piece the dashboard sent for the current `want`.
+    /// A piece the dashboard sent for one of the `want`s in flight, found by its range.
     pub fn putWanted(self: *Move, body: []const u8) !void
     {
-        if (self.want_state.load(.acquire) != 1)
+        if (body.len < 12)
         {
-            return error.NotExpecting;
+            return error.BadPiece;
         }
-        _ = try self.writePiece(body, self.want_file, self.want_lo, self.want_hi);
+        const file = std.mem.readInt(u32, body[0..4], .little);
+        const offset = std.mem.readInt(u64, body[4..12], .little);
+        const len: u64 = body.len - 12;
+        for (&self.wants) |*s|
+        {
+            if (s.state.load(.acquire) != 1)
+            {
+                continue;
+            }
+            const r = s.range;
+            if (r.file == file and offset >= r.offset and offset - r.offset <= r.len and len <= r.len - (offset - r.offset))
+            {
+                _ = try copyPiece(body, r, s.buf);
+                return;
+            }
+        }
+        return error.NotExpecting;
     }
 
-    /// The dashboard's answer that ends the current `want`.
+    /// The dashboard's answer that ends the `want` with its id.
     pub fn wantDone(self: *Move, body: []const u8) void
     {
-        if (self.want_state.load(.acquire) == 1)
+        const Answer = struct { id: u16 = want_workers, ok: bool = false };
+        var buf: [4096]u8 = undefined;
+        var fba: std.heap.FixedBufferAllocator = .init(&buf);
+        const ans = std.json.parseFromSliceLeaky(Answer, fba.allocator(), body, .{ .ignore_unknown_fields = true }) catch return;
+        if (ans.id >= want_workers)
         {
-            self.want_state.store(if (std.mem.indexOf(u8, body, "\"ok\":true") != null) 2 else 3, .release);
+            return;
+        }
+        const s = &self.wants[ans.id];
+        if (s.state.load(.acquire) == 1)
+        {
+            s.state.store(if (ans.ok) 2 else 3, .release);
         }
     }
 
-    fn hfGet(self: *Move, u: share.Unit) !void
+    fn hfGet(self: *Move, worker: u16, item: *const swarm.Item, out: []u8, cancel: swarm.Cancel) !void
     {
+        if (self.hf_clients[worker] == null)
+        {
+            self.hf_clients[worker] = try fetch.Client.init();
+        }
+        const client = &self.hf_clients[worker].?;
         var arena: std.heap.ArenaAllocator = .init(std.heap.smp_allocator);
         defer arena.deinit();
         const a = arena.allocator();
-        for (u.ranges) |r|
+        var at: usize = 0;
+        for (item.ranges) |r|
         {
             const url = try fetch.resolveUrl(a, self.rec.repo, self.rec.revision, self.cmd.paths[r.file]);
-            var w: FileSink = .{ .file = self.out[r.file], .at = r.offset };
-            _ = try fetch.get(a, url, .{ .offset = r.offset, .len = r.len }, self.token, .{ .ctx = &w, .write = FileSink.write });
+            var w: BufSink = .{ .buf = out[at..][0..@intCast(r.len)], .cancel = cancel };
+            _ = try client.get(a, url, .{ .offset = r.offset, .len = r.len }, self.token, .{ .ctx = &w, .write = BufSink.write });
+            at += @intCast(r.len);
         }
     }
 
@@ -649,17 +1049,45 @@ fn gb(n: u64) f64
     return @as(f64, @floatFromInt(n)) / 1e9;
 }
 
-const FileSink = struct {
-    file: share.SparseFile,
-    at: u64,
+/// Takes a download's bytes into a buffer, stopping once another source has the item.
+const BufSink = struct {
+    buf: []u8,
+    at: usize = 0,
+    cancel: swarm.Cancel,
 
     fn write(ctx: *anyopaque, bytes: []const u8) anyerror!void
     {
-        const self: *FileSink = @ptrCast(@alignCast(ctx));
-        try self.file.writeAt(self.at, bytes);
+        const self: *BufSink = @ptrCast(@alignCast(ctx));
+        if (bytes.len > self.buf.len - self.at)
+        {
+            return error.TooLong;
+        }
+        @memcpy(self.buf[self.at..][0..bytes.len], bytes);
         self.at += bytes.len;
+        if (self.cancel.cancelled())
+        {
+            return error.Cancelled;
+        }
     }
 };
+
+/// Copies a piece frame (file, offset, data), which must fall inside range `r`, into `dst` (r's bytes).
+pub fn copyPiece(body: []const u8, r: share.Range, dst: []u8) !u64
+{
+    if (body.len < 12)
+    {
+        return error.BadPiece;
+    }
+    const f = std.mem.readInt(u32, body[0..4], .little);
+    const at = std.mem.readInt(u64, body[4..12], .little);
+    const data = body[12..];
+    if (f != r.file or at < r.offset or at + data.len > r.offset + r.len)
+    {
+        return error.BadPiece;
+    }
+    @memcpy(dst[@intCast(at - r.offset)..][0..data.len], data);
+    return data.len;
+}
 
 /// An empty share for a node joining one (TASK-57), checked as a share command is.
 fn joinRecord(a: std.mem.Allocator, models: []const u8, cmd: Command, folder: bool) !share.Record
@@ -730,13 +1158,18 @@ pub fn sendRange(f: mf.File, file: u32, offset: u64, len: u64, frame: []u8, ctx:
 /// Bytes this node's peer server has sent, for its report.
 pub var served: std.atomic.Value(u64) = .init(0);
 
+var serve_models: []const u8 = "";
+var serve_secret: []const u8 = "";
+
 /// Serves peers on `lfd` until the process ends; each link on its own thread.
 pub fn servePeers(lfd: sock.Fd, models: []const u8, secret: []const u8) void
 {
+    serve_models = models;
+    serve_secret = secret;
     while (true)
     {
         const got = sock.acceptFrom(lfd) orelse continue;
-        const t = std.Thread.spawn(.{}, servePeer, .{ got.fd, got.addr, models, secret }) catch
+        const t = std.Thread.spawn(.{}, acceptedPeer, .{ got.fd, got.addr }) catch
         {
             sock.close(got.fd);
             continue;
@@ -750,22 +1183,86 @@ fn linkSend(link: *auth.Link, bytes: []const u8) anyerror!void
     try link.send(.piece, bytes);
 }
 
-fn servePeer(fd: sock.Fd, addr: u32, models: []const u8, secret: []const u8) void
+/// A connection to the peer port: a peer asking for pieces, or one this node asked to dial back (TASK-59).
+fn acceptedPeer(fd: sock.Fd, addr: u32) void
+{
+    var ip: [16]u8 = undefined;
+    const from = proc.formatIp4(addr, &ip);
+    var head: [6]u8 = undefined;
+    if (!peerlink.readExact(fd, &head, 10_000))
+    {
+        sock.close(fd);
+        return;
+    }
+    if (peerlink.isPrefaceStart(&head))
+    {
+        const pre = peerlink.prefaceAfter(fd, head, 3000) orelse
+        {
+            sock.close(fd);
+            return;
+        };
+        return peerlink.onPreface(fd, pre);
+    }
+    defer sock.close(fd);
+    const gpa = std.heap.smp_allocator;
+    var link = auth.Link.init(gpa, fd, false) catch return;
+    defer link.deinit(gpa);
+    @memcpy(link.buf[0..head.len], &head);
+    link.len = head.len;
+    serveLink(&link, from);
+}
+
+/// Serves a peer on a connection this node dialed, after naming itself (reversal or punching).
+pub fn serveFd(fd: sock.Fd) void
 {
     defer sock.close(fd);
     const gpa = std.heap.smp_allocator;
     var link = auth.Link.init(gpa, fd, false) catch return;
     defer link.deinit(gpa);
-    var name_buf: [64]u8 = undefined;
-    var ip: [16]u8 = undefined;
-    const name = auth.handshakePeerServer(&link, secret, &name_buf) catch |err|
+    serveLink(&link, "a connection this node dialed");
+}
+
+/// The UDP endpoint's new streams; each is served on its own thread.
+pub fn acceptUdp(ctx: ?*anyopaque, conn: *udp.Conn) void
+{
+    _ = ctx;
+    const t = std.Thread.spawn(.{}, udpPeer, .{conn}) catch
     {
-        std.debug.print("node: refused a peer link from {s}: {t}\n", .{ proc.formatIp4(addr, &ip), err });
+        conn.close();
         return;
     };
-    std.debug.print("node: peer {s} linked from {s}\n", .{ name, proc.formatIp4(addr, &ip) });
+    t.detach();
+}
+
+fn udpPeer(conn: *udp.Conn) void
+{
+    defer conn.close();
+    const gpa = std.heap.smp_allocator;
+    var link = auth.Link.init(gpa, sock.invalid, false) catch return;
+    defer link.deinit(gpa);
+    link.pipe = conn.pipe();
+    var ip: [16]u8 = undefined;
+    var buf: [40]u8 = undefined;
+    serveLink(&link, std.fmt.bufPrint(&buf, "{s}:{d} over UDP", .{ proc.formatIp4(conn.peer.ip, &ip), conn.peer.port }) catch "UDP");
+}
+
+fn serveLink(link: *auth.Link, from: []const u8) void
+{
+    const gpa = std.heap.smp_allocator;
+    var name_buf: [64]u8 = undefined;
+    const name = auth.handshakePeerServer(link, serve_secret, &name_buf) catch |err|
+    {
+        std.debug.print("node: refused a peer link from {s}: {t}\n", .{ from, err });
+        return;
+    };
+    std.debug.print("node: peer {s} linked from {s}\n", .{ name, from });
     const frame = gpa.alloc(u8, 12 + chunk) catch return;
     defer gpa.free(frame);
+    var client: ?fetch.Client = null;
+    defer if (client) |*c|
+    {
+        c.deinit();
+    };
     while (true)
     {
         const f = (link.recv(120_000) catch return) orelse return;
@@ -775,23 +1272,106 @@ fn servePeer(fd: sock.Fd, addr: u32, models: []const u8, secret: []const u8) voi
         }
         var arena: std.heap.ArenaAllocator = .init(gpa);
         defer arena.deinit();
-        servePiece(arena.allocator(), &link, models, f.body, frame) catch |err|
+        const answer = servePiece(arena.allocator(), link, serve_models, f.body, frame, &client) catch |err|
         {
             var buf: [96]u8 = undefined;
             link.send(.answer, std.fmt.bufPrint(&buf, "{{\"error\":\"{t}\"}}", .{err}) catch "{}") catch return;
             continue;
         };
-        link.send(.answer, "{\"ok\":true}") catch return;
+        link.send(.answer, answer) catch return;
     }
 }
 
-/// Sends the asked bytes if they are in this node's verified share.
-fn servePiece(a: std.mem.Allocator, link: *auth.Link, models: []const u8, body: []const u8, frame: []u8) !void
+/// Streams what Hugging Face sends as piece frames, hashing it on the way.
+const HfFrames = struct {
+    link: *auth.Link,
+    frame: []u8,
+    file: u32,
+    at: u64,
+    fill: usize = 0,
+    h: share.Sha256 = .init(.{}),
+    corrupt: bool = false,
+
+    fn write(ctx: *anyopaque, bytes: []const u8) anyerror!void
+    {
+        const self: *HfFrames = @ptrCast(@alignCast(ctx));
+        var i: usize = 0;
+        while (i < bytes.len)
+        {
+            const n = @min(bytes.len - i, self.frame.len - 12 - self.fill);
+            const dst = self.frame[12 + self.fill ..][0..n];
+            @memcpy(dst, bytes[i..][0..n]);
+            if (self.corrupt)
+            {
+                dst[0] ^= 0xff;
+                self.corrupt = false;
+            }
+            self.h.update(dst);
+            self.fill += n;
+            i += n;
+            if (self.fill == self.frame.len - 12)
+            {
+                try self.flush();
+            }
+        }
+    }
+
+    fn flush(self: *HfFrames) !void
+    {
+        if (self.fill == 0)
+        {
+            return;
+        }
+        std.mem.writeInt(u32, self.frame[0..4], self.file, .little);
+        std.mem.writeInt(u64, self.frame[4..12], self.at, .little);
+        try self.link.send(.piece, self.frame[0 .. 12 + self.fill]);
+        self.at += self.fill;
+        self.fill = 0;
+    }
+};
+
+/// Fetches a public file's range from Hugging Face for a peer and sends it on (TASK-59).
+fn serveHf(a: std.mem.Allocator, link: *auth.Link, g: Get, ask: HfAsk, frame: []u8, client: *?fetch.Client) ![]const u8
+{
+    if (!fetch.validRepo(ask.repo) or !fetch.validCommit(ask.revision) or !fetch.validRepoFile(ask.path))
+    {
+        return error.BadAsk;
+    }
+    if (g.len == 0 or g.len > max_hf_get)
+    {
+        return error.BadAsk;
+    }
+    if (client.* == null)
+    {
+        client.* = try fetch.Client.init();
+    }
+    const u = try fetch.resolveUrl(a, ask.repo, ask.revision, ask.path);
+    var w: HfFrames = .{ .link = link, .frame = frame, .file = g.file, .at = g.offset, .corrupt = helper_corrupt };
+    _ = client.*.?.get(a, u, .{ .offset = g.offset, .len = g.len }, null, .{ .ctx = &w, .write = HfFrames.write }) catch |err|
+    {
+        // A failed request can leave the connection mid-answer.
+        client.*.?.deinit();
+        client.* = null;
+        return err;
+    };
+    try w.flush();
+    _ = served.fetchAdd(g.len, .monotonic);
+    var d: [32]u8 = undefined;
+    w.h.final(&d);
+    return std.fmt.allocPrint(a, "{{\"ok\":true,\"sha256\":\"{s}\"}}", .{std.fmt.bytesToHex(d, .lower)});
+}
+
+/// Sends the asked bytes if they are in this node's verified share, or fetches them for the peer; returns the answer.
+fn servePiece(a: std.mem.Allocator, link: *auth.Link, models: []const u8, body: []const u8, frame: []u8, client: *?fetch.Client) ![]const u8
 {
     const g = try std.json.parseFromSliceLeaky(Get, a, body, .{ .ignore_unknown_fields = true, .allocate = .alloc_always });
     if (!proc.validModelName(g.model))
     {
         return error.BadModel;
+    }
+    if (g.hf) |ask|
+    {
+        return serveHf(a, link, g, ask, frame, client);
     }
     const rec = share_node.readRecord(a, models, g.model) orelse return error.NoShare;
     if (rec.state != .verified)
@@ -806,6 +1386,7 @@ fn servePiece(a: std.mem.Allocator, link: *auth.Link, models: []const u8, body: 
     defer f.close();
     try sendRange(f, g.file, g.offset, g.len, frame, link, linkSend);
     _ = served.fetchAdd(g.len, .monotonic);
+    return "{\"ok\":true}";
 }
 
 test "a moved share keeps what it held, gains what arrived, and loses what moved away" {

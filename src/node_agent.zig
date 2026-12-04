@@ -35,6 +35,9 @@ const placement = @import("placement.zig");
 const move = @import("move.zig");
 const share = @import("share.zig");
 const sock = @import("sock.zig");
+const udp = @import("udp.zig");
+const peerlink = @import("peerlink.zig");
+const netaddr = @import("netaddr.zig");
 
 pub const default_port: u16 = 47310;
 
@@ -51,6 +54,9 @@ const Options = struct {
     limits: Limits = .{},
     /// Where other nodes fetch pieces of this node's shares (TASK-57); 0 serves none.
     peer_port: u16 = move.default_peer_port,
+    /// Test options (TASK-59): rungs of the peer ladder to skip, and received UDP packets to drop.
+    blocked: u8 = 0,
+    udp_drop_ppm: u32 = 0,
 };
 
 /// What a node keeps for itself (TASK-56): memory and disk the planner leaves free, and storage it may not stream from.
@@ -112,6 +118,7 @@ var units_in: std.ArrayList(u8) = .empty;
 const usage =
     \\usage: tfswarm node --dashboard IP[:PORT] --models DIR [--secret-file F] [--engine PATH] [--name NAME] [--log-dir DIR] [--advertise IP]
     \\                    [--keep-vram MB] [--keep-ram MB] [--keep-disk MB] [--no-hdd] [--no-stream] [--peer-port P]
+    \\                    [--block-rungs udp,tcp,reverse,punch,tailscale] [--udp-drop PPM] [--helper-corrupt] [--peers-only]
     \\       tfswarm node --settings FILE [options]
     \\
 ;
@@ -130,6 +137,18 @@ pub fn main(gpa: std.mem.Allocator, args: []const []const u8) !void
     while (i < args.len) : (i += 2)
     {
         // Flags without a value.
+        if (std.mem.eql(u8, args[i], "--helper-corrupt"))
+        {
+            move.helper_corrupt = true;
+            i -= 1;
+            continue;
+        }
+        if (std.mem.eql(u8, args[i], "--peers-only"))
+        {
+            move.peers_only = true;
+            i -= 1;
+            continue;
+        }
         if (std.mem.eql(u8, args[i], "--no-hdd") or std.mem.eql(u8, args[i], "--no-stream"))
         {
             if (args[i][5] == 'h')
@@ -216,6 +235,20 @@ pub fn main(gpa: std.mem.Allocator, args: []const []const u8) !void
                 std.process.exit(2);
             };
         }
+        else if (std.mem.eql(u8, args[i], "--block-rungs"))
+        {
+            opts.blocked = peerlink.parseBlocked(v) catch {
+                std.debug.print("node: --block-rungs takes a list of udp, tcp, reverse, punch, tailscale\n", .{});
+                std.process.exit(2);
+            };
+        }
+        else if (std.mem.eql(u8, args[i], "--udp-drop"))
+        {
+            opts.udp_drop_ppm = std.fmt.parseInt(u32, v, 10) catch {
+                std.debug.print("node: --udp-drop takes parts per million\n", .{});
+                std.process.exit(2);
+            };
+        }
         else if (std.mem.eql(u8, args[i], "--settings"))
         {
             // Already read, before the other options.
@@ -253,9 +286,29 @@ pub fn main(gpa: std.mem.Allocator, args: []const []const u8) !void
     @import("plat.zig").makeDir(log_z);
     std.debug.print("node: {s}, engine {s}, models in {s}, dashboard {s}:{d}\n", .{ name, engine, opts.models, opts.host, opts.port });
     try indexer.start(opts.models);
+    peerlink.my_name = name;
+    peerlink.my_secret = secret;
+    peerlink.my_port = opts.peer_port;
+    // Each peer's best way and speed, so the next move starts there.
+    peerlink.memory_path = try std.fmt.allocPrint(gpa, "{s}/peer-paths", .{opts.log_dir});
+    peerlink.blocked = opts.blocked;
+    peerlink.meet = sendMeet;
+    peerlink.serve_fd = move.serveFd;
     if (opts.peer_port != 0)
     {
-        if (sock.listenTcp(0, opts.peer_port, 16)) |lfd|
+        // UDP on the same port number as the TCP peer server, the ladder's first rung (TASK-59).
+        if (udp.Endpoint.open(opts.peer_port, secret)) |ep|
+        {
+            ep.accept = move.acceptUdp;
+            ep.drop_ppm = opts.udp_drop_ppm;
+            try ep.start();
+            peerlink.endpoint = ep;
+        }
+        else |err|
+        {
+            std.debug.print("node: no UDP on port {d} ({t}); peers link over TCP\n", .{ opts.peer_port, err });
+        }
+        if (sock.listenTcpShared(0, opts.peer_port, 16, true)) |lfd|
         {
             const t = try std.Thread.spawn(.{}, move.servePeers, .{ lfd, opts.models, secret });
             t.detach();
@@ -352,6 +405,15 @@ fn session(gpa: std.mem.Allocator, opts: Options, name: []const u8, secret: []co
         const now = proc.monoNs();
         if (changed or now - last_report > 2 * std.time.ns_per_s)
         {
+            // Tells the dashboard where this node's UDP packets come from, and keeps a NAT's mapping open.
+            if (peerlink.endpoint) |ep|
+            {
+                const ip = tcp.parseIp4(opts.host) catch 0;
+                if (ip != 0)
+                {
+                    ep.askWhere(.{ .ip = ip, .port = opts.port }, name);
+                }
+            }
             try sendReport(gpa, &out, opts, name, engine, rank.*);
             last_report = now;
             changed = false;
@@ -413,6 +475,15 @@ fn session(gpa: std.mem.Allocator, opts: Options, name: []const u8, secret: []co
             .units =>
             {
                 try units_in.appendSlice(gpa, f.body);
+            },
+            .paths =>
+            {
+                peerlink.forgetAll();
+                std.debug.print("node: forgot every peer's remembered way; the next moves try every way\n", .{});
+            },
+            .meet =>
+            {
+                peerlink.onMeet(f.body);
             },
             .move, .commit =>
             {
@@ -553,6 +624,8 @@ fn onShare(gpa: std.mem.Allocator, opts: Options, out: *Out, kind: auth.Kind, bo
             job = null;
         }
         const j = try share_node.Job.begin(gpa, opts.models, body);
+        j.secret = peerlink.my_secret;
+        j.name = peerlink.my_name;
         job = j;
         j.say("rank {d} of {d}, {d:.2} GB to fetch from {s}", .{ j.rec.rank, j.rec.ranks, @as(f64, @floatFromInt(j.total)) / 1e9, if (std.mem.eql(u8, j.source, "hf")) "Hugging Face" else "the dashboard" });
         if (std.mem.eql(u8, j.source, "hf"))
@@ -662,6 +735,14 @@ fn sendWant(body: []const u8) anyerror!void
     defer out_mutex.release();
     const o = out_global orelse return error.NoLink;
     try o.send(.want, body);
+}
+
+fn sendMeet(body: []const u8) anyerror!void
+{
+    out_mutex.acquire();
+    defer out_mutex.release();
+    const o = out_global orelse return error.NoLink;
+    try o.send(.meet, body);
 }
 
 fn moveThread(m: *move.Move) void
@@ -864,7 +945,24 @@ fn sendReport(gpa: std.mem.Allocator, link: *Out, opts: Options, name: []const u
     {
         try out.appendSlice(a, "null");
     }
-    try out.print(a, ",\"peer_port\":{d},\"peer_served\":{d}", .{ opts.peer_port, move.served.load(.monotonic) });
+    try out.print(a, ",\"peer_port\":{d},\"peer_served\":{d},\"udp\":{}", .{ opts.peer_port, move.served.load(.monotonic), peerlink.endpoint != null });
+    // Every address this node has, so peers can try each (TASK-59).
+    try out.appendSlice(a, ",\"addrs\":[");
+    const ifs = try netaddr.list(a);
+    for (ifs, 0..) |ifc, k|
+    {
+        var ib: [16]u8 = undefined;
+        try out.print(a, "{s}\"{s}\"", .{ if (k == 0) "" else ",", proc.formatIp4(ifc.ip, &ib) });
+    }
+    // Subnets and gateway, so the dashboard can group nodes on one network.
+    try out.appendSlice(a, "],\"nets\":[");
+    for (ifs, 0..) |ifc, k|
+    {
+        var ib: [16]u8 = undefined;
+        try out.print(a, "{s}\"{s}/{d}\"", .{ if (k == 0) "" else ",", proc.formatIp4(ifc.ip, &ib), netaddr.maskBits(ifc.mask) });
+    }
+    var gb: [16]u8 = undefined;
+    try out.print(a, "],\"gateway\":\"{s}\"", .{proc.formatIp4(netaddr.gateway(a), &gb)});
     try out.appendSlice(a, ",\"rank\":");
     if (rank) |r|
     {

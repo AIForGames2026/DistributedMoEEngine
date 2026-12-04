@@ -1,0 +1,24 @@
+{"ok":true}
+05:24:11 +0s busy reading allenai/OLMoE-1B-7B-0924-Instruct-GGUF at main from Hugging Face
+05:24:17 +6s busy fetching olmoe-1b-7b-0924-instruct-q8_0.gguf: 0.42 of 7.37 GB
+05:24:22 +11s busy fetching olmoe-1b-7b-0924-instruct-q8_0.gguf: 1.02 of 7.37 GB
+05:24:27 +16s busy fetching olmoe-1b-7b-0924-instruct-q8_0.gguf: 1.59 of 7.37 GB
+05:24:32 +21s busy fetching olmoe-1b-7b-0924-instruct-q8_0.gguf: 2.25 of 7.37 GB
+05:24:37 +26s busy fetching olmoe-1b-7b-0924-instruct-q8_0.gguf: 2.82 of 7.37 GB
+05:24:42 +31s busy fetching olmoe-1b-7b-0924-instruct-q8_0.gguf: 3.42 of 7.37 GB
+05:24:48 +37s busy fetching olmoe-1b-7b-0924-instruct-q8_0.gguf: 4.01 of 7.37 GB
+05:24:53 +42s busy fetching olmoe-1b-7b-0924-instruct-q8_0.gguf: 4.59 of 7.37 GB
+05:24:58 +47s busy fetching olmoe-1b-7b-0924-instruct-q8_0.gguf: 5.20 of 7.37 GB
+05:25:03 +52s busy fetching olmoe-1b-7b-0924-instruct-q8_0.gguf: 5.83 of 7.37 GB
+05:25:08 +57s busy fetching olmoe-1b-7b-0924-instruct-q8_0.gguf: 6.41 of 7.37 GB
+05:25:13 +62s busy fetching olmoe-1b-7b-0924-instruct-q8_0.gguf: 6.98 of 7.37 GB
+05:25:19 +68s busy fetching olmoe-1b-7b-0924-instruct-q8_0.gguf: 7.37 of 7.37 GB
+05:25:24 +73s busy running the SHA-256 relay over olmoe-1b-7b-0924-instruct-q8_0.gguf
+05:25:29 +78s busy the relay matches Hugging Face; sealing every share
+05:25:34 +83s busy the relay matches Hugging Face; sealing every share
+05:25:39 +88s busy the relay matches Hugging Face; sealing every share
+05:25:44 +93s busy the relay matches Hugging Face; sealing every share
+05:25:49 +99s busy the relay matches Hugging Face; sealing every share
+05:25:55 +104s busy the relay matches Hugging Face; sealing every share
+05:26:00 +109s busy the relay matches Hugging Face; sealing every share
+05:26:05 +114s idle olmoe-1b-7b-0924-instruct-q8_0.gguf is shared and verified on this machine and 3 nodes; load it with the same nodes in the same order

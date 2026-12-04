@@ -1,0 +1,15 @@
+{"model":"olmoe-1b-7b-0924-instruct-q8_0.gguf","units":398,"bytes":2662281696,"steps":1,"cost_now":8.416,"cost_new":8.028,"nodes":[{"name":"this machine","in":0,"out":0,"after":true},{"name":"n1","in":0,"out":2092302336,"after":false},{"name":"n2","in":0,"out":568197120,"after":false},{"name":"wsl","in":0,"out":0,"after":true},{"name":"win","in":2662281696,"out":0,"after":true}]}
+10:36:45 +0s busy step 1 of 1: moving 398 units, 2.66 GB, while the model keeps serving
+10:36:50 +5s busy step 1 of 1: 0.00 of 2.66 GB checked; 0.00 GB from peers, 0.00 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check
+10:36:55 +10s busy step 1 of 1: 0.00 of 2.66 GB checked; 0.00 GB from peers, 0.00 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check
+10:37:00 +15s busy step 1 of 1: 0.00 of 2.66 GB checked; 0.00 GB from peers, 0.00 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check
+10:37:05 +20s busy step 1 of 1: 0.00 of 2.66 GB checked; 0.00 GB from peers, 0.00 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check
+10:37:10 +25s busy step 1 of 1: 0.22 of 2.66 GB checked; 0.00 GB from peers, 0.00 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check
+10:37:16 +31s busy step 1 of 1: 0.94 of 2.66 GB checked; 0.00 GB from peers, 0.00 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check
+10:37:21 +36s busy step 1 of 1: 1.41 of 2.66 GB checked; 0.00 GB from peers, 0.00 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check
+10:37:26 +41s busy step 1 of 1: 2.08 of 2.66 GB checked; 0.00 GB from peers, 0.00 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check
+10:37:31 +46s busy step 1 of 1: 2.54 of 2.66 GB checked; 0.00 GB from peers, 0.00 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check
+10:37:36 +51s busy step 1 of 1: 2.66 of 2.66 GB checked; 2.66 GB from peers, 0.00 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check
+10:37:41 +56s busy step 1 of 1: 2.66 of 2.66 GB checked; 2.66 GB from peers, 0.00 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check
+10:37:47 +62s busy step 1 of 1: 2.66 of 2.66 GB checked; 2.66 GB from peers, 0.00 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check
+10:37:52 +67s idle done: 398 units, 2.66 GB moved in 1 step: 2.66 GB from peers, 0.00 GB from the dashboard, 0.00 GB from Hugging Face; 0 failed a check and came from another source

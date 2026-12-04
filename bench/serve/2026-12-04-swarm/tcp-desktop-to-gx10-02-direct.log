@@ -1,0 +1,4 @@
+184.171.155.166 reachable
+184.171.146.233 reachable
+tcp 184.171.155.166:47599 streams=1 bytes=1073741824 seconds=10.03 MB/s=107.0
+tcp 184.171.155.166:47599 streams=8 bytes=1073741824 seconds=10.33 MB/s=104.0

@@ -1,0 +1,23 @@
+dashboard: http://127.0.0.1:8099/ (sign in with the token in C:\Users\LUKEHI~1\AppData\Local\Temp\dash55\dashboard.token); node agents link on port 47390 with the secret in C:\Users\LUKEHI~1\AppData\Local\Temp\dash55\node.secret; engine C:\Users\LUKEHI~1\AppData\Local\Temp\tf59-base\bin\tfswarm.exe
+dashboard: the OpenAI-compatible API is at http://127.0.0.1:8099/v1 once a model is loaded
+dashboard: settings from E:\shares59\b2\settings.json
+dashboard: node n1 linked from 127.0.0.1, waiting for approval
+dashboard: node n2 linked from 127.0.0.1, waiting for approval
+dashboard: node wsl linked from 127.0.0.1, waiting for approval
+dashboard: node n1 went offline (LinkClosed)
+dashboard: node n2 went offline (LinkClosed)
+dashboard: node n1 linked from 127.0.0.1, waiting for approval
+dashboard: node n2 linked from 127.0.0.1, waiting for approval
+dashboard: node wsl went offline (LinkClosed)
+dashboard: node wsl linked from 127.0.0.1, waiting for approval
+dashboard: node n1 approved by the operator
+dashboard: node n2 approved by the operator
+dashboard: node wsl approved by the operator
+10:52:35.375 dashboard: share: reading allenai/OLMoE-1B-7B-0924-Instruct-GGUF at main from Hugging Face
+10:52:35.539 dashboard: share: olmoe-1b-7b-0924-instruct-q8_0.gguf: rank 0 here and 3 nodes; 2.09 GB for rank 1
+10:52:35.760 dashboard: share: sending n1 its pieces: 0.00 of 2.09 GB
+10:52:41.219 dashboard: share: sending n1 its pieces: 0.02 of 2.09 GB
+10:52:46.691 dashboard: share: sending n1 its pieces: 0.03 of 2.09 GB
+10:52:52.213 dashboard: share: sending n1 its pieces: 0.05 of 2.09 GB
+10:55:24.682 dashboard: share: sending n1 its pieces: 0.48 of 2.09 GB
+10:57:53.691 dashboard: share: sending n1 its pieces: 0.90 of 2.09 GB

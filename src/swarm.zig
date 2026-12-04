@@ -567,6 +567,10 @@ const FakeSource = struct {
     stall_first_at: ?u64 = null,
     first_done: std.atomic.Value(bool) = .init(false),
     served: std.atomic.Value(u32) = .init(0),
+    /// Set once this source has served its wrong item.
+    lied: std.atomic.Value(bool) = .init(false),
+    /// Holds back the item `after_lie` lies about until that source has served it, so its lie is always seen.
+    after_lie: ?*const FakeSource = null,
 
     fn fetch(ctx: *anyopaque, worker: u16, item: *const Item, out: []u8, cancel: Cancel) anyerror!void
     {
@@ -596,6 +600,17 @@ const FakeSource = struct {
             plat.sleepMs(2);
             waited += 2;
         }
+        if (self.after_lie) |liar|
+        {
+            while (liar.lie_at == off and !liar.lied.load(.acquire))
+            {
+                if (cancel.cancelled())
+                {
+                    return error.Cancelled;
+                }
+                plat.sleepMs(2);
+            }
+        }
         var at: usize = 0;
         for (item.ranges) |r|
         {
@@ -607,6 +622,7 @@ const FakeSource = struct {
             if (item.ranges[0].offset == o)
             {
                 out[0] ^= 0xFF;
+                self.lied.store(true, .release);
             }
         }
         _ = self.served.fetchAdd(1, .monotonic);
@@ -690,7 +706,8 @@ test "a wrong item is caught by its hash and comes from another source" {
     const file = try testFile(a, 16 * 1024);
     const items = try testItems(a, file, 16, true);
     var liar: FakeSource = .{ .file = file, .lie_at = 5 * 1024 };
-    var honest: FakeSource = .{ .file = file, .ms_per_item = 30 };
+    // The lie must be served for the test to mean anything, even if a slow start lets honest reach item 5 first.
+    var honest: FakeSource = .{ .file = file, .ms_per_item = 30, .after_lie = &liar };
     const sources = [_]Source{ liar.source("liar", 1), honest.source("honest", 1) };
     var out: TestOut = .{ .buf = try a.alloc(u8, file.len) };
     var s = try Swarm.init(std.testing.allocator, items, &sources, .{ .ctx = &out, .write = TestOut.write });

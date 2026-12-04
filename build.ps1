@@ -9,8 +9,9 @@
 #                           CUDA engine; needs Inno Setup 6 or 7, and what -Gpu needs.
 #                           -AppVersion 1.2.3 names the release (default: git describe)
 #   .\build.ps1 -Model M.gguf -Golden G.tfref   also run tfswarm's golden check, local and shm
-#   .\build.ps1 -Gpu        build tfswarm.exe with CUDA (needs the CUDA toolkit and Visual
-#                           Studio's C++ tools, whose cl.exe nvcc uses) and check its kernels
+#   .\build.ps1 -Gpu        build tfswarm.exe with CUDA (needs the CUDA toolkit and Visual Studio
+#                           2022's C++ tools, whose cl.exe nvcc uses; installs either with winget
+#                           if missing) and check its kernels
 #
 # Uses Zig from PATH if it matches .zig-version, else ~\tools\zig, and
 # installs it there (tools\setup\install-zig.ps1, SHA-256 checked) if missing.
@@ -41,30 +42,129 @@ function Find-Zig {
     $local = Join-Path $HOME 'tools\zig\zig.exe'
     if ((Test-Path $local) -and ((& $local version) -eq $version)) { return $local }
     Write-Host "Zig $version not found; installing it into ~\tools\zig"
-    & (Join-Path $PSScriptRoot 'tools\setup\install-zig.ps1')
+    # The installer prints `zig version`; sent to the pipeline it would join this function's return value.
+    & (Join-Path $PSScriptRoot 'tools\setup\install-zig.ps1') | Out-Host
+    if (-not (Test-Path $local))
+    {
+        throw "Installing Zig $version failed ($local not found)"
+    }
     return $local
 }
 
+# The CUDA toolkit for -Gpu: CUDA_PATH, else the checked version's default folder, else installs it with winget.
+$cudaVersion = '13.1'
+function Find-Cuda
+{
+    $roots = @($env:CUDA_PATH, [Environment]::GetEnvironmentVariable('CUDA_PATH', 'Machine'),
+        "$env:ProgramFiles\NVIDIA GPU Computing Toolkit\CUDA\v$cudaVersion")
+    foreach ($root in $roots)
+    {
+        if ($root -and (Test-Path (Join-Path $root 'bin\nvcc.exe')))
+        {
+            return $root
+        }
+    }
+    if (-not (Get-Command winget -ErrorAction SilentlyContinue))
+    {
+        throw "-Gpu needs the CUDA toolkit $cudaVersion (https://developer.nvidia.com/cuda-downloads); winget was not found to install it"
+    }
+    Write-Host "CUDA toolkit not found; installing CUDA $cudaVersion with winget (it asks for admin)"
+    # Run on this console, not through the pipeline, so winget's license prompt works.
+    $wingetArgs = @('install', '--id', 'Nvidia.CUDA', '--version', $cudaVersion, '--exact', '--source', 'winget')
+    $p = Start-Process winget -ArgumentList $wingetArgs -NoNewWindow -Wait -PassThru
+    # The installer sets CUDA_PATH for new processes only, so read it back from the registry.
+    $root = [Environment]::GetEnvironmentVariable('CUDA_PATH', 'Machine')
+    if (-not ($root -and (Test-Path (Join-Path $root 'bin\nvcc.exe'))))
+    {
+        throw "Installing CUDA $cudaVersion failed (winget exit $($p.ExitCode), nvcc.exe not found)"
+    }
+    return $root
+}
+
 # The newest MSVC host compiler nvcc accepts (CUDA 13.1 takes MSVC up to 19.49, toolset 14.4x).
-function Find-ClDir {
+function Search-ClDir
+{
     $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
-    if (-not (Test-Path $vswhere)) { throw "-Gpu needs Visual Studio's C++ tools (vswhere.exe not found)" }
+    if (-not (Test-Path $vswhere))
+    {
+        return $null
+    }
     $cls = & $vswhere -all -products * -find 'VC\Tools\MSVC\**\bin\Hostx64\x64\cl.exe' |
         Where-Object { $_ -match '\\MSVC\\14\.(\d+)\.' -and [int]$Matches[1] -lt 50 } |
         Sort-Object { [version](($_ -split '\\MSVC\\')[1] -split '\\')[0] } -Descending
-    if (-not $cls) { throw "-Gpu needs MSVC 14.4x or older (Visual Studio 2022's C++ tools) for nvcc" }
+    if (-not $cls)
+    {
+        return $null
+    }
     return Split-Path @($cls)[0]
 }
 
-# Inno Setup's compiler, installed for this user or for everyone.
-function Find-Iscc {
-    $onPath = Get-Command iscc -ErrorAction SilentlyContinue
-    if ($onPath) { return $onPath.Source }
-    foreach ($dir in "$env:LOCALAPPDATA\Programs\Inno Setup 7", "$env:LOCALAPPDATA\Programs\Inno Setup 6", "$env:ProgramFiles\Inno Setup 7", "${env:ProgramFiles(x86)}\Inno Setup 6") {
-        $exe = Join-Path $dir 'ISCC.exe'
-        if (Test-Path $exe) { return $exe }
+# Finds that compiler, installing Visual Studio 2022 Build Tools with its C++ workload if it is missing.
+function Find-ClDir
+{
+    $dir = Search-ClDir
+    if ($dir)
+    {
+        return $dir
     }
-    throw "-Installer needs Inno Setup (ISCC.exe not found)"
+    if (-not (Get-Command winget -ErrorAction SilentlyContinue))
+    {
+        throw "-Gpu needs MSVC 14.4x (Visual Studio 2022's C++ tools) for nvcc; winget was not found to install it"
+    }
+    Write-Host "MSVC 14.4x not found; installing Visual Studio 2022 Build Tools with the C++ workload (several GB, asks for admin)"
+    $vsArgs = '--wait --passive --norestart --add Microsoft.VisualStudio.Workload.VCTools --includeRecommended'
+    # Run on this console, not through the pipeline, so winget's prompts work.
+    $wingetArgs = @('install', '--id', 'Microsoft.VisualStudio.2022.BuildTools', '--exact', '--source', 'winget', '--override', "`"$vsArgs`"")
+    $p = Start-Process winget -ArgumentList $wingetArgs -NoNewWindow -Wait -PassThru
+    $dir = Search-ClDir
+    if (-not $dir)
+    {
+        throw "Installing Visual Studio 2022 Build Tools failed (winget exit $($p.ExitCode), cl.exe 14.4x not found); if it was already installed, add 'Desktop development with C++' in the Visual Studio Installer"
+    }
+    return $dir
+}
+
+# Inno Setup's compiler, installed for this user or for everyone.
+function Search-Iscc
+{
+    $onPath = Get-Command iscc -ErrorAction SilentlyContinue
+    if ($onPath)
+    {
+        return $onPath.Source
+    }
+    foreach ($dir in "$env:LOCALAPPDATA\Programs\Inno Setup 7", "$env:LOCALAPPDATA\Programs\Inno Setup 6", "$env:ProgramFiles\Inno Setup 7", "${env:ProgramFiles(x86)}\Inno Setup 6")
+    {
+        $exe = Join-Path $dir 'ISCC.exe'
+        if (Test-Path $exe)
+        {
+            return $exe
+        }
+    }
+    return $null
+}
+
+# Finds Inno Setup's compiler, installing Inno Setup 7 with winget if it is missing.
+function Find-Iscc
+{
+    $exe = Search-Iscc
+    if ($exe)
+    {
+        return $exe
+    }
+    if (-not (Get-Command winget -ErrorAction SilentlyContinue))
+    {
+        throw "-Installer needs Inno Setup 7 (https://jrsoftware.org/isdl.php); winget was not found to install it"
+    }
+    Write-Host "Inno Setup not found; installing Inno Setup 7 with winget"
+    # Run on this console, not through the pipeline, so winget's prompts work.
+    $wingetArgs = @('install', '--id', 'JRSoftware.InnoSetup.7', '--exact', '--source', 'winget')
+    $p = Start-Process winget -ArgumentList $wingetArgs -NoNewWindow -Wait -PassThru
+    $exe = Search-Iscc
+    if (-not $exe)
+    {
+        throw "Installing Inno Setup 7 failed (winget exit $($p.ExitCode), ISCC.exe not found)"
+    }
+    return $exe
 }
 
 # Native commands write progress to stderr, so only the exit code means failure.
@@ -97,7 +197,7 @@ Write-Host "Zig: $zig"
 $buildArgs = @('-Dtarget=x86_64-windows-gnu', '-Dcpu=x86_64_v2', "-Doptimize=$Optimize")
 $gpuFlag = @()
 if ($Gpu) {
-    $buildArgs += @('-Dgpu=true', "-Dccbin=$(Find-ClDir)")
+    $buildArgs += @('-Dgpu=true', "-Dccbin=$(Find-ClDir)", "-Dcuda=$(Find-Cuda)")
     $gpuFlag = @('--gpu')
 }
 Invoke-Step 'Unit tests' { & $zig build test --summary all }
@@ -145,8 +245,9 @@ if ($Installer) {
     $num = if ($ver -match '^(\d+)\.(\d+)\.(\d+)') { "$($Matches[1]).$($Matches[2]).$($Matches[3]).0" } else { '0.0.0.0' }
     $common = @('-Dtarget=x86_64-windows-gnu', '-Dcpu=x86_64_v2', "-Doptimize=$Optimize", "-Dversion=$ver")
     $clDir = Find-ClDir
+    $cudaRoot = Find-Cuda
     Invoke-Step "Installer: CPU engine $ver" { & $zig build tfswarm @common --prefix zig-out\cpu }
-    Invoke-Step "Installer: CUDA engine $ver" { & $zig build tfswarm @common '-Dgpu=true' "-Dccbin=$clDir" --prefix zig-out\cuda }
+    Invoke-Step "Installer: CUDA engine $ver" { & $zig build tfswarm @common '-Dgpu=true' "-Dccbin=$clDir" "-Dcuda=$cudaRoot" --prefix zig-out\cuda }
     Invoke-Step 'Installer: Inno Setup' {
         & $iscc /Qp "/DAppVersion=$ver" "/DNumericVersion=$num" "/DCpuBin=$PSScriptRoot\zig-out\cpu\bin" "/DCudaBin=$PSScriptRoot\zig-out\cuda\bin" installer\tfswarm.iss
     }

@@ -83,11 +83,11 @@ pub const Model = struct {
     }
 
     /// Gate and up are [d_ff rows x d_model], down is [d_model rows x d_ff].
-    fn shapeOf(self: Model, proj: Projection) [2]u64 {
+    pub fn shapeOf(self: Model, proj: Projection) [2]u64 {
         return if (proj == .down) .{ self.d_model, self.d_ff } else .{ self.d_ff, self.d_model };
     }
 
-    fn alloc(gpa: std.mem.Allocator, layers: u64, experts: u64, d_model: u64, d_ff: u64) Error!Model {
+    pub fn alloc(gpa: std.mem.Allocator, layers: u64, experts: u64, d_model: u64, d_ff: u64) Error!Model {
         if (experts == 0 or experts > 1024 or layers == 0 or layers > 1024 or d_model == 0 or d_ff == 0) return error.BadShape;
         return .{
             .layers = @intCast(layers),

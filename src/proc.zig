@@ -6,6 +6,7 @@ const linux = std.os.linux;
 const openai = @import("openai.zig");
 const plat = @import("plat.zig");
 const win32 = @import("win32.zig");
+const mf = @import("model_file.zig");
 const is_windows = @import("builtin").os.tag == .windows;
 
 pub const FileStat = struct {
@@ -256,10 +257,10 @@ pub const ModelFile = struct {
     bytes: u64,
 };
 
-/// A model name the agents accept: a plain file name ending in .gguf.
+/// A model name the agents accept: a plain name, of a .gguf file or a Hugging Face folder.
 pub fn validModelName(name: []const u8) bool
 {
-    if (name.len < 6 or name.len > 200 or name[0] == '.' or !std.mem.endsWith(u8, name, ".gguf"))
+    if (name.len == 0 or name.len > 200 or name[0] == '.')
     {
         return false;
     }
@@ -289,7 +290,64 @@ fn fileSize(gpa: std.mem.Allocator, path: []const u8) ?u64
     return st.size;
 }
 
-/// Size of `dir/name` if it is a model the engine can load (with its .tfsum index).
+/// True if `path` is a Hugging Face checkpoint folder: config.json and safetensors weights.
+pub fn isModelFolder(gpa: std.mem.Allocator, path: []const u8) bool
+{
+    for ([_][]const u8{ "model.safetensors.index.json", "model.safetensors" }) |weights|
+    {
+        const config = std.fmt.allocPrintSentinel(gpa, "{s}/config.json", .{path}, 0) catch return false;
+        defer gpa.free(config);
+        const w = std.fmt.allocPrintSentinel(gpa, "{s}/{s}", .{ path, weights }, 0) catch return false;
+        defer gpa.free(w);
+        if (mf.exists(config) and mf.exists(w))
+        {
+            return true;
+        }
+    }
+    return false;
+}
+
+/// True if `dir/name` is something to index: a .gguf file or a checkpoint folder.
+pub fn modelCandidate(gpa: std.mem.Allocator, dir: []const u8, name: []const u8) bool
+{
+    if (!validModelName(name))
+    {
+        return false;
+    }
+    if (std.mem.endsWith(u8, name, ".gguf"))
+    {
+        return true;
+    }
+    const path = std.fmt.allocPrint(gpa, "{s}/{s}", .{ dir, name }) catch return false;
+    defer gpa.free(path);
+    return isModelFolder(gpa, path);
+}
+
+/// A model's sizes: what its .tfsum index records (a folder's shared offset space) and its weights on disk.
+fn modelBytes(gpa: std.mem.Allocator, path: []const u8) ?struct { index: u64, weights: u64 }
+{
+    if (std.mem.endsWith(u8, path, ".gguf"))
+    {
+        const n = fileSize(gpa, path) orelse return null;
+        return .{ .index = n, .weights = n };
+    }
+    if (!isModelFolder(gpa, path))
+    {
+        return null;
+    }
+    const z = gpa.dupeSentinel(u8, path, 0) catch return null;
+    defer gpa.free(z);
+    const f = mf.File.open(z) catch return null;
+    defer f.close();
+    var weights: u64 = 0;
+    for (f.shards) |sh|
+    {
+        weights += sh.bytes;
+    }
+    return .{ .index = f.bytes, .weights = weights };
+}
+
+/// Size of `dir/name`'s weights if it is a model the engine can load (with its .tfsum index).
 pub fn modelSize(gpa: std.mem.Allocator, dir: []const u8, name: []const u8) ?u64
 {
     if (!validModelName(name))
@@ -300,12 +358,12 @@ pub fn modelSize(gpa: std.mem.Allocator, dir: []const u8, name: []const u8) ?u64
     defer gpa.free(path);
     const sum = std.fmt.allocPrint(gpa, "{s}.tfsum", .{path}) catch return null;
     defer gpa.free(sum);
-    const size = fileSize(gpa, path) orelse return null;
-    if (!indexMatches(gpa, sum, size))
+    const size = modelBytes(gpa, path) orelse return null;
+    if (!indexMatches(gpa, sum, size.index))
     {
         return null;
     }
-    return size;
+    return size.weights;
 }
 
 /// True if the .tfsum index at `sum_path` was made for a file of `size` bytes.
@@ -373,6 +431,33 @@ pub fn fileStamp(gpa: std.mem.Allocator, path: []const u8) ?Stamp
         return null;
     }
     return .{ .bytes = sx.size, .written = @as(i128, sx.mtime.sec) * std.time.ns_per_s + sx.mtime.nsec };
+}
+
+/// A model's stamp: a file's, or for a folder its shards' total size and its files' latest write.
+pub fn modelStamp(gpa: std.mem.Allocator, path: []const u8) ?Stamp
+{
+    if (fileStamp(gpa, path)) |s|
+    {
+        return s;
+    }
+    if (!isModelFolder(gpa, path))
+    {
+        return null;
+    }
+    var arena: std.heap.ArenaAllocator = .init(gpa);
+    defer arena.deinit();
+    const a = arena.allocator();
+    var out: Stamp = .{ .bytes = 0, .written = 0 };
+    for (fileNames(a, path) catch return null) |name|
+    {
+        const s = fileStamp(a, std.fmt.allocPrint(a, "{s}/{s}", .{ path, name }) catch return null) orelse continue;
+        if (std.mem.endsWith(u8, name, ".safetensors"))
+        {
+            out.bytes += s.bytes;
+        }
+        out.written = @max(out.written, s.written);
+    }
+    return out;
 }
 
 /// The loadable models in `dir`, sorted by name.
@@ -632,7 +717,7 @@ test "accepts only plain model file names" {
     try std.testing.expect(!validModelName("../etc/passwd.gguf"));
     try std.testing.expect(!validModelName("a/b.gguf"));
     try std.testing.expect(!validModelName(".hidden.gguf"));
-    try std.testing.expect(!validModelName("model.bin"));
+    try std.testing.expect(validModelName("Qwen1.5-MoE-A2.7B"));
     try std.testing.expect(!validModelName("x y.gguf"));
 }
 
@@ -656,6 +741,48 @@ test "a model is listed only with an index made for its size" {
     try plat.writeFile(model, "GGUF0123456789abc");
     try std.testing.expect(!std.meta.eql(before, fileStamp(gpa, model).?));
     try std.testing.expectEqual(@as(?Stamp, null), fileStamp(gpa, dir));
+    try std.testing.expectEqual(@as(?Stamp, null), modelStamp(gpa, dir)); // not a checkpoint folder
+}
+
+test "a checkpoint folder is one model: shards in one offset space, one index, its weights' size" {
+    const gpa = std.testing.allocator;
+    const tmp = if (is_windows) plat.env("TEMP") orelse return error.SkipZigTest else "/tmp";
+    const dir = try std.fmt.allocPrintSentinel(gpa, "{s}/tf_folder_test", .{tmp}, 0);
+    defer gpa.free(dir);
+    plat.makeDir(dir);
+    defer plat.deleteDir(dir);
+    const names = [_][]const u8{ "config.json", "model.safetensors.index.json", "b.safetensors", "a.safetensors" };
+    const bodies = [_][]const u8{ "{}", "{\"weight_map\":{\"x\":\"b.safetensors\",\"y\":\"a.safetensors\",\"z\":\"b.safetensors\"}}", "BBBBBBB", "AAAA" };
+    var paths: [names.len][:0]u8 = undefined;
+    for (names, bodies, &paths) |n, b, *p|
+    {
+        p.* = try std.fmt.allocPrintSentinel(gpa, "{s}/{s}", .{ dir, n }, 0);
+        try plat.writeFile(p.*, b);
+    }
+    defer for (paths) |p|
+    {
+        plat.deleteFile(p);
+        gpa.free(p);
+    };
+    try std.testing.expect(isModelFolder(gpa, dir));
+    const f = try mf.File.open(dir);
+    defer f.close();
+    try std.testing.expectEqual(@as(usize, 2), f.shards.len);
+    try std.testing.expectEqual(mf.shardBase(3), f.bytes); // two shards and the slot for made tensors
+    var got: [3]u8 = undefined;
+    try f.readAt(mf.shardBase(1) + 2, &got); // shards in name order: a, then b
+    try std.testing.expectEqualStrings("BBB", &got);
+    try f.readAt(1, &got);
+    try std.testing.expectEqualStrings("AAA", &got);
+    try std.testing.expectEqual(@as(?u64, null), modelSize(gpa, tmp, "tf_folder_test"));
+    const sum = try std.fmt.allocPrintSentinel(gpa, "{s}.tfsum", .{dir}, 0);
+    defer gpa.free(sum);
+    defer plat.deleteFile(sum);
+    const head = try std.fmt.allocPrint(gpa, "tfsum 1 {d}\n", .{mf.shardBase(3)});
+    defer gpa.free(head);
+    try plat.writeFile(sum, head);
+    try std.testing.expectEqual(@as(?u64, 11), modelSize(gpa, tmp, "tf_folder_test"));
+    try std.testing.expectEqual(@as(u64, 11), modelStamp(gpa, dir).?.bytes);
 }
 
 test "a child's exit code and log are collected" {

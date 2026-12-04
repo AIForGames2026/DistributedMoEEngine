@@ -1,0 +1,20 @@
+load: non-expert weights and 32 of 64 experts, 7.40 GB in 28.97 s, expert CRC32C OK
+gpu: NVIDIA GeForce RTX 5070 Ti (compute 12.0), weights copied to device memory (7.40 GB in 1.72 s)
+tcp: OpenAI-compatible API at http://127.0.0.1:18095/v1 (model "olmoe-hf", prompts from the model's chat template, context 4096 tokens)
+tcp: chat page with the live diagram at http://127.0.0.1:18095/
+tcp: request 1: 20 prompt tokens (0 reused), 48 generated in 104.81 s, first token 19041 ms, 0.5 tokens/s decoding, finish length
+tcp: request 2: 20 prompt tokens (0 reused), 48 generated in 102.71 s, first token 18049 ms, 0.6 tokens/s decoding, finish length
+tcp: request 3: 20 prompt tokens (0 reused), 48 generated in 100.70 s, first token 17350 ms, 0.6 tokens/s decoding, finish length
+tcp: request 4: 20 prompt tokens (0 reused), 48 generated in 103.08 s, first token 19723 ms, 0.6 tokens/s decoding, finish length
+tcp: request 5: 32 prompt tokens (0 reused), 33 generated in 88.51 s, first token 29591 ms, 0.5 tokens/s decoding, finish stop
+tcp: request 6: 32 prompt tokens (0 reused), 33 generated in 83.29 s, first token 28416 ms, 0.6 tokens/s decoding, finish stop
+tcp: request 7: 32 prompt tokens (0 reused), 33 generated in 84.34 s, first token 28914 ms, 0.6 tokens/s decoding, finish stop
+tcp: request 8: 32 prompt tokens (0 reused), 33 generated in 83.95 s, first token 26487 ms, 0.6 tokens/s decoding, finish stop
+tcp: request 9: 23 prompt tokens (0 reused), 48 generated in 97.02 s, first token 22606 ms, 0.6 tokens/s decoding, finish length
+tcp: request 10: 23 prompt tokens (0 reused), 48 generated in 94.65 s, first token 20707 ms, 0.6 tokens/s decoding, finish length
+tcp: request 11: 23 prompt tokens (0 reused), 48 generated in 96.01 s, first token 21439 ms, 0.6 tokens/s decoding, finish length
+tcp: request 12: 23 prompt tokens (0 reused), 48 generated in 94.78 s, first token 20401 ms, 0.6 tokens/s decoding, finish length
+tcp: request 13: 49 prompt tokens (0 reused), 48 generated in 117.83 s, first token 41685 ms, 0.6 tokens/s decoding, finish length
+tcp: request 14: 49 prompt tokens (0 reused), 48 generated in 115.44 s, first token 39633 ms, 0.6 tokens/s decoding, finish length
+tcp: request 15: 49 prompt tokens (0 reused), 48 generated in 119.06 s, first token 40397 ms, 0.6 tokens/s decoding, finish length
+tcp: request 16: 49 prompt tokens (0 reused), 48 generated in 118.29 s, first token 39990 ms, 0.6 tokens/s decoding, finish length

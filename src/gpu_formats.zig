@@ -102,6 +102,17 @@ fn fill(rng: std.Random, f: quant.Format, buf: []u8) void
                     s.* = 0x08 + rng.uintLessThan(u8, 8);
                 }
             },
+            .fp8, .nvfp4_f32 => {
+                std.mem.writeInt(u32, blk[0..4], @bitCast(d), .little);
+                if (f == .fp8)
+                {
+                    // E4M3 codes without NaN (0x7F, 0xFF), for values within about 1.
+                    for (blk[4..]) |*q|
+                    {
+                        q.* = rng.uintLessThan(u8, 0x40) | (rng.int(u8) & 0x80);
+                    }
+                }
+            },
             else => putHalf(blk, 0, d),
         }
     }
@@ -127,6 +138,7 @@ fn largestCode(f: quant.Format) f32
         .iq3_s => 31 * 15,
         .iq1_s, .iq1_m => 15 * 1.125,
         .iq4_xs => 32 * 127,
+        .nvfp4_f32 => 6,
         else => 1,
     };
 }
@@ -205,7 +217,7 @@ pub fn main(gpa: std.mem.Allocator, args: []const []const u8) !void
     std.debug.print("matmuls, {d}x{d}: largest gap from the CPU at 1, 3, 8, 9, 40 and 130 inputs\n", .{ rows, cols });
     for (mats) |m|
     {
-        std.debug.print("  {s:<8}", .{@tagName(m.format)});
+        std.debug.print("  {s:<10}", .{@tagName(m.format)});
         var ok = true;
         for ([_]usize{ 1, 3, 8, 9, 40, 130 }) |n|
         {
@@ -250,7 +262,7 @@ pub fn main(gpa: std.mem.Allocator, args: []const []const u8) !void
         {
             e.* = .{ .gate = a.gate, .up = a.up, .down = b.down };
         }
-        std.debug.print("  {s:<8}{s:<8}{s:<6}", .{ @tagName(formats[cs[0]]), @tagName(formats[cs[1]]), if (clamp) "clamp" else "" });
+        std.debug.print("  {s:<10}{s:<10}{s:<6}", .{ @tagName(formats[cs[0]]), @tagName(formats[cs[1]]), if (clamp) "clamp" else "" });
         var ok = true;
         for ([_]usize{ 2, 5, 40 }) |n|
         {

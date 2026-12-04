@@ -9,6 +9,7 @@ const win32 = @import("win32.zig");
 const gguf = @import("gguf.zig");
 const safetensors = @import("safetensors.zig");
 const loader = @import("loader.zig");
+const hf_model = @import("hf_model.zig");
 const plat = @import("plat.zig");
 const Arena = @import("arena.zig").Arena;
 
@@ -33,14 +34,51 @@ pub const alignment = 4096;
 /// Gaps up to this size between wanted ranges are read rather than skipped.
 pub const max_gap = 64 * 1024;
 
-/// A file opened for buffered reads (headers, the end-of-file tail).
+/// A Hugging Face folder's shards share one offset space: shard i starts at i shifted by this,
+/// far enough apart that no read plan merges ranges from two shards.
+pub const shard_shift = 40;
+pub const max_shards = 256;
+
+pub fn shardBase(i: usize) u64
+{
+    return @as(u64, i) << shard_shift;
+}
+
+pub fn shardOf(offset: u64) usize
+{
+    return @intCast(offset >> shard_shift);
+}
+
+/// Tensors a Hugging Face folder's loader makes as they are read (repacked or converted),
+/// at offsets in the slot after the folder's last shard.
+pub const Made = struct {
+    ctx: *anyopaque,
+    read: *const fn (ctx: *anyopaque, file: File, offset: u64, dst: []u8) anyerror!void,
+};
+
+/// A model file opened for buffered reads (headers, the end-of-file tail), or a
+/// Hugging Face safetensors folder, whose shards it reads as one file.
 pub const File = struct {
     fd: Fd,
     bytes: u64,
+    /// A safetensors folder's shards, in order; empty for a single file.
+    shards: []Shard = &.{},
+    /// A folder's made tensors, shared by every copy of the File; set once its model is opened.
+    made: ?*?Made = null,
 
     pub const Fd = if (is_windows) win32.HANDLE else c.fd_t;
+    pub const Shard = struct { fd: Fd, bytes: u64, path: [:0]const u8 };
 
     pub fn open(path: [:0]const u8) !File {
+        if (isDir(path))
+        {
+            return openFolder(path);
+        }
+        const one = try openOne(path);
+        return .{ .fd = one.fd, .bytes = one.bytes };
+    }
+
+    fn openOne(path: [:0]const u8) !struct { fd: Fd, bytes: u64 } {
         if (is_windows)
         {
             const h = win32.openFile(path, win32.GENERIC_READ, win32.OPEN_EXISTING) orelse {
@@ -65,34 +103,193 @@ pub const File = struct {
         return .{ .fd = fd, .bytes = @intCast(end) };
     }
 
-    pub fn close(self: File) void {
-        if (is_windows)
+    /// The shards named by `model.safetensors.index.json`, or the one `model.safetensors`.
+    fn openFolder(dir: [:0]const u8) !File {
+        const gpa = std.heap.smp_allocator;
+        var names: std.ArrayList([]const u8) = .empty;
+        defer names.deinit(gpa);
+        var arena: std.heap.ArenaAllocator = .init(gpa);
+        defer arena.deinit();
+        const a = arena.allocator();
+        const index_path = try std.fmt.allocPrintSentinel(a, "{s}/model.safetensors.index.json", .{dir}, 0);
+        if (exists(index_path))
         {
-            _ = win32.CloseHandle(self.fd);
+            const one = try openOne(index_path);
+            defer closeFd(one.fd);
+            const text = try a.alloc(u8, @intCast(@min(one.bytes, 64 << 20)));
+            try readFdAt(one.fd, 0, text);
+            const parsed = std.json.parseFromSliceLeaky(std.json.Value, a, text, .{}) catch return error.BadIndexJson;
+            const map = if (parsed == .object) parsed.object.get("weight_map") else null;
+            if (map == null or map.? != .object)
+            {
+                return error.BadIndexJson;
+            }
+            var it = map.?.object.iterator();
+            while (it.next()) |e|
+            {
+                const f = if (e.value_ptr.* == .string) e.value_ptr.string else return error.BadIndexJson;
+                for (names.items) |n|
+                {
+                    if (std.mem.eql(u8, n, f))
+                    {
+                        break;
+                    }
+                }
+                else
+                {
+                    try names.append(gpa, f);
+                }
+            }
+        }
+        else
+        {
+            try names.append(gpa, "model.safetensors");
+        }
+        std.mem.sort([]const u8, names.items, {}, struct {
+            fn lt(_: void, x: []const u8, y: []const u8) bool
+            {
+                return std.mem.order(u8, x, y) == .lt;
+            }
+        }.lt);
+        if (names.items.len == 0 or names.items.len > max_shards)
+        {
+            return error.BadIndexJson;
+        }
+        const shards = try gpa.alloc(Shard, names.items.len);
+        var opened: usize = 0;
+        errdefer
+        {
+            for (shards[0..opened]) |sh|
+            {
+                closeFd(sh.fd);
+                gpa.free(sh.path);
+            }
+            gpa.free(shards);
+        }
+        for (names.items, shards) |n, *sh|
+        {
+            if (std.mem.indexOfAny(u8, n, "/\\") != null or n.len == 0 or n[0] == '.')
+            {
+                return error.BadIndexJson;
+            }
+            const path = try std.fmt.allocPrintSentinel(gpa, "{s}/{s}", .{ dir, n }, 0);
+            if (!exists(path))
+            {
+                // Quietly, as the dashboard asks again while a download runs.
+                gpa.free(path);
+                return error.FileNotFound;
+            }
+            const one = openOne(path) catch |err|
+            {
+                gpa.free(path);
+                return err;
+            };
+            sh.* = .{ .fd = one.fd, .bytes = one.bytes, .path = path };
+            opened += 1;
+        }
+        const made = try gpa.create(?Made);
+        made.* = null;
+        return .{ .fd = shards[0].fd, .bytes = shardBase(shards.len + 1), .shards = shards, .made = made };
+    }
+
+    pub fn close(self: File) void {
+        if (self.shards.len > 0)
+        {
+            for (self.shards) |sh|
+            {
+                closeFd(sh.fd);
+                std.heap.smp_allocator.free(sh.path);
+            }
+            std.heap.smp_allocator.free(self.shards);
+            if (self.made) |m|
+            {
+                std.heap.smp_allocator.destroy(m);
+            }
             return;
         }
-        _ = c.close(self.fd);
+        closeFd(self.fd);
     }
 
     pub fn readAt(self: File, offset: u64, dst: []u8) !void {
-        var done: usize = 0;
-        while (done < dst.len) {
-            if (is_windows)
+        if (self.shards.len > 0)
+        {
+            const i = shardOf(offset);
+            if (i == self.shards.len)
             {
-                const got = win32.readAt(self.fd, offset + done, dst[done..]) orelse return error.ShortRead;
-                if (got == 0)
-                {
-                    return error.ShortRead;
-                }
-                done += got;
-                continue;
+                const m = (self.made orelse return error.ShortRead).* orelse return error.ShortRead;
+                return m.read(m.ctx, self, offset - shardBase(i), dst);
             }
-            const n = c.pread(self.fd, dst[done..].ptr, dst.len - done, @intCast(offset + done));
-            if (n <= 0) return error.ShortRead;
-            done += @intCast(n);
+            if (i > self.shards.len)
+            {
+                return error.ShortRead;
+            }
+            return readFdAt(self.shards[i].fd, offset - shardBase(i), dst);
         }
+        return readFdAt(self.fd, offset, dst);
     }
 };
+
+fn closeFd(fd: File.Fd) void
+{
+    if (is_windows)
+    {
+        _ = win32.CloseHandle(fd);
+        return;
+    }
+    _ = c.close(fd);
+}
+
+fn readFdAt(fd: File.Fd, offset: u64, dst: []u8) !void
+{
+    var done: usize = 0;
+    while (done < dst.len)
+    {
+        if (is_windows)
+        {
+            const got = win32.readAt(fd, offset + done, dst[done..]) orelse return error.ShortRead;
+            if (got == 0)
+            {
+                return error.ShortRead;
+            }
+            done += got;
+            continue;
+        }
+        const n = c.pread(fd, dst[done..].ptr, dst.len - done, @intCast(offset + done));
+        if (n <= 0)
+        {
+            return error.ShortRead;
+        }
+        done += @intCast(n);
+    }
+}
+
+/// True if a file or folder `path` exists.
+pub fn exists(path: [:0]const u8) bool
+{
+    if (is_windows)
+    {
+        var wide: [1024:0]u16 = undefined;
+        const w = win32.widePath(path, &wide) orelse return false;
+        var attr: win32.FILE_ATTRIBUTE_DATA = undefined;
+        return win32.GetFileAttributesExW(w, 0, &attr) != 0;
+    }
+    return c.access(path, 0) == 0;
+}
+
+/// True if `path` names a folder (a Hugging Face checkpoint) rather than a file.
+pub fn isDir(path: [:0]const u8) bool
+{
+    if (is_windows)
+    {
+        var wide: [1024:0]u16 = undefined;
+        const w = win32.widePath(path, &wide) orelse return false;
+        var attr: win32.FILE_ATTRIBUTE_DATA = undefined;
+        return win32.GetFileAttributesExW(w, 0, &attr) != 0 and attr.attributes & win32.FILE_ATTRIBUTE_DIRECTORY != 0;
+    }
+    const d = c.opendir(path) orelse return false;
+    _ = c.closedir(d);
+    return true;
+}
 
 pub fn readWhole(gpa: std.mem.Allocator, path: []const u8) ![]u8 {
     const z = try gpa.dupeSentinel(u8, path, 0);
@@ -113,6 +310,8 @@ pub const ModelState = struct {
     st_header: ?safetensors.Header = null,
     /// A split GGUF's first part, whose metadata the header's keys point into.
     meta_prefix: ?[]u8 = null,
+    /// A Hugging Face folder's tensor names and keys, which the header points into.
+    hf_arena: ?*std.heap.ArenaAllocator = null,
 
     pub fn deinit(self: *ModelState, gpa: std.mem.Allocator) void {
         self.model.deinit(gpa);
@@ -122,6 +321,11 @@ pub const ModelState = struct {
         if (self.meta_prefix) |p|
         {
             gpa.free(p);
+        }
+        if (self.hf_arena) |a|
+        {
+            a.deinit();
+            gpa.destroy(a);
         }
     }
 };
@@ -196,6 +400,11 @@ fn addSplitMetadata(gpa: std.mem.Allocator, path: []const u8, h: *gguf.Header) !
 /// Reads as much of the file start as the header needs and builds the model.
 /// For a split GGUF, `path` names the part with the tensors.
 pub fn openModel(gpa: std.mem.Allocator, path: []const u8, file: File, config_path: ?[]const u8) !ModelState {
+    if (file.shards.len > 0)
+    {
+        const hf = try hf_model.open(gpa, path, file);
+        return .{ .kind = hf.kind, .model = hf.model, .prefix = try gpa.alloc(u8, 0), .gguf_header = hf.header, .hf_arena = hf.arena };
+    }
     var magic: [8]u8 = undefined;
     try file.readAt(0, &magic);
     if (std.mem.eql(u8, magic[0..4], "GGUF")) {
@@ -247,70 +456,115 @@ pub fn describe(m: loader.Model, path: []const u8, kind: []const u8) void {
     });
 }
 
-/// Reads every span of `plan` into `region` through io_uring O_DIRECT; a span
-/// that runs into the last partial block of the file reads that tail with a
-/// plain pread instead.
-pub fn readPlan(path: [:0]const u8, file: File, plan: loader.Plan, region: []align(4096) u8) !ReaderInfo {
+/// One file of a model: the file itself, or one shard of a folder.
+const Piece = struct { path: [:0]const u8, fd: File.Fd, bytes: u64, base: u64, made: bool = false };
+
+fn pieceAt(file: File, path: [:0]const u8, offset: u64) !struct { piece: Piece, index: usize } {
+    if (file.shards.len == 0)
+    {
+        return .{ .piece = .{ .path = path, .fd = file.fd, .bytes = file.bytes, .base = 0 }, .index = 0 };
+    }
+    const i = shardOf(offset);
+    if (i == file.shards.len and file.made != null)
+    {
+        return .{ .piece = .{ .path = path, .fd = file.fd, .bytes = 0, .base = shardBase(i), .made = true }, .index = i };
+    }
+    if (i >= file.shards.len)
+    {
+        return error.ReadFailed;
+    }
+    const sh = file.shards[i];
+    return .{ .piece = .{ .path = sh.path, .fd = sh.fd, .bytes = sh.bytes, .base = shardBase(i) }, .index = i };
+}
+
+fn openReader(path: [:0]const u8, region: []u8, info: *ReaderInfo) !*Reader {
     var r: ?*Reader = null;
     const ropts: ReaderOpts = .{ .queue_depth = 16, .block_bytes = 1 << 20, .sqpoll = 0 };
     const rc = tf_reader_open(&r, path, &ropts, region.ptr, region.len);
     if (rc != 0) {
-        std.debug.print("tf_reader_open: error {d}\n", .{-rc});
+        std.debug.print("tf_reader_open {s}: error {d}\n", .{ path, -rc });
         return error.ReaderOpenFailed;
     }
-    defer tf_reader_close(r.?);
-    var info: ReaderInfo = undefined;
-    tf_reader_get_info(r.?, &info);
-    if (alignment % info.dio_offset_align != 0 or alignment % info.dio_mem_align != 0) return error.UnsupportedAlignment;
-    const direct_end = std.mem.alignBackward(u64, file.bytes, alignment);
+    tf_reader_get_info(r.?, info);
+    if (alignment % info.dio_offset_align != 0 or alignment % info.dio_mem_align != 0)
+    {
+        tf_reader_close(r.?);
+        return error.UnsupportedAlignment;
+    }
+    return r.?;
+}
+
+/// Reads every span of `plan` into `region` through io_uring O_DIRECT; a span
+/// that runs into the last partial block of its file reads that tail with a
+/// plain pread instead. A folder's shards each get a reader when first read.
+pub fn readPlan(path: [:0]const u8, file: File, plan: loader.Plan, region: []align(4096) u8) !ReaderInfo {
+    var readers: [max_shards + 1]?*Reader = @splat(null);
+    defer for (readers) |r|
+    {
+        if (r) |x|
+        {
+            tf_reader_close(x);
+        }
+    };
+    var info: ReaderInfo = std.mem.zeroes(ReaderInfo);
     for (plan.spans) |s| {
+        const at = try pieceAt(file, path, s.file_offset);
+        const pc = at.piece;
+        if (pc.made)
+        {
+            try file.readAt(s.file_offset, region[@intCast(s.mem_offset)..][0..@intCast(s.len)]);
+            continue;
+        }
+        const r = readers[at.index] orelse blk: {
+            readers[at.index] = try openReader(pc.path, region, &info);
+            break :blk readers[at.index].?;
+        };
+        const local = s.file_offset - pc.base;
+        const direct_end = std.mem.alignBackward(u64, pc.bytes, alignment);
         const dst = region[@intCast(s.mem_offset)..][0..@intCast(s.len)];
-        const direct = @min(s.len, direct_end -| s.file_offset);
+        const direct = @min(s.len, direct_end -| local);
         if (direct > 0) {
-            const e = tf_reader_read(r.?, s.file_offset, @intCast(direct), dst.ptr, null, null, 0);
+            const e = tf_reader_read(r, local, @intCast(direct), dst.ptr, null, null, 0);
             if (e != 0) {
-                std.debug.print("tf_reader_read at {d}: error {d}\n", .{ s.file_offset, -e });
+                std.debug.print("tf_reader_read {s} at {d}: error {d}\n", .{ pc.path, local, -e });
                 return error.ReadFailed;
             }
         }
-        if (direct < s.len) {
-            const tail_end = @min(s.file_offset + s.len, file.bytes);
-            try file.readAt(s.file_offset + direct, dst[@intCast(direct)..][0..@intCast(tail_end - s.file_offset - direct)]);
+        if (direct < s.len and local + direct < pc.bytes) {
+            const tail_end = @min(local + s.len, pc.bytes);
+            try readFdAt(pc.fd, local + direct, dst[@intCast(direct)..][0..@intCast(tail_end - local - direct)]);
         }
     }
+    info.file_bytes = file.bytes;
     return info;
 }
 
 /// Reads single byte ranges into a fixed memory region through the io_uring
 /// O_DIRECT reader (TASK-11's expert cache), widening each to whole blocks.
 pub const DirectSource = struct {
-    reader: *Reader,
+    path: [:0]const u8,
     file: File,
-    direct_end: u64,
+    region: []u8,
+    /// One per file; a folder's shards are opened when first read.
+    readers: [max_shards + 1]?*Reader = @splat(null),
 
     pub fn open(path: [:0]const u8, file: File, region: []u8) !DirectSource
     {
-        var r: ?*Reader = null;
-        const ropts: ReaderOpts = .{ .queue_depth = 16, .block_bytes = 1 << 20, .sqpoll = 0 };
-        const rc = tf_reader_open(&r, path, &ropts, region.ptr, region.len);
-        if (rc != 0)
-        {
-            std.debug.print("tf_reader_open: error {d}\n", .{-rc});
-            return error.ReaderOpenFailed;
-        }
+        var self: DirectSource = .{ .path = path, .file = file, .region = region };
         var info: ReaderInfo = undefined;
-        tf_reader_get_info(r.?, &info);
-        if (alignment % info.dio_offset_align != 0 or alignment % info.dio_mem_align != 0)
-        {
-            tf_reader_close(r.?);
-            return error.UnsupportedAlignment;
-        }
-        return .{ .reader = r.?, .file = file, .direct_end = std.mem.alignBackward(u64, file.bytes, alignment) };
+        self.readers[0] = try openReader(if (file.shards.len > 0) file.shards[0].path else path, region, &info);
+        return self;
     }
 
     pub fn close(self: *DirectSource) void
     {
-        tf_reader_close(self.reader);
+        for (self.readers) |r|
+        {
+            if (r) |x|
+            {
+                tf_reader_close(x);
+            }
+        }
     }
 
     /// A range needs this many bytes beyond its length in `dst`.
@@ -319,19 +573,32 @@ pub const DirectSource = struct {
     pub fn read(ctx: *anyopaque, r: loader.Range, dst: []u8) anyerror!usize
     {
         const self: *DirectSource = @ptrCast(@alignCast(ctx));
-        const start = std.mem.alignBackward(u64, r.offset, alignment);
-        const end = std.mem.alignForward(u64, r.offset + r.len, alignment);
-        const at: usize = @intCast(r.offset - start);
-        if (end > self.direct_end)
+        const at_piece = try pieceAt(self.file, self.path, r.offset);
+        const pc = at_piece.piece;
+        if (pc.made)
+        {
+            try self.file.readAt(r.offset, dst[0..@intCast(r.len)]);
+            return 0;
+        }
+        const local = r.offset - pc.base;
+        const start = std.mem.alignBackward(u64, local, alignment);
+        const end = std.mem.alignForward(u64, local + r.len, alignment);
+        const at: usize = @intCast(local - start);
+        if (end > std.mem.alignBackward(u64, pc.bytes, alignment))
         {
             // The file's last partial block cannot be read directly.
-            try self.file.readAt(r.offset, dst[at..][0..@intCast(r.len)]);
+            try readFdAt(pc.fd, local, dst[at..][0..@intCast(r.len)]);
             return at;
         }
-        const rc = tf_reader_read(self.reader, start, @intCast(end - start), dst.ptr, null, null, 0);
+        const reader = self.readers[at_piece.index] orelse blk: {
+            var info: ReaderInfo = undefined;
+            self.readers[at_piece.index] = try openReader(pc.path, self.region, &info);
+            break :blk self.readers[at_piece.index].?;
+        };
+        const rc = tf_reader_read(reader, start, @intCast(end - start), dst.ptr, null, null, 0);
         if (rc != 0)
         {
-            std.debug.print("tf_reader_read at {d}: error {d}\n", .{ start, -rc });
+            std.debug.print("tf_reader_read {s} at {d}: error {d}\n", .{ pc.path, start, -rc });
             return error.ReadFailed;
         }
         return at;

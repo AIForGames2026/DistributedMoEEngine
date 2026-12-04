@@ -73,6 +73,7 @@ test {
     _ = @import("moe_ref.zig");
     _ = @import("quant.zig");
     _ = @import("gguf.zig");
+    _ = @import("hf_model.zig");
     _ = @import("unicode.zig");
     _ = @import("tokenizer.zig");
     _ = @import("chat.zig");

@@ -93,6 +93,7 @@ const tracker = @import("tracker.zig");
 const kv_tier = @import("kv_tier.zig");
 const prefix_cache = @import("prefix_cache.zig");
 const tokenizer = @import("tokenizer.zig");
+const hf_model = @import("hf_model.zig");
 const chat = @import("chat.zig");
 const completion = @import("completion.zig");
 const serve = @import("serve.zig");
@@ -1604,13 +1605,13 @@ fn runServe(gpa: std.mem.Allocator, l: *Loaded, moe: olmoe.Moe, opts: Options, n
     const addr = try transport.tcp.parseIp4(if (colon) |i| spec[0..i] else "127.0.0.1");
     const port = try std.fmt.parseInt(u16, if (colon) |i| spec[i + 1 ..] else spec, 10);
 
-    var tok = try tokenizer.Tokenizer.fromGguf(gpa, l.state.gguf_header.?);
+    var tok = if (l.file.shards.len > 0) try hf_model.loadTokenizer(gpa, opts.model) else try tokenizer.Tokenizer.fromGguf(gpa, l.state.gguf_header.?);
     defer tok.deinit();
     var prompts = try chat.Chat.init(gpa, &tok);
     defer prompts.deinit();
     if (prompts.refused.len > 0)
     {
-        std.debug.print("{s}: the GGUF's chat template cannot be rendered: {s}{s}\n", .{ name, prompts.refused, if (prompts.format != null) "; using the built-in format instead" else "" });
+        std.debug.print("{s}: the model's chat template cannot be rendered: {s}{s}\n", .{ name, prompts.refused, if (prompts.format != null) "; using the built-in format instead" else "" });
     }
     if (!prompts.usable())
     {

@@ -1,0 +1,10 @@
+dashboard: http://127.0.0.1:8095/ (sign in with the token in %TEMP%\dash58\dashboard.token); node agents link on port 47390 with the secret in %TEMP%\dash58\node.secret; engine D:\CLionProjects\DistributedMoEEngine\zig-out\bin\tfswarm.exe
+dashboard: the OpenAI-compatible API is at http://127.0.0.1:8095/v1 once a model is loaded
+dashboard: node gx10-02 linked from 127.0.0.1, waiting for approval
+dashboard: node gx10-02 approved by the operator
+02:26:35.235 dashboard: loading olmoe-hf on 2 processes
+02:26:35.440 dashboard: starting rank 1 on node gx10-02
+02:26:35.862 dashboard: the router (pid 39492) is loading olmoe-hf; its log is below
+02:27:09.678 dashboard: olmoe-hf is loaded on 2 processes
+02:54:14.457 dashboard: stopping: stopped by the operator
+02:54:14.780 dashboard: stopped

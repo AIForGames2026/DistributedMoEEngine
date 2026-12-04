@@ -1,0 +1,61 @@
+== qwen3-30b-a3b-fp8 local cpu
+load: non-expert weights and 128 of 128 experts, 36.18 GB in 9.98 s, expert CRC32C OK
+local: prompt 0 (5 tokens, 2570 ms): logits max err 2.04e-4 (last 5 positions), top-1 5/5, hidden max err 3.66e-3, experts chosen 1920/1920 same (100.000%), QSA blocks 0/0 same (100.000%) ok
+local: prompt 1 (17 tokens, 2950 ms): logits max err 7.44e-5 (last 17 positions), top-1 17/17, hidden max err 2.44e-3, experts chosen 6528/6528 same (100.000%), QSA blocks 0/0 same (100.000%) ok
+local: prompt 2 (15 tokens, 7509 ms): logits max err 2.48e-4 (last 15 positions), top-1 15/15, hidden max err 4.39e-3, experts chosen 5760/5760 same (100.000%), QSA blocks 0/0 same (100.000%) ok
+local: PASS: Qwen3-MoE logits within 1e-2 of the PyTorch reference (worst 2.48e-4), every top-1 token identical
+local: PASS: generated tokens match transformers' generate(), logits within 1e-2 where held to it
+== qwen3-30b-a3b-fp8 local gpu
+load: non-expert weights and 128 of 128 experts, 36.18 GB in 8.76 s, expert CRC32C OK
+local: prompt 0 (5 tokens, 78 ms): logits max err 2.18e-4 (last 5 positions), top-1 5/5, hidden max err 4.03e-3, experts chosen 1920/1920 same (100.000%), QSA blocks 0/0 same (100.000%) ok
+local: prompt 1 (17 tokens, 216 ms): logits max err 8.49e-5 (last 17 positions), top-1 17/17, hidden max err 2.08e-3, experts chosen 6528/6528 same (100.000%), QSA blocks 0/0 same (100.000%) ok
+local: prompt 2 (15 tokens, 219 ms): logits max err 2.44e-4 (last 15 positions), top-1 15/15, hidden max err 4.39e-3, experts chosen 5760/5760 same (100.000%), QSA blocks 0/0 same (100.000%) ok
+local: PASS: Qwen3-MoE logits within 1e-2 of the PyTorch reference (worst 2.44e-4), every top-1 token identical
+local: PASS: generated tokens match transformers' generate(), logits within 1e-2 where held to it
+== qwen3-30b-a3b-fp8 shm cpu f32
+load: 64 of 128 experts, 16.31 GB in 4.36 s, expert CRC32C OK
+load: non-expert weights and 64 of 128 experts, 19.87 GB in 4.97 s, expert CRC32C OK
+shm: prompt 0 (5 tokens, 1547 ms): logits max err 2.04e-4 (last 5 positions), top-1 5/5, hidden max err 3.66e-3, experts chosen 1920/1920 same (100.000%), QSA blocks 0/0 same (100.000%) ok
+shm: prompt 1 (17 tokens, 6715 ms): logits max err 7.44e-5 (last 17 positions), top-1 17/17, hidden max err 2.44e-3, experts chosen 6528/6528 same (100.000%), QSA blocks 0/0 same (100.000%) ok
+shm: prompt 2 (15 tokens, 5763 ms): logits max err 2.48e-4 (last 15 positions), top-1 15/15, hidden max err 4.39e-3, experts chosen 5760/5760 same (100.000%), QSA blocks 0/0 same (100.000%) ok
+shm: PASS: Qwen3-MoE logits within 1e-2 of the PyTorch reference (worst 2.48e-4), every top-1 token identical
+shm: PASS: generated tokens match transformers' generate(), logits within 1e-2 where held to it
+== qwen3-30b-a3b-fp8 shm gpu f32
+load: 64 of 128 experts, 16.31 GB in 4.01 s, expert CRC32C OK
+load: non-expert weights and 64 of 128 experts, 19.87 GB in 4.77 s, expert CRC32C OK
+shm: prompt 0 (5 tokens, 93 ms): logits max err 2.18e-4 (last 5 positions), top-1 5/5, hidden max err 4.03e-3, experts chosen 1920/1920 same (100.000%), QSA blocks 0/0 same (100.000%) ok
+shm: prompt 1 (17 tokens, 248 ms): logits max err 8.49e-5 (last 17 positions), top-1 17/17, hidden max err 2.08e-3, experts chosen 6528/6528 same (100.000%), QSA blocks 0/0 same (100.000%) ok
+shm: prompt 2 (15 tokens, 234 ms): logits max err 2.44e-4 (last 15 positions), top-1 15/15, hidden max err 4.39e-3, experts chosen 5760/5760 same (100.000%), QSA blocks 0/0 same (100.000%) ok
+shm: PASS: Qwen3-MoE logits within 1e-2 of the PyTorch reference (worst 2.44e-4), every top-1 token identical
+shm: PASS: generated tokens match transformers' generate(), logits within 1e-2 where held to it
+== moonlight-16b-hf index
+index: CRC32C of 5184 expert weights (28.79 GB) in 7.91 s, written to models/moonlight-16b-hf.tfsum
+tfswarm: heap: 0 allocations, 0 frees, peak 0.0 MB, 0 bytes still allocated at exit (balanced)
+== moonlight-16b-hf reference 02:02:48
+  File "/home/admin/lukehinojosa/tools/ref-venv/lib/python3.12/site-packages/transformers/models/auto/tokenization_auto.py", line 1122, in from_pretrained
+    tokenizer_class = get_class_from_dynamic_module(class_ref, pretrained_model_name_or_path, **kwargs)
+                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/admin/lukehinojosa/tools/ref-venv/lib/python3.12/site-packages/transformers/dynamic_module_utils.py", line 604, in get_class_from_dynamic_module
+    final_module = get_cached_module_file(
+                   ^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/admin/lukehinojosa/tools/ref-venv/lib/python3.12/site-packages/transformers/dynamic_module_utils.py", line 431, in get_cached_module_file
+    create_dynamic_module(full_submodule)
+  File "/home/admin/lukehinojosa/tools/ref-venv/lib/python3.12/site-packages/transformers/dynamic_module_utils.py", line 116, in create_dynamic_module
+    os.makedirs(dynamic_module_path, exist_ok=True)
+  File "<frozen os>", line 225, in makedirs
+PermissionError: [Errno 13] Permission denied: '/home/admin/.cache/huggingface/modules/transformers_modules/moonlight_hyphen_16b_hyphen_hf'
+== moonlight-16b-hf local cpu
+load: non-expert weights and 64 of 64 experts, 31.92 GB in 4.67 s, expert CRC32C OK
+error: FileNotFound
+== moonlight-16b-hf local gpu
+load: non-expert weights and 64 of 64 experts, 31.92 GB in 4.67 s, expert CRC32C OK
+error: FileNotFound
+== moonlight-16b-hf shm cpu f32
+load: 32 of 64 experts, 14.40 GB in 2.63 s, expert CRC32C OK
+load: non-expert weights and 32 of 64 experts, 17.53 GB in 3.25 s, expert CRC32C OK
+error: FileNotFound
+== moonlight-16b-hf shm gpu f32
+load: 32 of 64 experts, 14.40 GB in 3.88 s, expert CRC32C OK
+load: non-expert weights and 32 of 64 experts, 17.53 GB in 4.53 s, expert CRC32C OK
+error: FileNotFound
+ROUND3_DONE

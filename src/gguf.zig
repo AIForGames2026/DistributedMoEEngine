@@ -339,6 +339,12 @@ test "every format's ggml type id reads back as that format"
 {
     for (std.enums.values(quant.Format)) |f|
     {
+        if (f == .fp8 or f == .nvfp4_f32)
+        {
+            // Made from safetensors as they are read; no GGUF holds them.
+            try std.testing.expectEqual(@as(?quant.Format, null), formatOf(f.ggmlType()));
+            continue;
+        }
         try std.testing.expectEqual(f, formatOf(f.ggmlType()).?);
     }
 }

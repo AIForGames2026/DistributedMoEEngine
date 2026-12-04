@@ -252,6 +252,19 @@ pub fn selfExe(given: [:0]const u8, buf: *[4096]u8) ?[]const u8
     return realPath(given, buf);
 }
 
+/// Removes an empty folder if it is there.
+pub fn deleteDir(path: [:0]const u8) void
+{
+    if (is_windows)
+    {
+        var wide: [1024:0]u16 = undefined;
+        const w = win32.widePath(path, &wide) orelse return;
+        _ = win32.RemoveDirectoryW(w);
+        return;
+    }
+    _ = c.rmdir(path);
+}
+
 /// Makes the folder if it is not there yet.
 pub fn makeDir(path: [:0]const u8) void
 {

@@ -29,6 +29,9 @@
 #define QF_BF16 30
 #define QF_MXFP4 39
 #define QF_NVFP4 40
+// Not ggml types: safetensors checkpoints repacked as they are read (TASK-58).
+#define QF_FP8 200
+#define QF_NVFP4_F32 201
 
 // Values and bytes per block, and whether the format has an offset.
 template <int F> struct qf;
@@ -61,6 +64,8 @@ QF_TRAITS(QF_IQ4_NL, 32, 18, false)
 QF_TRAITS(QF_IQ4_XS, 256, 136, false)
 QF_TRAITS(QF_MXFP4, 32, 17, false)
 QF_TRAITS(QF_NVFP4, 64, 36, false)
+QF_TRAITS(QF_FP8, 32, 36, false)
+QF_TRAITS(QF_NVFP4_F32, 16, 12, false)
 
 __device__ __forceinline__ unsigned qf_u16(const unsigned char *p)
 {
@@ -104,6 +109,12 @@ __device__ __forceinline__ float qf_ue4m3_half(unsigned x)
     const float man = (float)(x & 7);
     const float v = exp == 0 ? man * 0x1p-9f : (1.0f + man / 8.0f) * ldexpf(1.0f, exp - 7);
     return v * 0.5f;
+}
+
+__device__ __forceinline__ float qf_e4m3(unsigned x)
+{
+    const float mag = qf_ue4m3_half(x & 0x7F) * 2.0f;
+    return x & 0x80 ? -mag : mag;
 }
 
 __device__ __forceinline__ float qf_fp4(unsigned code)
@@ -348,6 +359,25 @@ template <int F> __device__ __forceinline__ void qf_decode8(const unsigned char 
         for (int j = 0; j < 8; j++)
         {
             code[j] = (float)kvalues_iq4nl[w >= 16 ? qs[j] >> 4 : qs[j] & 15];
+        }
+    }
+    else if (F == QF_FP8)
+    {
+        scale = __uint_as_float(qf_u32(blk));
+#pragma unroll
+        for (int j = 0; j < 8; j++)
+        {
+            code[j] = qf_e4m3(blk[4 + o + j]);
+        }
+    }
+    else if (F == QF_NVFP4_F32)
+    {
+        scale = __uint_as_float(qf_u32(blk)) * 0.5f;
+        const unsigned char *qs = blk + 4;
+#pragma unroll
+        for (int j = 0; j < 8; j++)
+        {
+            code[j] = qf_fp4(o >= 8 ? qs[j] >> 4 : qs[j] & 15);
         }
     }
     else if (F == QF_NVFP4)
@@ -638,3 +668,5 @@ QF_BOTH(QF_IQ4_NL, iq4_nl)
 QF_BOTH(QF_IQ4_XS, iq4_xs)
 QF_BOTH(QF_MXFP4, mxfp4)
 QF_BOTH(QF_NVFP4, nvfp4)
+QF_BOTH(QF_FP8, fp8)
+QF_BOTH(QF_NVFP4_F32, nvfp4_f32)

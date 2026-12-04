@@ -1105,7 +1105,7 @@ fn buildPlan(plan: *Plan, req: LoadRequest, why: *std.ArrayList(u8)) !void
 {
     const a = plan.arena.allocator();
     const opts = opts_global;
-    const size = proc.modelSize(a, opts.models, req.model) orelse return refuse(why, "{s} is not a model in {s} (a .gguf with its .tfsum index).", .{ req.model, opts.models });
+    const size = proc.modelSize(a, opts.models, req.model) orelse return refuse(why, "{s} is not a model in {s} (a .gguf or Hugging Face folder with its .tfsum index).", .{ req.model, opts.models });
     const rdma = std.mem.eql(u8, req.transport, "rdma");
     if (!rdma and !std.mem.eql(u8, req.transport, "tcp"))
     {

@@ -189,7 +189,7 @@ fn currentJson(a: std.mem.Allocator) ![]const u8
     return out.items;
 }
 
-/// What a models folder holds: the loadable models, and the .gguf files without a .tfsum index.
+/// What a models folder holds: the loadable models, and the models without a .tfsum index.
 fn checkModels(a: std.mem.Allocator, fd: sock.Fd, body: []const u8) !void
 {
     const req = std.json.parseFromSliceLeaky(struct { dir: []const u8 }, a, body, .{ .ignore_unknown_fields = true }) catch {
@@ -220,7 +220,7 @@ fn unindexed(a: std.mem.Allocator, dir: []const u8) usize
     var n: usize = 0;
     for (names) |name|
     {
-        if (std.mem.endsWith(u8, name, ".gguf") and proc.modelSize(a, dir, name) == null)
+        if (proc.modelCandidate(a, dir, name) and proc.modelSize(a, dir, name) == null)
         {
             n += 1;
         }

@@ -231,7 +231,8 @@ fn mixtralConfig(h: gguf.Header) anyerror!Config
         return error.Unsupported;
     }
     cfg.qk_norm = .none;
-    cfg.rope_adjacent = true;
+    // A checkpoint read from safetensors keeps transformers' order, which rotates the two halves.
+    cfg.rope_adjacent = !(h.getBool("llama.rope.halves") orelse false);
     return cfg;
 }
 

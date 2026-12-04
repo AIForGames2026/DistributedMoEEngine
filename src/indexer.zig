@@ -1,5 +1,5 @@
-//! Writes the `.tfsum` index for each .gguf in a models folder that lacks a usable one, in the background,
-//! once the file has stopped changing, so the dashboard and its node agents need no other tool.
+//! Writes the `.tfsum` index for each .gguf or Hugging Face checkpoint folder in a models folder that lacks
+//! a usable one, in the background, once it has stopped changing, so the dashboard and its node agents need no other tool.
 const std = @import("std");
 const proc = @import("proc.zig");
 const plat = @import("plat.zig");
@@ -140,12 +140,12 @@ fn scan(a: std.mem.Allocator) !void
     const now = proc.monoNs();
     for (try proc.fileNames(a, dir)) |name|
     {
-        if (n == max_files or !proc.validModelName(name) or proc.modelSize(a, dir, name) != null)
+        if (n == max_files or !proc.modelCandidate(a, dir, name) or proc.modelSize(a, dir, name) != null)
         {
             continue;
         }
         const path = try std.fmt.allocPrint(a, "{s}/{s}", .{ dir, name });
-        const stamp = proc.fileStamp(a, path) orelse continue;
+        const stamp = proc.modelStamp(a, path) orelse continue;
         var e: Entry = .{ .stamp = stamp, .since_ns = now };
         @memcpy(e.name_buf[0..name.len], name);
         e.name_len = name.len;
@@ -188,14 +188,14 @@ fn scan(a: std.mem.Allocator) !void
     mutex.release();
 
     const path = try std.fmt.allocPrintSentinel(a, "{s}/{s}", .{ dir, name }, 0);
-    if (beingWritten(path))
+    if (beingWritten(a, path))
     {
         mark(dir, name, stamp, .waiting, "");
         return;
     }
     mark(dir, name, stamp, .indexing, "");
     const result = indexFile(path);
-    const after = proc.fileStamp(a, path);
+    const after = proc.modelStamp(a, path);
     if (after == null or !std.meta.eql(after.?, stamp))
     {
         // Changed while it was read, so the index may not match it.
@@ -214,6 +214,11 @@ fn scan(a: std.mem.Allocator) !void
         {
             error.SplitTensors => "holds no tensors (the first part of a split GGUF); the part with the tensors is indexed instead",
             error.UnknownFormat, error.BadMagic, error.Truncated => "not a GGUF model file",
+            error.UnsupportedModel => "a model type or quantization the engine cannot run from safetensors yet",
+            error.BadConfig => "config.json is missing or lacks a value the engine needs",
+            error.BadIndexJson => "model.safetensors.index.json cannot be read",
+            error.FileNotFound => "a file the folder's index names is missing (a download still running?)",
+            error.MissingTensor, error.BadShape, error.UnsupportedFormat => "a tensor is missing, or its shape or type does not match config.json",
             error.OutOfMemory => "not enough memory to read one layer's experts",
             error.BadTensor => "the file ends before its last tensor (a copy cut short?)",
             error.CannotWriteIndex => "could not write the .tfsum file beside it",
@@ -249,11 +254,23 @@ fn mark(dir: []const u8, name: []const u8, stamp: proc.Stamp, state: State, why:
     }
 }
 
-/// Windows: true if another program has the file open for writing (a copy still running).
-fn beingWritten(path: [:0]const u8) bool
+/// Windows: true if another program has the file, or a file in the folder, open for writing (a copy still running).
+fn beingWritten(a: std.mem.Allocator, path: [:0]const u8) bool
 {
     if (!is_windows)
     {
+        return false;
+    }
+    if (mf.isDir(path))
+    {
+        for (proc.fileNames(a, path) catch return true) |name|
+        {
+            const inner = std.fmt.allocPrintSentinel(a, "{s}/{s}", .{ path, name }, 0) catch return true;
+            if (!mf.isDir(inner) and beingWritten(a, inner))
+            {
+                return true;
+            }
+        }
         return false;
     }
     var wide: [1024:0]u16 = undefined;

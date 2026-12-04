@@ -65,12 +65,20 @@ pub const Format = enum {
     iq4_nl,
     /// 256 values: f16 scale, u16 of high scale bits, 4 bytes of low scale bits, then 128 bytes as IQ4_NL.
     iq4_xs,
+    /// 32 values (TASK-58, not a ggml type): f32 scale, then 32 E4M3 values. An FP8 safetensors
+    /// checkpoint's block scales, repacked as it is read.
+    fp8,
+    /// 16 values (TASK-58, not a ggml type): f32 scale, then 8 bytes of E2M1; low nibbles are values
+    /// 0 to 7, high nibbles 8 to 15. A ModelOpt NVFP4 checkpoint's block and tensor scales, multiplied.
+    nvfp4_f32,
 
     pub fn blockValues(self: Format) usize {
         return switch (self) {
             .f32, .f16, .bf16 => 1,
             .q8_0, .q4_0, .mxfp4, .q4_1, .q5_0, .q5_1, .iq4_nl => 32,
             .nvfp4 => 64,
+            .nvfp4_f32 => 16,
+            .fp8 => 32,
             .q4_k, .q2_k, .q3_k, .q5_k, .q6_k, .iq2_xxs, .iq2_xs, .iq2_s, .iq3_xxs, .iq3_s, .iq1_s, .iq1_m, .iq4_xs => 256,
         };
     }
@@ -83,6 +91,8 @@ pub const Format = enum {
             .q4_0 => 18,
             .mxfp4 => 17,
             .nvfp4 => 36,
+            .nvfp4_f32 => 12,
+            .fp8 => 36,
             .q4_k => 144,
             .q4_1 => 20,
             .q5_0 => 22,
@@ -132,6 +142,8 @@ pub const Format = enum {
             .bf16 => 30,
             .mxfp4 => 39,
             .nvfp4 => 40,
+            .fp8 => 200,
+            .nvfp4_f32 => 201,
         };
     }
 
@@ -171,10 +183,24 @@ pub fn ue4m3Half(x: u8) f32 {
 
 /// Signed OCP E4M3 ("e4m3fn": bias 7, no infinities; 0x7F and 0xFF are NaN).
 pub fn e4m3ToF32(x: u8) f32 {
+    return e4m3_table[x];
+}
+
+fn e4m3Slow(x: u8) f32 {
     if (x & 0x7F == 0x7F) return std.math.nan(f32);
     const mag = ue4m3Half(x & 0x7F) * 2.0;
     return if (x & 0x80 != 0) -mag else mag;
 }
+
+/// Every E4M3 code's value, so FP8 weights decode without a pow per value.
+const e4m3_table = blk: {
+    @setEvalBranchQuota(100000);
+    var t: [256]f32 = undefined;
+    for (&t, 0..) |*v, i| {
+        v.* = e4m3Slow(i);
+    }
+    break :blk t;
+};
 
 /// NVIDIA ModelOpt NVFP4 weight (the safetensors export): `values` holds
 /// rows x cols/2 bytes, two E2M1 values per byte with the low nibble first;
@@ -238,6 +264,28 @@ pub fn dequantize(fmt: Format, src: []const u8, out: []f32) error{ PartialBlock,
                 for (blk[1..17], 0..) |q, j| {
                     o[j] = d * e2m1_doubled[q & 0xF];
                     o[j + 16] = d * e2m1_doubled[q >> 4];
+                }
+            }
+        },
+        .fp8 => {
+            var b: usize = 0;
+            while (b < out.len / 32) : (b += 1) {
+                const blk = src[b * 36 ..][0..36];
+                const d: f32 = @bitCast(std.mem.readInt(u32, blk[0..4], .little));
+                for (blk[4..36], out[b * 32 ..][0..32]) |q, *o| {
+                    o.* = d * e4m3ToF32(q);
+                }
+            }
+        },
+        .nvfp4_f32 => {
+            var b: usize = 0;
+            while (b < out.len / 16) : (b += 1) {
+                const blk = src[b * 12 ..][0..12];
+                const d = @as(f32, @bitCast(std.mem.readInt(u32, blk[0..4], .little))) * 0.5; // halved: the code table is doubled
+                const o = out[b * 16 ..][0..16];
+                for (blk[4..12], 0..) |q, j| {
+                    o[j] = d * e2m1_doubled[q & 0xF];
+                    o[j + 8] = d * e2m1_doubled[q >> 4];
                 }
             }
         },

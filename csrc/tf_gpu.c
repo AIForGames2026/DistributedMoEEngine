@@ -28,7 +28,7 @@
 #define SMALL_ROWS MV_TOK
 #define TM_BM 64 /* tf_tm_q8 */
 #define TM_BN 64
-#define QF_TYPES 41 /* ggml type ids below this; blocks.cuh */
+#define QF_TYPES 202 /* type ids below this: ggml's, and TASK-58's 200 and 201; blocks.cuh */
 #define QF_BF16 30
 /* Calls that move at most this much go through pinned memory and wait once. */
 #define XFER_SMALL (1 << 20)
@@ -115,7 +115,7 @@ static const struct
     {7, 32, "q5_1"},      {8, 32, "q8_0"},      {10, 256, "q2_k"},    {11, 256, "q3_k"},    {12, 256, "q4_k"},
     {13, 256, "q5_k"},    {14, 256, "q6_k"},    {16, 256, "iq2_xxs"}, {17, 256, "iq2_xs"},  {22, 256, "iq2_s"},
     {18, 256, "iq3_xxs"}, {21, 256, "iq3_s"},   {19, 256, "iq1_s"},   {29, 256, "iq1_m"},   {20, 32, "iq4_nl"},
-    {23, 256, "iq4_xs"},  {39, 32, "mxfp4"},    {40, 64, "nvfp4"},
+    {23, 256, "iq4_xs"},  {39, 32, "mxfp4"},    {40, 64, "nvfp4"},    {200, 32, "fp8"},     {201, 16, "nvfp4_f32"},
 };
 
 static int qf_qk(int type)

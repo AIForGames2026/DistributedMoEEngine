@@ -206,7 +206,7 @@ pub const Chat = struct {
     pub fn describe(self: *const Chat) []const u8 {
         if (self.template != null)
         {
-            return "the GGUF's chat template";
+            return "the model's chat template";
         }
         return if (self.format) |f| @tagName(f) else "none";
     }

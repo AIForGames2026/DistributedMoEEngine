@@ -92,6 +92,7 @@ pub extern "kernel32" fn GetFileAttributesExW(name: [*:0]const u16, level: c_int
 pub extern "kernel32" fn CreateDirectoryW(name: [*:0]const u16, attrs: ?*anyopaque) callconv(.winapi) BOOL;
 pub extern "kernel32" fn MoveFileExW(from: [*:0]const u16, to: [*:0]const u16, flags: DWORD) callconv(.winapi) BOOL;
 pub extern "kernel32" fn DeleteFileW(name: [*:0]const u16) callconv(.winapi) BOOL;
+pub extern "kernel32" fn RemoveDirectoryW(name: [*:0]const u16) callconv(.winapi) BOOL;
 pub extern "kernel32" fn FindFirstFileW(pattern: [*:0]const u16, data: *WIN32_FIND_DATAW) callconv(.winapi) HANDLE;
 pub extern "kernel32" fn FindNextFileW(find: HANDLE, data: *WIN32_FIND_DATAW) callconv(.winapi) BOOL;
 pub extern "kernel32" fn FindClose(find: HANDLE) callconv(.winapi) BOOL;

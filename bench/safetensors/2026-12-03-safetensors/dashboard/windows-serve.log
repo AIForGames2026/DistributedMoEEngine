@@ -1,0 +1,5 @@
+load: non-expert weights and 64 of 64 experts, 13.84 GB in 54.93 s, expert CRC32C OK
+gpu: NVIDIA GeForce RTX 5070 Ti (compute 12.0), weights copied to device memory (13.84 GB in 4.08 s)
+local: OpenAI-compatible API at http://127.0.0.1:8096/v1 (model "olmoe-hf", prompts from the model's chat template, context 4096 tokens)
+local: chat page with the live diagram at http://127.0.0.1:8096/
+local: request 1: 20 prompt tokens (0 reused), 20 generated in 2.42 s, first token 450 ms, 9.6 tokens/s decoding, finish length

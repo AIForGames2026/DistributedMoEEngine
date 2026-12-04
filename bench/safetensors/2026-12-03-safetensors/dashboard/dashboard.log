@@ -1,0 +1,12 @@
+admin token: created a new admin token in /home/admin/lukehinojosa/dash58/dashboard.token (readable by its owner only)
+node secret: created a new node secret in /home/admin/lukehinojosa/dash58/node.secret (readable by its owner only)
+dashboard: http://127.0.0.1:8097/ (sign in with the token in /home/admin/lukehinojosa/dash58/dashboard.token); node agents link on port 47390 with the secret in /home/admin/lukehinojosa/dash58/node.secret; engine /home/admin/lukehinojosa/zig-out-t58/bin/tfswarm
+dashboard: the OpenAI-compatible API is at http://127.0.0.1:8097/v1 once a model is loaded
+dashboard: node n1 linked from 127.0.0.1, waiting for approval
+dashboard: node n1 approved by the operator
+02:02:59.417 dashboard: loading olmoe-hf on 2 processes
+02:02:59.604 dashboard: starting rank 1 on node n1
+02:03:00.005 dashboard: the router (pid 3426694) is loading olmoe-hf; its log is below
+02:03:10.013 dashboard: olmoe-hf is loaded on 2 processes
+02:03:57.466 dashboard: stopping: stopped by the operator
+02:03:57.917 dashboard: stopped

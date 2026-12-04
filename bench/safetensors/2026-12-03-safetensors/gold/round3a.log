@@ -1,0 +1,19 @@
+== qwen3-30b-a3b-fp8 index
+index: CRC32C of 18432 expert weights (32.61 GB) in 26.16 s, written to models/qwen3-30b-a3b-fp8.tfsum
+tfswarm: heap: 0 allocations, 0 frees, peak 0.0 MB, 0 bytes still allocated at exit (balanced)
+== qwen3-30b-a3b-fp8 reference 01:33:10
+`torch_dtype` is deprecated! Use `dtype` instead!
+prompt 0: 5 tokens; next token after the prompt: ' Paris'
+  greedy: 'The capital of France is Paris. The capital of the United Kingdom is London. The capital of the United States is Washington, D.C. The capital of Brazil is Brasília. The'
+prompt 1: 17 tokens; next token after the prompt: ' fibonacci'
+  greedy: 'def fibonacci(n):\n    if n < 2:\n        return n\n    return fibonacci(n-1) + fibonacci(n-2)\n\ndef main():\n    for i in range(10):\n        print(fibonacci(i))\n\nif __'
+prompt 2: 15 tokens; next token after the prompt: ' that'
+  greedy: "Mixture-of-experts models route each token to a few experts, so that the model can be more efficient. However, the routing is usually done in a way that is not aware of the token's position in the sequence. This"
+smallest gap between the k-th and (k+1)-th router probability: 2.36e-07
+wrote models/qwen3-30b-a3b-fp8/hf_golden.tfref (95221632 bytes, 442 tensors)
+== qwen3-30b-a3b-fp8 local cpu
+load: non-expert weights and 128 of 128 experts, 36.18 GB in 8.44 s, expert CRC32C OK
+local: prompt 0 (5 tokens, 79152 ms): logits max err 2.04e-4 (last 5 positions), top-1 5/5, hidden max err 3.66e-3, experts chosen 1920/1920 same (100.000%), QSA blocks 0/0 same (100.000%) ok
+local: prompt 1 (17 tokens, 40252 ms): logits max err 7.44e-5 (last 17 positions), top-1 17/17, hidden max err 2.44e-3, experts chosen 6528/6528 same (100.000%), QSA blocks 0/0 same (100.000%) ok
+local: prompt 2 (15 tokens, 236272 ms): logits max err 2.48e-4 (last 15 positions), top-1 15/15, hidden max err 4.39e-3, experts chosen 5760/5760 same (100.000%), QSA blocks 0/0 same (100.000%) ok
+local: PASS: Qwen3-MoE logits within 1e-2 of the PyTorch reference (worst 2.48e-4), every top-1 token identical

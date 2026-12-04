@@ -238,15 +238,22 @@ let nodesSig = "";
 
 function renderNodes(s) {
   const body = $("nodes");
-  // Rebuilt only when what it shows changes, so buttons stay put under the pointer.
-  const sig = JSON.stringify([s.local.name, Math.round(s.local.mem_available_mb / 100), s.local.models.length, s.run.state, s.node_port,
-    s.nodes.map((n) => [n.name, n.approved, n.online, n.addr, n.report && [Math.round(n.report.mem_available_mb / 100), n.report.mem_total_mb, n.report.gpu,
-      n.report.models.length, n.report.rdma.map((d) => d.dev).join(","), n.report.rank && [n.report.rank.rank, n.report.rank.state, n.report.rank.exit, !!n.report.rank.log]]])]);
+  // Rebuilt only when what it shows changes, so buttons stay put under the pointer;
+  // free memory and indexing progress move often, so they are updated in place.
+  const sig = JSON.stringify([s.local.name, s.local.models.length, indexSig(s.local.indexing), s.run.state, s.node_port,
+    s.nodes.map((n) => [n.name, n.approved, n.online, n.addr, n.report && [n.report.mem_total_mb, n.report.gpu,
+      n.report.models.length, indexSig(n.report.indexing), n.report.rdma.map((d) => d.dev).join(","), n.report.rank && [n.report.rank.rank, n.report.rank.state, n.report.rank.exit, !!n.report.rank.log]]])]);
   if (sig === nodesSig) {
+    updateMemory(body, "", s.local);
+    updateIndexNotes(body, "", s.local.indexing);
     for (const n of s.nodes) {
       const pre = body.querySelector(`pre[data-node="${CSS.escape(n.name)}"]`);
       if (pre && n.report && n.report.rank) {
         pre.textContent = n.report.rank.log;
+      }
+      if (n.report) {
+        updateMemory(body, n.name, n.report);
+        updateIndexNotes(body, n.name, n.report.indexing);
       }
     }
     return;
@@ -258,9 +265,9 @@ function renderNodes(s) {
   body.append(el("tr", {},
     el("td", {}, el("b", {}, local.name), el("div", { class: "muted" }, "this machine, rank 0")),
     el("td", {}, el("span", { class: "badge" }, el("span", { class: "dot ok" }), "dashboard")),
-    el("td", {}, `${gb(local.mem_available_mb)} of ${gb(local.mem_total_mb)}`),
+    el("td", { "data-mem": "" }, memText(local)),
     el("td", {}, local.gpu || el("span", { class: "muted" }, "none")),
-    el("td", {}, String(local.models.length)),
+    modelsCell("", local.models, local.indexing),
     el("td", {}, s.run.state === "running" || s.run.state === "starting" ? el("span", { class: "badge" }, "router") : el("span", { class: "muted" }, "none")),
     el("td", {}),
   ));
@@ -278,9 +285,9 @@ function renderNodes(s) {
     const row = el("tr", {},
       el("td", {}, el("b", {}, n.name), el("div", { class: "muted mono" }, n.addr), rdma),
       el("td", {}, el("span", { class: "badge" }, el("span", { class: "dot " + status[0] }), status[1])),
-      el("td", {}, r ? `${gb(r.mem_available_mb)} of ${gb(r.mem_total_mb)}` : "-"),
+      el("td", { "data-mem": n.name }, r ? memText(r) : "-"),
       el("td", {}, r ? (r.gpu || el("span", { class: "muted" }, "none")) : "-"),
-      el("td", {}, r ? String(r.models.length) : "-"),
+      r ? modelsCell(n.name, r.models, r.indexing) : el("td", {}, "-"),
       el("td", {}, r ? rankCell(r.rank) : "-"),
       actions,
     );
@@ -300,15 +307,57 @@ function renderNodes(s) {
   $("agentcmd").textContent = `tfswarm node --dashboard ${host}:${s.node_port} --models /path/to/models --secret-file node.secret`;
 }
 
+function memText(m) {
+  return `${gb(m.mem_available_mb)} of ${gb(m.mem_total_mb)}`;
+}
+
+function updateMemory(body, machine, m) {
+  const td = body.querySelector(`td[data-mem="${CSS.escape(machine)}"]`);
+  if (td) {
+    td.textContent = memText(m);
+  }
+}
+
+// Files a machine is still checksumming (its .tfsum index), which it cannot load yet.
+// The percent is left out so the table is not rebuilt as it climbs; it is updated in place.
+function indexSig(files) {
+  return (files || []).map((f) => [f.name, f.state]);
+}
+
+function indexNote(f) {
+  if (f.state === "indexing") {
+    return `indexing ${f.name} (${f.percent ?? 0}%)`;
+  }
+  if (f.state === "failed") {
+    return `cannot index ${f.name}: ${f.why}`;
+  }
+  return `${f.name}: waiting to index`;
+}
+
+function modelsCell(machine, models, indexing) {
+  return el("td", {}, String(models.length), ...(indexing || []).map((f) => el("div", { class: "muted", "data-index": `${machine}/${f.name}` }, indexNote(f))));
+}
+
+function updateIndexNotes(body, machine, files) {
+  for (const f of files || []) {
+    const div = body.querySelector(`div[data-index="${CSS.escape(`${machine}/${f.name}`)}"]`);
+    if (div) {
+      div.textContent = indexNote(f);
+    }
+  }
+}
+
 function renderModelForm(s) {
   const sel = $("model");
   const names = s.local.models.map((m) => m.name);
   const current = sel.value || s.run.model || names[0];
-  if (sel.dataset.names !== names.join("|")) {
+  const indexing = (s.local.indexing || []).some((f) => f.state !== "failed");
+  const key = names.join("|") + (indexing ? "|indexing" : "");
+  if (sel.dataset.names !== key) {
     sel.replaceChildren(...s.local.models.map((m) => el("option", { value: m.name }, `${m.name} (${size(m.bytes)})`)));
-    sel.dataset.names = names.join("|");
+    sel.dataset.names = key;
     if (names.length === 0) {
-      sel.append(el("option", { value: "" }, s.managed ? "No models found; set the models folder in Settings" : "No models found in the --models directory"));
+      sel.append(el("option", { value: "" }, indexing ? "Indexing models; they appear here when ready" : s.managed ? "No models found; set the models folder in Settings" : "No models found in the --models directory"));
     }
   }
   if (names.includes(current)) {
@@ -322,7 +371,8 @@ function renderModelForm(s) {
   $("picks").dataset.init = "1";
   const usable = s.nodes.filter((n) => n.approved).map((n) => {
     const has = n.report && model && n.report.models.some((m) => m.name === model.name && m.bytes === model.bytes);
-    return [n.name, !n.online ? "offline" : !has ? "no copy of this model" : ""];
+    const pending = n.report && model && (n.report.indexing || []).find((f) => f.name === model.name && f.bytes === model.bytes);
+    return [n.name, !n.online ? "offline" : pending ? (pending.state === "failed" ? "cannot index this model" : "still indexing this model") : !has ? "no copy of this model" : ""];
   });
   const sig = JSON.stringify(usable);
   if (sig !== $("picks").dataset.sig) {

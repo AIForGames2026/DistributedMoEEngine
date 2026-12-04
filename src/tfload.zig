@@ -78,34 +78,9 @@ fn parseArgs(init: std.process.Init) !Options {
 }
 
 fn writeIndex(gpa: std.mem.Allocator, file: File, m: loader.Model, path: [:0]const u8) !void {
-    var out: std.Io.Writer.Allocating = .init(gpa);
-    defer out.deinit();
-    try out.writer.print("tfsum 1 {d}\n", .{file.bytes});
-    const start = nowNs();
-    var total: u64 = 0;
-    // One (layer, projection) at a time keeps memory to one stacked tensor.
-    var group: usize = 0;
-    while (group < m.layers * 3) : (group += 1) {
-        const ws = m.weights[group * m.experts ..][0..m.experts];
-        var plan = try loader.Plan.make(gpa, ws, alignment, max_gap, file.bytes);
-        defer plan.deinit(gpa);
-        var arena = try Arena.init(@intCast(plan.region_bytes));
-        defer arena.deinit();
-        const region = arena.buf[0..@intCast(plan.region_bytes)];
-        _ = try readPlan(path, file, plan, region);
-        try loader.writeIndexLines(&out.writer, plan, region, ws);
-        total += plan.wanted_bytes;
-    }
-    const ns = nowNs() - start;
-    const sum_path = try std.fmt.allocPrintSentinel(gpa, "{s}.tfsum", .{path}, 0);
-    defer gpa.free(sum_path);
-    const fd = c.open(sum_path, .{ .ACCMODE = .WRONLY, .CREAT = true, .TRUNC = true, .CLOEXEC = true }, @as(c.mode_t, 0o644));
-    if (fd < 0) return error.CannotWriteIndex;
-    defer _ = c.close(fd);
-    const text = out.written();
-    if (c.write(fd, text.ptr, text.len) != @as(isize, @intCast(text.len))) return error.CannotWriteIndex;
-    std.debug.print("index: CRC32C of {d} expert weights ({d:.2} GB) in {d:.2} s, written to {s}\n", .{
-        m.weights.len, @as(f64, @floatFromInt(total)) / 1e9, @as(f64, @floatFromInt(ns)) / 1e9, sum_path,
+    const got = try mf.writeIndex(gpa, path, file, m, null);
+    std.debug.print("index: CRC32C of {d} expert weights ({d:.2} GB) in {d:.2} s, written to {s}.tfsum\n", .{
+        got.weights, @as(f64, @floatFromInt(got.bytes)) / 1e9, @as(f64, @floatFromInt(got.ns)) / 1e9, path,
     });
 }
 

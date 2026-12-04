@@ -301,8 +301,78 @@ pub fn modelSize(gpa: std.mem.Allocator, dir: []const u8, name: []const u8) ?u64
     const sum = std.fmt.allocPrint(gpa, "{s}.tfsum", .{path}) catch return null;
     defer gpa.free(sum);
     const size = fileSize(gpa, path) orelse return null;
-    _ = fileSize(gpa, sum) orelse return null;
+    if (!indexMatches(gpa, sum, size))
+    {
+        return null;
+    }
     return size;
+}
+
+/// True if the .tfsum index at `sum_path` was made for a file of `size` bytes.
+pub fn indexMatches(gpa: std.mem.Allocator, sum_path: []const u8, size: u64) bool
+{
+    var buf: [64]u8 = undefined;
+    const head = readHead(gpa, sum_path, &buf) orelse return false;
+    const line = head[0 .. std.mem.indexOfScalar(u8, head, '\n') orelse return false];
+    var words = std.mem.tokenizeScalar(u8, line, ' ');
+    if (!std.mem.eql(u8, words.next() orelse "", "tfsum") or !std.mem.eql(u8, words.next() orelse "", "1"))
+    {
+        return false;
+    }
+    const n = std.fmt.parseInt(u64, words.next() orelse "", 10) catch return false;
+    return n == size;
+}
+
+/// The first bytes of a file, up to `buf.len`.
+fn readHead(gpa: std.mem.Allocator, path: []const u8, buf: []u8) ?[]u8
+{
+    if (is_windows)
+    {
+        const h = win32.openFile(path, win32.GENERIC_READ, win32.OPEN_EXISTING) orelse return null;
+        defer _ = win32.CloseHandle(h);
+        const n = win32.readAt(h, 0, buf) orelse return null;
+        return buf[0..n];
+    }
+    const z = gpa.dupeSentinel(u8, path, 0) catch return null;
+    defer gpa.free(z);
+    const fd = c.open(z, .{ .ACCMODE = .RDONLY, .CLOEXEC = true }, @as(c.mode_t, 0));
+    if (fd < 0)
+    {
+        return null;
+    }
+    defer _ = c.close(fd);
+    const n = c.read(fd, buf.ptr, buf.len);
+    return if (n < 0) null else buf[0..@intCast(n)];
+}
+
+/// A regular file's size and last-write time, to tell when a copy into the folder has finished.
+pub const Stamp = struct {
+    bytes: u64,
+    written: i128,
+};
+
+pub fn fileStamp(gpa: std.mem.Allocator, path: []const u8) ?Stamp
+{
+    if (is_windows)
+    {
+        var wide: [1024:0]u16 = undefined;
+        const w = win32.widePath(path, &wide) orelse return null;
+        var attr: win32.FILE_ATTRIBUTE_DATA = undefined;
+        if (win32.GetFileAttributesExW(w, 0, &attr) == 0 or attr.attributes & win32.FILE_ATTRIBUTE_DIRECTORY != 0)
+        {
+            return null;
+        }
+        return .{ .bytes = (@as(u64, attr.size_high) << 32) | attr.size_low, .written = attr.written };
+    }
+    const z = gpa.dupeSentinel(u8, path, 0) catch return null;
+    defer gpa.free(z);
+    var sx: linux.Statx = undefined;
+    const r = linux.statx(linux.AT.FDCWD, z, 0, .{ .TYPE = true, .SIZE = true, .MTIME = true }, &sx);
+    if (linux.errno(r) != .SUCCESS or sx.mode & 0o170000 != 0o100000)
+    {
+        return null;
+    }
+    return .{ .bytes = sx.size, .written = @as(i128, sx.mtime.sec) * std.time.ns_per_s + sx.mtime.nsec };
 }
 
 /// The loadable models in `dir`, sorted by name.
@@ -564,6 +634,28 @@ test "accepts only plain model file names" {
     try std.testing.expect(!validModelName(".hidden.gguf"));
     try std.testing.expect(!validModelName("model.bin"));
     try std.testing.expect(!validModelName("x y.gguf"));
+}
+
+test "a model is listed only with an index made for its size" {
+    const gpa = std.testing.allocator;
+    const dir = if (is_windows) plat.env("TEMP") orelse return error.SkipZigTest else "/tmp";
+    const model = try std.fmt.allocPrintSentinel(gpa, "{s}/tf_index_test.gguf", .{dir}, 0);
+    defer gpa.free(model);
+    const sum = try std.fmt.allocPrintSentinel(gpa, "{s}.tfsum", .{model}, 0);
+    defer gpa.free(sum);
+    defer plat.deleteFile(model);
+    defer plat.deleteFile(sum);
+    try plat.writeFile(model, "GGUF0123456789");
+    try std.testing.expectEqual(@as(?u64, null), modelSize(gpa, dir, "tf_index_test.gguf"));
+    try plat.writeFile(sum, "tfsum 1 13\n0 4 00000000\n");
+    try std.testing.expectEqual(@as(?u64, null), modelSize(gpa, dir, "tf_index_test.gguf")); // made for another file
+    try plat.writeFile(sum, "tfsum 1 14\n0 4 00000000\n");
+    try std.testing.expectEqual(@as(?u64, 14), modelSize(gpa, dir, "tf_index_test.gguf"));
+    const before = fileStamp(gpa, model).?;
+    try std.testing.expectEqual(@as(u64, 14), before.bytes);
+    try plat.writeFile(model, "GGUF0123456789abc");
+    try std.testing.expect(!std.meta.eql(before, fileStamp(gpa, model).?));
+    try std.testing.expectEqual(@as(?Stamp, null), fileStamp(gpa, dir));
 }
 
 test "a child's exit code and log are collected" {

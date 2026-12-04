@@ -21,6 +21,7 @@ const c = std.c;
 const auth = @import("auth.zig");
 const proc = @import("proc.zig");
 const tcp = @import("transport/tcp.zig");
+const indexer = @import("indexer.zig");
 
 pub const default_port: u16 = 47310;
 
@@ -157,6 +158,7 @@ pub fn main(gpa: std.mem.Allocator, args: []const []const u8) !void
     defer gpa.free(log_z);
     @import("plat.zig").makeDir(log_z);
     std.debug.print("node: {s}, engine {s}, models in {s}, dashboard {s}:{d}\n", .{ name, engine, opts.models, opts.host, opts.port });
+    try indexer.start(opts.models);
 
     var rank: ?Rank = null;
     while (true)
@@ -381,7 +383,9 @@ fn sendReport(gpa: std.mem.Allocator, link: *auth.Link, opts: Options, name: []c
         try proc.jsonString(a, &out, m.name);
         try out.print(a, ",\"bytes\":{d}}}", .{m.bytes});
     }
-    try out.appendSlice(a, "],\"rdma\":[");
+    try out.appendSlice(a, "],\"indexing\":");
+    try indexer.writeJson(a, &out);
+    try out.appendSlice(a, ",\"rdma\":[");
     for (try proc.rdmaDevices(a), 0..) |r, i|
     {
         try out.appendSlice(a, if (i == 0) "{\"dev\":" else ",{\"dev\":");

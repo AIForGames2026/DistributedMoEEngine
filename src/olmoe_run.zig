@@ -11,6 +11,7 @@
 //!   tfswarm dashboard --models DIR                       the operator dashboard (TASK-25, dashboard.zig)
 //!   tfswarm node --dashboard IP --models DIR             its node agent (node_agent.zig)
 //!   tfswarm setup                                        first-run setup page (TASK-44, setup.zig)
+//!   tfswarm index MODEL                                  writes MODEL.tfsum (indexer.zig)
 //!
 //! options: --payload fp8|bf16|f32 (default fp8), --placement FILE, --slots S,
 //!          --dev D, --gid G (RDMA), --gpu (Q8_0 matmuls on CUDA; -Dgpu=true),
@@ -224,6 +225,10 @@ pub fn main(init: std.process.Init) !void {
         {
             return @import("setup.zig").main(init.gpa, all.items[2..]);
         }
+        if (all.items.len == 3 and std.mem.eql(u8, all.items[1], "index"))
+        {
+            return @import("indexer.zig").indexFile(try init.arena.allocator().dupeSentinel(u8, all.items[2], 0));
+        }
         if (all.items.len >= 2 and std.mem.eql(u8, all.items[1], "gpu-formats"))
         {
             if (!build_options.gpu)
@@ -240,6 +245,7 @@ pub fn main(init: std.process.Init) !void {
             \\       tfswarm dashboard --models DIR [options]   (TASK-25: the operator dashboard)
             \\       tfswarm node --dashboard IP[:PORT] --models DIR [options]   (its node agent)
             \\       tfswarm setup [--settings FILE]   (TASK-44: the first-run setup page)
+            \\       tfswarm index MODEL   (writes MODEL.tfsum; the dashboard and agents do this themselves)
             \\       tfswarm gpu-formats   (TASK-36: every weight format's GPU kernels against the CPU)
             \\       tfswarm expert|rdma-expert MODEL --port P [--rank R --ranks N] [options]
             \\       tfswarm router|rdma-router MODEL --host IP --port P --golden G.tfref [options]

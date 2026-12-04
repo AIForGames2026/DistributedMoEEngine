@@ -47,7 +47,7 @@ async function checkModels(input, out) {
       return;
     }
     const names = r.models.map((m) => `${m.name} (${(m.bytes / 1e9).toFixed(1)} GB)`);
-    const missing = r.unindexed ? ` ${r.unindexed} .gguf file${r.unindexed === 1 ? " has" : "s have"} no .tfsum index yet (made with tfload index on Linux).` : "";
+    const missing = r.unindexed ? ` ${r.unindexed} .gguf file${r.unindexed === 1 ? " has" : "s have"} no .tfsum index yet; the dashboard or node agent makes it once started, which reads each file once.` : "";
     if (names.length === 0) {
       note(out, "warn", "No loadable models in this folder yet." + missing);
     } else {

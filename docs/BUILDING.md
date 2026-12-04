@@ -139,7 +139,7 @@ Operator dashboard (TASK-25, Linux): `tfswarm dashboard` runs on the machine tha
 zig-out/bin/tfswarm dashboard --models ~/models --listen 127.0.0.1:8080
 ```
 
-Open `http://127.0.0.1:8080/` and paste the token. On each expert machine, copy `node.secret` over (with `chmod 600`), put the same model file (and its `.tfsum`) in a models directory, and start the agent:
+Open `http://127.0.0.1:8080/` and paste the token. On each expert machine, copy `node.secret` over (with `chmod 600`), put the same model file in a models directory, and start the agent. The dashboard and each agent write a model's `.tfsum` checksum index themselves once its file has stopped changing for 10 s (`tfswarm index MODEL` does it by hand):
 
 ```bash
 zig-out/bin/tfswarm node --dashboard <dashboard IPv4> --models ~/models --secret-file node.secret

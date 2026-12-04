@@ -45,6 +45,7 @@ const auth = @import("auth.zig");
 const proc = @import("proc.zig");
 const tcp = @import("transport/tcp.zig");
 const node_agent = @import("node_agent.zig");
+const indexer = @import("indexer.zig");
 const settings_file = @import("settings.zig");
 const build_options = @import("build_options");
 
@@ -328,6 +329,7 @@ pub fn main(gpa: std.mem.Allocator, args: []const []const u8) !void
     defer gpa.free(log_z);
     plat.makeDir(log_z);
     loadApproved(gpa);
+    try indexer.start(opts.models);
 
     const web_fd = try listenOn(opts.addr, opts.port);
     const node_fd = try listenOn(0, opts.node_port);
@@ -956,6 +958,7 @@ fn saveSettings(a: std.mem.Allocator, fd: sock.Fd, body: []const u8) !void
     opts_global.gpu = d.gpu;
     api_key = key;
     state.unlock();
+    indexer.setDir(models);
     std.debug.print("dashboard: settings saved to {s}\n", .{path});
     return sendSimple(fd, 200, "application/json", try settingsJson(a), "");
 }
@@ -1320,7 +1323,9 @@ fn stateJson(a: std.mem.Allocator) ![]const u8
         try proc.jsonString(a, &out, m.name);
         try out.print(a, ",\"bytes\":{d}}}", .{m.bytes});
     }
-    try out.appendSlice(a, "],\"rdma\":[");
+    try out.appendSlice(a, "],\"indexing\":");
+    try indexer.writeJson(a, &out);
+    try out.appendSlice(a, ",\"rdma\":[");
     for (try proc.rdmaDevices(a), 0..) |r, i|
     {
         try out.appendSlice(a, if (i == 0) "\"" else ",\"");

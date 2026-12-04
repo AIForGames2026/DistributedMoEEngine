@@ -9,6 +9,8 @@ const win32 = @import("win32.zig");
 const gguf = @import("gguf.zig");
 const safetensors = @import("safetensors.zig");
 const loader = @import("loader.zig");
+const plat = @import("plat.zig");
+const Arena = @import("arena.zig").Arena;
 
 pub const Reader = opaque {};
 pub const ReaderOpts = extern struct { queue_depth: c_uint, block_bytes: usize, sqpoll: c_int };
@@ -335,6 +337,65 @@ pub const DirectSource = struct {
         return at;
     }
 };
+
+/// Expert bytes checksummed so far and in all, read by other threads.
+pub const IndexProgress = struct {
+    done: std.atomic.Value(u64) = .init(0),
+    total: std.atomic.Value(u64) = .init(0),
+};
+
+/// Writes `path`.tfsum, the CRC32C of every expert weight, reading one stacked
+/// tensor at a time. The index appears only once whole, so a half-written one is never loaded.
+pub fn writeIndex(gpa: std.mem.Allocator, path: [:0]const u8, file: File, m: loader.Model, progress: ?*IndexProgress) !struct { weights: usize, bytes: u64, ns: u64 } {
+    var total: u64 = 0;
+    for (m.weights) |w|
+    {
+        for (w.parts) |r|
+        {
+            total += r.len;
+        }
+    }
+    if (progress) |p|
+    {
+        p.total.store(total, .monotonic);
+        p.done.store(0, .monotonic);
+    }
+    var out: std.Io.Writer.Allocating = .init(gpa);
+    defer out.deinit();
+    try out.writer.print("tfsum 1 {d}\n", .{file.bytes});
+    const start = nowNs();
+    var read: u64 = 0;
+    var group: usize = 0;
+    while (group < m.layers * 3) : (group += 1)
+    {
+        const ws = m.weights[group * m.experts ..][0..m.experts];
+        var plan = try loader.Plan.make(gpa, ws, alignment, max_gap, file.bytes);
+        defer plan.deinit(gpa);
+        if (plan.region_bytes > 0)
+        {
+            var arena = try Arena.init(@intCast(plan.region_bytes));
+            defer arena.deinit();
+            const region = arena.buf[0..@intCast(plan.region_bytes)];
+            _ = try readPlan(path, file, plan, region);
+            try loader.writeIndexLines(&out.writer, plan, region, ws);
+        }
+        read += plan.wanted_bytes;
+        if (progress) |p|
+        {
+            p.done.store(read, .monotonic);
+        }
+    }
+    const sum_path = try std.fmt.allocPrintSentinel(gpa, "{s}.tfsum", .{path}, 0);
+    defer gpa.free(sum_path);
+    const tmp_path = try std.fmt.allocPrintSentinel(gpa, "{s}.tfsum.{d}.tmp", .{ path, plat.pid() }, 0); // a dashboard and agent may share a folder
+    defer gpa.free(tmp_path);
+    if (!plat.replaceFile(tmp_path, sum_path, out.written()))
+    {
+        plat.deleteFile(tmp_path);
+        return error.CannotWriteIndex;
+    }
+    return .{ .weights = m.weights.len, .bytes = read, .ns = nowNs() - start };
+}
 
 pub fn nowNs() u64 {
     if (is_windows)

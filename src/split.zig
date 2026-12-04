@@ -18,66 +18,6 @@ const Want = @import("expert_cache.zig").Want;
 /// Processes in one split, rank 0 included (the transport's 6-bit rank).
 pub const max_ranks = olmoe.Capacity.max_ranks;
 
-/// Owners for `ranks` processes with no manifest: equal contiguous ranges, rank 0 first.
-pub fn evenPlacement(owner: []u8, ranks: usize) void
-{
-    for (owner, 0..) |*o, e|
-    {
-        o.* = @intCast(e * ranks / owner.len);
-    }
-}
-
-/// Reads a placement manifest: one `<rank> <first>-<last>` range per line, `#` comments.
-/// Every expert needs an owner below `ranks`.
-pub fn parsePlacement(text: []const u8, owner: []u8, ranks: usize) !void
-{
-    @memset(owner, 0xFF);
-    var lines = std.mem.tokenizeScalar(u8, text, '\n');
-    while (lines.next()) |line|
-    {
-        const l = std.mem.trim(u8, line, " \r\t");
-        if (l.len == 0 or l[0] == '#')
-        {
-            continue;
-        }
-        var f = std.mem.tokenizeAny(u8, l, " \t");
-        const rank = try std.fmt.parseInt(u8, f.next() orelse return error.BadPlacement, 10);
-        var r = std.mem.splitScalar(u8, f.next() orelse return error.BadPlacement, '-');
-        const first = try std.fmt.parseInt(usize, r.next().?, 10);
-        const last = try std.fmt.parseInt(usize, r.next() orelse return error.BadPlacement, 10);
-        if (rank >= ranks or last < first or last >= owner.len)
-        {
-            return error.BadPlacement;
-        }
-        @memset(owner[first .. last + 1], rank);
-    }
-    for (owner) |o|
-    {
-        if (o == 0xFF)
-        {
-            return error.BadPlacement;
-        }
-    }
-}
-
-/// The highest rank a manifest names, plus one.
-pub fn placementRanks(text: []const u8) !usize
-{
-    var most: usize = 0;
-    var lines = std.mem.tokenizeScalar(u8, text, '\n');
-    while (lines.next()) |line|
-    {
-        const l = std.mem.trim(u8, line, " \r\t");
-        if (l.len == 0 or l[0] == '#')
-        {
-            continue;
-        }
-        var f = std.mem.tokenizeAny(u8, l, " \t");
-        most = @max(most, @as(usize, try std.fmt.parseInt(u8, f.next() orelse return error.BadPlacement, 10)) + 1);
-    }
-    return most;
-}
-
 pub fn cacheCounts(cache: *const ExpertCache) telemetry.CacheCounts
 {
     const st = cache.stats;
@@ -157,6 +97,10 @@ pub const Experts = struct {
     max_tokens: usize = default_max_tokens,
     /// Expert outputs that came back non-finite and were replaced by the CPU's (TASK-31, TASK-32).
     replaced: usize = 0,
+    /// Calls run through `moe`, for the live diagram's check.
+    calls: u64 = 0,
+    /// False once held experts' host copies are given back after a copy to a discrete GPU (TASK-56).
+    cpu_copies: bool = true,
     /// With a GPU (TASK-32): room to run each expert's calls as one job, every ready expert at once.
     grouped: ?*Grouped = null,
     gpa: ?std.mem.Allocator = null,
@@ -200,39 +144,51 @@ pub const Experts = struct {
         return self.step * self.local.cfg.layers + layer;
     }
 
+    /// The slot of an expert held in memory rather than in the cache (TASK-56).
+    const held_slot = std.math.maxInt(u32);
+
     fn want(self: *Experts, layer: usize, expert: usize) !Want
     {
-        if (self.cache) |cache|
+        if (self.local.get(layer, expert) == null)
         {
-            return cache.want(layer, expert);
+            if (self.cache) |cache|
+            {
+                return cache.want(layer, expert);
+            }
         }
         return .{ .layer = @intCast(layer), .expert = @intCast(expert) };
     }
 
-    /// The expert if it is ready now, or null while it loads.
+    /// The expert if it is ready now, or null while it loads. Experts held in memory
+    /// come first; the rest stream through the cache.
     fn poll(self: *Experts, w: *Want) !?ExpertCache.Held
     {
-        if (self.cache) |cache|
+        if (self.local.get(w.layer, w.expert)) |e|
         {
-            return cache.poll(w);
+            return .{ .expert = e, .slot = held_slot };
         }
-        return .{ .expert = self.local.get(w.layer, w.expert) orelse return error.ExpertNotLocal, .slot = 0 };
+        const cache = self.cache orelse return error.ExpertNotLocal;
+        return cache.poll(w);
     }
 
     fn wait(self: *Experts, w: *Want) !ExpertCache.Held
     {
-        if (self.cache) |cache|
+        if (self.local.get(w.layer, w.expert)) |e|
         {
-            return cache.wait(w);
+            return .{ .expert = e, .slot = held_slot };
         }
-        return (try self.poll(w)).?;
+        const cache = self.cache orelse return error.ExpertNotLocal;
+        return cache.wait(w);
     }
 
     fn put(self: *Experts, h: ExpertCache.Held) void
     {
         if (self.cache) |cache|
         {
-            cache.release(h);
+            if (h.slot != held_slot)
+            {
+                cache.release(h);
+            }
         }
     }
 
@@ -311,7 +267,7 @@ pub const Experts = struct {
             var i: usize = 0;
             while (i < waiting)
             {
-                const h = (try cache.poll(&self.pending_want[i])) orelse
+                const h = (try self.poll(&self.pending_want[i])) orelse
                 {
                     i += 1;
                     continue;
@@ -319,7 +275,7 @@ pub const Experts = struct {
                 const s = self.pending[i];
                 h.expert.forward(x[(s / k) * d ..][0..d], contrib[s * d ..][0..d], self.local.scratch);
                 self.checkCall(layer, idx[s], s / k, h, x[(s / k) * d ..][0..d], contrib[s * d ..][0..d], "waited");
-                cache.release(h);
+                self.put(h);
                 ran += 1;
                 waiting -= 1;
                 self.pending[i] = self.pending[waiting];
@@ -519,6 +475,11 @@ pub const Experts = struct {
             return;
         }
         const got = olmoe.maxAbs(y);
+        if (h.slot == held_slot and !self.cpu_copies)
+        {
+            std.debug.print("trace: layer {d} expert {d} token {d} (held on the GPU, {s}): output {e:.3}, input {e:.3}; no host copy to check against\n", .{ layer, expert, token, how, got, olmoe.maxAbs(x) });
+            return;
+        }
         var again: [8192]f32 = undefined;
         h.expert.forwardCpu(x, again[0..y.len], self.local.scratch);
         // A non-finite output is the intermittent GPU fault of TASK-31; the CPU's answer from the same weights stands in.
@@ -545,7 +506,7 @@ pub const Experts = struct {
             return error.TooManyTokens;
         }
         self.enter(layer);
-        _ = try self.runCalls(layer, x, n, idx, self.contrib, null);
+        self.calls += try self.runCalls(layer, x, n, idx, self.contrib, null);
         addInOrder(self.local.cfg, n, idx, w, self.contrib, out);
     }
 
@@ -653,6 +614,13 @@ pub const SplitMoe = struct {
         return .{ .ctx = self, .run = run };
     }
 
+    /// The owners of `layer`'s experts: one row for every layer, or a row per layer (TASK-56).
+    pub fn row(self: *const SplitMoe, layer: usize) []const u8
+    {
+        const e = self.local.cfg.experts;
+        return if (self.owner.len > e) self.owner[layer * e ..][0..e] else self.owner;
+    }
+
     /// Expert calls sent to all peers.
     pub fn remote(self: *const SplitMoe) u64
     {
@@ -733,9 +701,10 @@ pub const SplitMoe = struct {
         {
             self.experts.step += 1;
         }
+        const owner = self.row(layer);
         for (experts) |e|
         {
-            if (self.owner[e] == 0)
+            if (owner[e] == 0)
             {
                 self.experts.hint(layer, e);
             }
@@ -746,7 +715,7 @@ pub const SplitMoe = struct {
             wire.beginPrefetch(self.pkt, self.experts.step, @intCast(layer));
             for (experts) |e|
             {
-                if (self.owner[e] == r)
+                if (owner[e] == r)
                 {
                     try wire.addPrefetch(self.pkt, @intCast(e));
                 }
@@ -763,7 +732,7 @@ pub const SplitMoe = struct {
         const d = self.local.cfg.d_model;
         const hdr = r.packet.header;
         const slot = hdr.token_id;
-        if (r.kind != .combine or slot >= n * k or hdr.layer != layer or hdr.expert != idx[@intCast(slot)] or self.owner[hdr.expert] != rank)
+        if (r.kind != .combine or slot >= n * k or hdr.layer != layer or hdr.expert != idx[@intCast(slot)] or self.row(layer)[hdr.expert] != rank)
         {
             return error.BadCombine;
         }
@@ -847,6 +816,16 @@ pub const SplitMoe = struct {
             p.got = 0;
         }
         var any_sent = false;
+        const owner = self.row(layer);
+        // Each peer's last call, which says so, so the peer runs this layer's calls together.
+        var last: [64]usize = @splat(std.math.maxInt(usize));
+        for (0..n * k) |s|
+        {
+            if (idx[s] != olmoe.Capacity.skip and owner[idx[s]] != 0)
+            {
+                last[owner[idx[s]] - 1] = s;
+            }
+        }
         // When the current wait on the peers began, or 0 when not waiting.
         var waiting: u64 = 0;
         // Dispatch every remote (token, choice) to its owner; drain combines from
@@ -854,14 +833,15 @@ pub const SplitMoe = struct {
         for (0..n * k) |s|
         {
             const e = idx[s];
-            if (e == olmoe.Capacity.skip or self.owner[e] == 0)
+            if (e == olmoe.Capacity.skip or owner[e] == 0)
             {
                 continue;
             }
-            const p = &self.peers[self.owner[e] - 1];
+            const p = &self.peers[owner[e] - 1];
             for (0..chunks) |ch|
             {
-                self.pkt.header = .{ .token_id = s, .generation = 0, .src_rank = 0, .layer = @intCast(layer), .expert = @intCast(e), .flags = 0, .gate_weight = w[s], .payload_len = 0 };
+                const flags: u16 = if (last[owner[e] - 1] == s) wire.flag_last else 0;
+                self.pkt.header = .{ .token_id = s, .generation = 0, .src_rank = 0, .layer = @intCast(layer), .expert = @intCast(e), .flags = flags, .gate_weight = w[s], .payload_len = 0 };
                 try wire.encodeChunk(self.pkt, self.enc, x[(s / k) * d ..][0..d], ch);
                 var blocked = false;
                 while (true)
@@ -892,7 +872,7 @@ pub const SplitMoe = struct {
             p.calls += 1;
         }
         // Local experts run while the peers work on the remote ones.
-        self.local_calls += try self.experts.runCalls(layer, x, n, idx, self.contrib, self.owner);
+        self.local_calls += try self.experts.runCalls(layer, x, n, idx, self.contrib, owner);
         while (self.outstanding())
         {
             if (try self.drain(layer, idx, n))
@@ -1137,7 +1117,7 @@ pub const Server = struct {
                 try ep.release();
                 continue;
             }
-            if (r.kind != .dispatch or hdr.layer >= cfg.layers or hdr.expert >= cfg.experts or !self.owned[hdr.expert])
+            if (r.kind != .dispatch or hdr.layer >= cfg.layers or hdr.expert >= cfg.experts or !olmoe.ownsKey(self.owned, cfg, hdr.layer, hdr.expert))
             {
                 return error.BadDispatch;
             }
@@ -1243,11 +1223,13 @@ pub const Server = struct {
         var have: usize = 0;
         var first: wire.Header = undefined;
         var idle_since: u64 = 0;
+        // A router that marks each layer's last call: run whole layers only, never on a pause.
+        var marked = false;
         while (true)
         {
             const r = (try ep.tryRecv()) orelse
             {
-                if (have == 0 and n > 0)
+                if (have == 0 and n > 0 and !marked)
                 {
                     const now = mf.nowNs();
                     if (idle_since == 0)
@@ -1281,7 +1263,7 @@ pub const Server = struct {
                 try ep.release();
                 continue;
             }
-            if (r.kind != .dispatch or hdr.layer >= cfg.layers or hdr.expert >= cfg.experts or !self.owned[hdr.expert])
+            if (r.kind != .dispatch or hdr.layer >= cfg.layers or hdr.expert >= cfg.experts or !olmoe.ownsKey(self.owned, cfg, hdr.layer, hdr.expert))
             {
                 return error.BadDispatch;
             }
@@ -1317,6 +1299,13 @@ pub const Server = struct {
             hdrs[n] = first;
             idx[n] = first.expert;
             n += 1;
+            if (first.flags & wire.flag_last != 0)
+            {
+                marked = true;
+                try self.flush(g, xs, ys, hdrs, idx, n, out);
+                batches += 1;
+                n = 0;
+            }
         }
         try ep.finish();
         std.debug.print("expert: rank {d} ran {d} expert FFNs for rank 0 in {d} grouped jobs, {d:.0} us each on average (max {d:.0} us), {d:.2} s in all; resident memory {d:.0} MB; {d} non-finite GPU outputs replaced by the CPU's\n", .{
@@ -1361,20 +1350,6 @@ fn mb(bytes: u64) f64
     return @as(f64, @floatFromInt(bytes)) / 1e6;
 }
 
-test "placement: even split, manifest, and its rank count" {
-    var owner: [8]u8 = undefined;
-    evenPlacement(&owner, 2);
-    try std.testing.expectEqualSlices(u8, &.{ 0, 0, 0, 0, 1, 1, 1, 1 }, &owner);
-    evenPlacement(&owner, 3);
-    try std.testing.expectEqualSlices(u8, &.{ 0, 0, 0, 1, 1, 1, 2, 2 }, &owner);
-    const text = "# three ranks\n0 0-1\n2 2-5\r\n1 6-7\n";
-    try std.testing.expectEqual(@as(usize, 3), try placementRanks(text));
-    try parsePlacement(text, &owner, 3);
-    try std.testing.expectEqualSlices(u8, &.{ 0, 0, 2, 2, 2, 2, 1, 1 }, &owner);
-    try std.testing.expectError(error.BadPlacement, parsePlacement(text, &owner, 2));
-    try std.testing.expectError(error.BadPlacement, parsePlacement("0 0-6\n", &owner, 2));
-}
-
 /// An expert rank of the 3-rank test, on its own thread.
 const TestRank = struct {
     local: olmoe.LocalExperts,
@@ -1396,7 +1371,7 @@ const TestRank = struct {
     }
 };
 
-test "a split over 3 processes gives the same bits as one process (tiny OLMoE)" {
+test "a split over 3 processes gives the same bits as one process, with owners that change by layer (tiny OLMoE)" {
     const gguf = @import("gguf.zig");
     const loader = @import("loader.zig");
     const gpa = std.testing.allocator;
@@ -1416,12 +1391,19 @@ test "a split over 3 processes gives the same bits as one process (tiny OLMoE)" 
     const a = arena.allocator();
 
     const ranks = 3;
-    var owner: [8]u8 = undefined;
-    evenPlacement(owner[0..cfg.experts], ranks);
-    var owned: [ranks][8]bool = undefined;
+    const keys = cfg.layers * cfg.experts;
+    const owner = try a.alloc(u8, keys);
+    // Each layer shifts the even split by one expert, so no rank owns the same index in every layer.
+    for (owner, 0..) |*o, key|
+    {
+        const e = (key % cfg.experts + key / cfg.experts) % cfg.experts;
+        o.* = @intCast(e * ranks / cfg.experts);
+    }
+    var owned: [ranks][]bool = undefined;
     for (&owned, 0..) |*o, r|
     {
-        for (o[0..cfg.experts], owner[0..cfg.experts]) |*x, own|
+        o.* = try a.alloc(bool, keys);
+        for (o.*, owner) |*x, own|
         {
             x.* = own == r;
         }
@@ -1443,14 +1425,14 @@ test "a split over 3 processes gives the same bits as one process (tiny OLMoE)" 
     var threads: [ranks - 1]std.Thread = undefined;
     for (&rank_side, &threads, 1..) |*t, *th, r|
     {
-        t.* = .{ .local = try olmoe.LocalExperts.init(a, cfg, m, owned[r][0..cfg.experts], plan, file), .experts = undefined, .side = pairs[r - 1].side(1), .ep = undefined };
+        t.* = .{ .local = try olmoe.LocalExperts.init(a, cfg, m, owned[r], plan, file), .experts = undefined, .side = pairs[r - 1].side(1), .ep = undefined };
         t.experts = .{ .local = &t.local };
         try t.experts.alloc(a);
         t.ep = transport.Endpoint.init(t.side.backend(), @intCast(r), 64);
-        th.* = try std.Thread.spawn(.{}, TestRank.run, .{ t, owned[r][0..cfg.experts] });
+        th.* = try std.Thread.spawn(.{}, TestRank.run, .{ t, owned[r] });
     }
 
-    var local0 = try olmoe.LocalExperts.init(a, cfg, m, owned[0][0..cfg.experts], plan, file);
+    var local0 = try olmoe.LocalExperts.init(a, cfg, m, owned[0], plan, file);
     var experts0: Experts = .{ .local = &local0 };
     try experts0.alloc(a);
     var eps: [ranks - 1]transport.Endpoint = undefined;
@@ -1466,7 +1448,7 @@ test "a split over 3 processes gives the same bits as one process (tiny OLMoE)" 
         .peers = &peers,
         .local = &local0,
         .experts = &experts0,
-        .owner = owner[0..cfg.experts],
+        .owner = owner,
         .enc = .f32,
         .contrib = try a.alloc(f32, Experts.default_max_tokens * cfg.top_k * cfg.d_model),
         .pkt = pkt,

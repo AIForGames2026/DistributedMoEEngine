@@ -1,0 +1,26 @@
+﻿tfswarm.exe : load: non-expert weights and 512 of 1024 experts held (346 in the RAM tier), 3.94 GB in 42.54 s, expert 
+CRC32C OK
+At line:1 char:947
++ ... t-Sleep 40; & $e router $m --peer tcp:127.0.0.1:47470 --placement "$b ...
++                 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (load: non-exper...xpert CRC32C OK:String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+gpu: NVIDIA GeForce RTX 5070 Ti (compute 12.0), weights copied to device memory (1.62 GB in 0.28 s)
+tcp: 2.32 GB of RAM-tier experts read by the GPU in place
+tcp: 1.11 GB of host copies of VRAM-tier experts given back
+tcp: context 256 tokens + 24 generated, chunks of 64; KV cache all in memory, f32, 262144 bytes per token: 0.08 GB in 
+memory (all of it would be 0.07 GB), GPU attention on
+tcp: prefill 64 of 256 positions, 1.0 s
+tcp: prefill 128 of 256 positions, 1.9 s
+tcp: prefill 192 of 256 positions, 2.8 s
+tcp: prefill time: projections 0.1 s, QK norm and rope 0.0 s, attention 0.0 s, Gated DeltaNet 0.0 s, output 0.0 s, 
+router 0.0 s, experts 3.5 s, LM head 0.0 s
+tcp: decode time: projections 0.1 s, QK norm and rope 0.0 s, attention 0.3 s, Gated DeltaNet 0.0 s, output 0.0 s, 
+router 0.0 s, experts 1.7 s, LM head 0.0 s
+tcp: time to first token 3.746 s (68 tokens/s prefill); decode 0.092 s per token (10.82 tokens/s) over 23 steps from 
+position 256; resident memory 3089 MB
+tcp: PASS: all 24 generated tokens and their logits match 
+D:\CLionProjects\DistributedMoEEngine\bench\serve\2026-12-04-placement\base-gpu.bin bit for bit
+tcp: 18613 expert calls sent to 1 peer, 17099 run locally; payload f32
+tcp: heap: 191 allocations, 191 frees, peak 112.6 MB, 0 bytes still allocated at exit (balanced)

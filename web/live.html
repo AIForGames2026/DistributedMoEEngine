@@ -225,18 +225,33 @@ let ws = null;
 // On the public site (TASK-18) the page never connects to an engine and replays only the recordings this manifest lists.
 const showcase = document.querySelector('meta[name="tensorfold-showcase"]')?.content || null;
 
+// Owners per (layer, expert) (TASK-56); an older hello gives one per expert, the same in every layer.
+function ownersOf(h) {
+  if (h.owner.length === h.layers * h.experts) return h.owner;
+  const all = new Array(h.layers * h.experts);
+  for (let k = 0; k < all.length; k++) all[k] = h.owner[k % h.experts];
+  return all;
+}
+
+// Each machine's columns: its experts when every layer is alike, else as many columns as its widest layer.
 function freshState(h) {
   const ranks = h.ranks.length;
   const cols = [];
-  const colOf = new Int32Array(h.experts);
+  const colOf = new Int32Array(h.layers * h.experts);
+  const owner = h.owners;
+  const varied = owner.some((o, k) => o !== owner[k % h.experts]);
   for (let r = 0; r < ranks; r++) cols.push([]);
-  for (let e = 0; e < h.experts; e++) {
-    const r = Math.min(h.owner[e], ranks - 1);
-    colOf[e] = cols[r].length;
-    cols[r].push(e);
+  for (let l = 0; l < h.layers; l++) {
+    const used = new Array(ranks).fill(0);
+    for (let e = 0; e < h.experts; e++) {
+      const r = Math.min(owner[l * h.experts + e], ranks - 1);
+      colOf[l * h.experts + e] = used[r]++;
+      if (!varied && l === 0) cols[r].push(e);
+    }
+    if (varied) for (let r = 0; r < ranks; r++) while (cols[r].length < used[r]) cols[r].push(-1);
   }
   return {
-    cols, colOf,
+    cols, colOf, varied,
     drawn: new Array(ranks).fill(0),
     base: null,
     engine: null,
@@ -276,11 +291,13 @@ function validHello(h) {
   const n = (v) => Number.isInteger(v) && v > 0 && v <= 4096;
   return h.schema === "tensorfold.live" && h.version === 0 && n(h.layers) && n(h.experts) && n(h.top_k) &&
     Array.isArray(h.ranks) && h.ranks.length >= 1 && h.ranks.length <= 64 &&
-    Array.isArray(h.owner) && h.owner.length === h.experts && h.owner.every((o) => Number.isInteger(o) && o >= 0 && o < h.ranks.length);
+    Array.isArray(h.owner) && (h.owner.length === h.experts || h.owner.length === h.layers * h.experts) &&
+    h.owner.every((o) => Number.isInteger(o) && o >= 0 && o < h.ranks.length);
 }
 
 function onHello(h) {
   if (!validHello(h)) { if (live) live.rejected++; return; }
+  h.owners = ownersOf(h);
   topo = h;
   live = freshState(h);
   live.offset = performance.now() - h.ms;
@@ -338,8 +355,7 @@ function onStep(f, word = "") {
   live.frames++;
   for (let i = 0; i < f.x.length; i += 3) {
     const l = f.x[i], e = f.x[i + 1], c = f.x[i + 2];
-    const r = Math.min(topo.owner[e], ranks - 1);
-    byRank[r] += c;
+    byRank[ownerOf(l, e)] += c;
   }
   for (let r = 0; r < ranks; r++) live.drawn[r] += byRank[r];
   if (live.base === null) {
@@ -380,8 +396,16 @@ function resetAnim() {
   }
 }
 
-function ownerOf(e) {
-  return Math.min(topo.owner[e], topo.ranks.length - 1);
+function ownerOf(l, e) {
+  return Math.min(topo.owners[l * topo.experts + e], topo.ranks.length - 1);
+}
+
+// A machine's experts, for its label: a range, a count, or its widest layer's count when placed per layer.
+function rangeWords(ids, long) {
+  if (live.varied) return long ? [`up to ${ids.length} experts per layer`, `up to ${ids.length}`, ""] : `up to ${ids.length} experts per layer`;
+  const contiguous = ids.length && ids[ids.length - 1] - ids[0] === ids.length - 1;
+  if (long) return contiguous ? [`experts ${ids[0]} to ${ids[ids.length - 1]}`, `${ids[0]} to ${ids[ids.length - 1]}`, ""] : [`${ids.length} experts`, ""];
+  return contiguous ? `experts ${ids[0]} to ${ids[ids.length - 1]}` : `${ids.length} experts`;
 }
 
 function animFeed(f, word) {
@@ -446,7 +470,7 @@ function cacheView(f) {
     const h = { l: f.h[i], e: f.h[i + 1], sent: f.h[i + 2] };
     h.st = status.get(h.l * topo.experts + h.e) || 0;
     // A hint brought the expert in when its call found it prefetched (2) or still loading (3).
-    h.load = (h.st === 2 || h.st === 3) && live.cacheRanks.has(ownerOf(h.e));
+    h.load = (h.st === 2 || h.st === 3) && live.cacheRanks.has(ownerOf(h.l, h.e));
     hints[h.sent].push(h);
     if (h.load)
     {
@@ -663,7 +687,7 @@ function drawFlowIn(W, H) {
   for (let r = 0; r < ranks; r++)
   {
     const ids = live.cols[r];
-    const range = ids.length && ids[ids.length - 1] - ids[0] === ids.length - 1 ? `experts ${ids[0]} to ${ids[ids.length - 1]}` : `${ids.length} experts`;
+    const range = rangeWords(ids, false);
     const options = [`rank ${r} · ${topo.ranks[r]} · ${range}`, `${topo.ranks[r]} · ${range}`, topo.ranks[r]];
     heads.push(options.find((t) => ctx.measureText(t).width <= maxBW - 16) || `rank ${r}`);
   }
@@ -786,9 +810,9 @@ function drawFlowIn(W, H) {
     }
   }
   const statusOf = (l, e) => (c && c.status ? c.status.get(l * topo.experts + e) || 0 : 0);
-  const dotOf = (e) => {
-    const r = ownerOf(e), b = boxes[r];
-    return { r, b, q: b.grid.at(live.colOf[e]), rad: Math.max(1.5, b.grid.s * 0.36) };
+  const dotOf = (l, e) => {
+    const r = ownerOf(l, e), b = boxes[r];
+    return { r, b, q: b.grid.at(live.colOf[l * topo.experts + e]), rad: Math.max(1.5, b.grid.s * 0.36) };
   };
   const LOAD0 = 0.35, LOAD1 = 0.95;
   if (c && c.ahead && cl < L)
@@ -798,7 +822,7 @@ function drawFlowIn(W, H) {
       const landed = cl > h.sent || (cl === h.sent && u >= LOAD1);
       if (cl < h.l && (landed || (cl === h.sent && u >= LOAD0)))
       {
-        const d = dotOf(h.e);
+        const d = dotOf(h.l, h.e);
         drawExpert(d.q.x, d.q.y, d.rad, rgbOf(d.r), landed && h.st === 2 ? "ready" : "loading", 0);
       }
     }
@@ -807,7 +831,7 @@ function drawFlowIn(W, H) {
   const sent = c && c.hints && cl < L ? c.hints[cl].slice(0, c.n > 1 ? 24 : 64) : [];
   for (const h of sent)
   {
-    const d = dotOf(h.e);
+    const d = dotOf(h.l, h.e);
     if (u < 0.45)
     {
       const at = pointAt([...outPath(d.r), d.q], ease(u / 0.45), 0);
@@ -828,9 +852,9 @@ function drawFlowIn(W, H) {
   const shown = picks.slice(0, c && c.n > 1 ? 48 : picks.length);
   for (const p of picks)
   {
-    const r = ownerOf(p.e), remote = r > 0;
+    const r = ownerOf(cl, p.e), remote = r > 0;
     const a0 = arriveOf(remote), b0 = 0.58, b1 = remote ? 0.97 : 0.85;
-    const b = boxes[r], q = b.grid.at(live.colOf[p.e]);
+    const b = boxes[r], q = b.grid.at(live.colOf[cl * topo.experts + p.e]);
     const rad = Math.max(1.5, b.grid.s * 0.36);
     const st = statusOf(cl, p.e);
     const waits = (st === 3 || st === 4) && b.drive;
@@ -855,8 +879,8 @@ function drawFlowIn(W, H) {
   }
   for (const p of shown)
   {
-    const r = ownerOf(p.e), remote = r > 0;
-    const q = boxes[r].grid.at(live.colOf[p.e]);
+    const r = ownerOf(cl, p.e), remote = r > 0;
+    const q = boxes[r].grid.at(live.colOf[cl * topo.experts + p.e]);
     const a0 = arriveOf(remote), b0 = 0.58, b1 = remote ? 0.97 : 0.85;
     let path = null, t = 0;
     if (u < a0)
@@ -1217,7 +1241,7 @@ function drawHeat(W, H) {
       total += p.c;
       if (l <= cl)
       {
-        done[ownerOf(p.e)] += p.c;
+        done[ownerOf(l, p.e)] += p.c;
       }
     }
   }
@@ -1246,8 +1270,7 @@ function drawHeat(W, H) {
   {
     const ids = live.cols[r];
     names.push([`rank ${r} · ${topo.ranks[r]}`, topo.ranks[r], `rank ${r}`]);
-    const contiguous = ids[ids.length - 1] - ids[0] === ids.length - 1;
-    ranges.push(contiguous ? [`experts ${ids[0]} to ${ids[ids.length - 1]}`, `${ids[0]} to ${ids[ids.length - 1]}`, ""] : [`${ids.length} experts`, ""]);
+    ranges.push(rangeWords(ids, true));
   }
   // Each row of labels takes the longest wording that fits every machine, so the machines read alike.
   const level = (f, lists) => {
@@ -1294,12 +1317,12 @@ function drawHeat(W, H) {
     const picks = c.layers[l], now = l === cl && c === mapAnim.cur;
     for (const p of picks)
     {
-      const r = ownerOf(p.e);
+      const r = ownerOf(l, p.e);
       if (bands[r] === undefined)
       {
         continue;
       }
-      const at = cellAt(r, live.colOf[p.e]);
+      const at = cellAt(r, live.colOf[l * topo.experts + p.e]);
       const cx = bands[r] + at.x, cy = rowY(l) + at.y;
       const sw = Math.max(cw, 1.5), sh = Math.max(ch, 1.5);
       ctx.fillStyle = `rgba(${rankRgb(r)}, ${now ? 1 : 0.45})`; // One shade for every expert that ran, however many of a prompt's tokens chose it

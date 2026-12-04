@@ -184,6 +184,10 @@ pub fn decodeChunk(pkt: *const Packet, out: []f32) error{BadPayload}!usize {
 /// `expert` counts the experts listed, and the payload holds their ids.
 pub const flag_prefetch: u16 = 1 << 6;
 
+/// Bit 7 of `flags` (TASK-56): the last call of this layer the router sends this rank,
+/// so the rank runs the layer's calls in one job however they arrive in time.
+pub const flag_last: u16 = 1 << 7;
+
 pub fn isPrefetch(h: Header) bool
 {
     return h.flags & flag_prefetch != 0;
@@ -232,7 +236,7 @@ pub fn decodePayload(pkt: *const Packet, out: []f32) error{BadPayload}!void {
 
 fn decodeInto(pkt: *const Packet, out: []f32) error{BadPayload}!void {
     const enc = encodingOf(pkt.header);
-    if (pkt.header.flags >> 6 != 0 or pkt.header.payload_len != out.len * enc.bytesPer() or out.len > enc.maxValues()) return error.BadPayload;
+    if (pkt.header.flags & ~(@as(u16, 0x3F) | flag_last) != 0 or pkt.header.payload_len != out.len * enc.bytesPer() or out.len > enc.maxValues()) return error.BadPayload;
     switch (enc) {
         .f32 => for (out, 0..) |*o, i| {
             o.* = @bitCast(std.mem.readInt(u32, pkt.payload[i * 4 ..][0..4], .little));

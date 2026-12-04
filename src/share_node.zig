@@ -10,6 +10,7 @@ const mf = @import("model_file.zig");
 const loader = @import("loader.zig");
 const proc = @import("proc.zig");
 const plat = @import("plat.zig");
+const placement = @import("placement.zig");
 
 /// One file of a model as the planner sees it.
 pub const PlanFile = struct {
@@ -70,12 +71,27 @@ fn mergeRuns(runs: *std.ArrayList(Run)) void
 
 /// Splits `m`'s bytes among `ranks` ranks. Rank r > 0 gets its experts' bytes and
 /// every header and small file; rank 0 (the router) gets every other byte, so each
-/// byte of a relayed file has exactly one holder in the relay.
-pub fn plan(a: std.mem.Allocator, files: []const PlanFile, m: loader.Model, ranks: u16) !Plan
+/// byte of a relayed file has exactly one holder in the relay. `owner` gives each
+/// (layer, expert)'s rank (TASK-56); without it, the even split by expert index.
+pub fn plan(a: std.mem.Allocator, files: []const PlanFile, m: loader.Model, ranks: u16, owner: ?[]const u8) !Plan
 {
     if (ranks == 0 or ranks > 64)
     {
         return error.BadRanks;
+    }
+    if (owner) |o|
+    {
+        if (o.len != m.layers * m.experts)
+        {
+            return error.BadOwners;
+        }
+        for (o) |r|
+        {
+            if (r >= ranks)
+            {
+                return error.BadOwners;
+            }
+        }
     }
     // Expert runs by rank and file.
     const runs = try a.alloc([]std.ArrayList(Run), ranks);
@@ -86,7 +102,7 @@ pub fn plan(a: std.mem.Allocator, files: []const PlanFile, m: loader.Model, rank
     }
     for (m.weights) |w|
     {
-        const r = ownerOf(w.expert, m.experts, ranks);
+        const r = if (owner) |o| o[w.layer * m.experts + w.expert] else ownerOf(w.expert, m.experts, ranks);
         for (w.parts) |part|
         {
             if (part.len == 0)
@@ -251,6 +267,8 @@ pub const Command = struct {
     source: []const u8 = "hf",
     files: []const struct { name: []const u8, path: []const u8, bytes: u64, hash: []const u8 },
     pieces: []const [3]u64,
+    /// The placement's owner of each (layer, expert), as `placement.encodeOwners` writes them (TASK-56).
+    owners: []const u8 = "",
 };
 
 pub const Phase = enum(u8) { fetching, fetched, checking, checked, sealing, verified, failed };
@@ -327,6 +345,13 @@ pub const Job = struct {
         {
             return error.BadCommand;
         }
+        for (cmd.owners) |ch|
+        {
+            if (ch < '0' or ch - '0' >= cmd.ranks)
+            {
+                return error.BadCommand;
+            }
+        }
         self.models = try a.dupe(u8, models);
         self.folder = cmd.folder;
         self.source = cmd.source;
@@ -367,7 +392,7 @@ pub const Job = struct {
             p.* = .{ .file = @intCast(c[0]), .offset = c[1], .len = c[2] };
             self.total += c[2];
         }
-        self.rec = .{ .model = try a.dupe(u8, cmd.model), .repo = try a.dupe(u8, cmd.repo), .revision = try a.dupe(u8, cmd.revision), .rank = cmd.rank, .ranks = cmd.ranks, .files = files, .pieces = pieces, .state = .fetching };
+        self.rec = .{ .model = try a.dupe(u8, cmd.model), .repo = try a.dupe(u8, cmd.repo), .revision = try a.dupe(u8, cmd.revision), .rank = cmd.rank, .ranks = cmd.ranks, .files = files, .pieces = pieces, .state = .fetching, .owners = cmd.owners };
         self.got = try a.alloc(u64, pieces.len);
         @memset(self.got, 0);
         // The record comes first, so the indexer leaves the files alone while they fill.
@@ -720,11 +745,18 @@ pub const Job = struct {
         defer file.close();
         var st = try mf.openModel(gpa, path, file, null);
         defer st.deinit(gpa);
-        const owner = try gpa.alloc(u8, st.model.experts);
+        const owner = if (self.rec.owners.len > 0) try placement.decodeOwners(gpa, self.rec.owners, self.rec.ranks) else try gpa.alloc(u8, st.model.experts);
         defer gpa.free(owner);
-        for (owner, 0..) |*o, e|
+        if (self.rec.owners.len == 0)
         {
-            o.* = @intCast(ownerOf(e, st.model.experts, self.rec.ranks));
+            for (owner, 0..) |*o, e|
+            {
+                o.* = @intCast(ownerOf(e, st.model.experts, self.rec.ranks));
+            }
+        }
+        else if (owner.len != st.model.layers * st.model.experts)
+        {
+            return error.BadOwners;
         }
         _ = try mf.writeIndex(gpa, path, file, st.model, null, .{ .owner = owner, .rank = @intCast(self.rec.rank) });
         self.rec.state = .verified;
@@ -808,7 +840,7 @@ test "a share plan gives each byte of a file one holder, and each rank its exper
         .{ .base = 0, .bytes = 1000 + 24 * 100 + 50, .header = 1000, .relay = true },
         .{ .base = null, .bytes = 30, .header = 0, .relay = false },
     };
-    const p = try plan(a, &files, m, 2);
+    const p = try plan(a, &files, m, 2, null);
     // Rank 1 owns experts 2 and 3: six runs of 200 bytes, the header, and the small file.
     var r1: u64 = 0;
     for (p.pieces[1]) |pc|
@@ -841,6 +873,32 @@ test "a share plan gives each byte of a file one holder, and each rank its exper
     try std.testing.expectEqual(@as(usize, 13), p.relay[0].len);
     try std.testing.expectEqual(@as(usize, 0), p.relay[1].len);
     try std.testing.expectEqual(@as(u16, 1), ownerOf(3, 4, 2));
+}
+
+test "a share plan follows owners that change by layer" {
+    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const m = try loader.Model.alloc(a, 2, 4, 8, 8);
+    for (m.weights, 0..) |*w, i|
+    {
+        w.* = .{ .layer = @intCast(i / 12), .proj = .gate, .expert = @intCast(i % 4), .rows = 1, .cols = 1, .layout = .gguf, .format = .f32, .parts = .{ .{ .offset = 1000 + i * 100, .len = 100 }, .{}, .{} } };
+    }
+    const files = [_]PlanFile{.{ .base = 0, .bytes = 1000 + 24 * 100, .header = 1000, .relay = true }};
+    // Layer 0: rank 1 owns expert 0; layer 1: experts 1 to 3.
+    const owner = [_]u8{ 1, 0, 0, 0, 0, 1, 1, 1 };
+    const p = try plan(a, &files, m, 2, &owner);
+    var r1: u64 = 0;
+    for (p.pieces[1]) |pc|
+    {
+        r1 += pc.len;
+    }
+    try std.testing.expectEqual(@as(u64, 1000 + 4 * 3 * 100), r1);
+    try std.testing.expectError(error.BadOwners, plan(a, &files, m, 2, owner[0..4]));
+    const text = try placement.encodeOwners(a, &owner);
+    try std.testing.expectEqualStrings("10000111", text);
+    try std.testing.expectEqualSlices(u8, &owner, try placement.decodeOwners(a, text, 2));
+    try std.testing.expectError(error.BadOwners, placement.decodeOwners(a, "102", 2));
 }
 
 test "a node refuses a share command that names a path, and keeps its strings once the link buffer is reused" {

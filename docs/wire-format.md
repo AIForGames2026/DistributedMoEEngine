@@ -15,7 +15,7 @@ One packet carries one token's hidden state to one expert (dispatch) or one expe
 | `0x0010` | 2 | `src_rank` | `u16` | Sending node |
 | `0x0012` | 2 | `layer` | `u16` | Target layer |
 | `0x0014` | 2 | `expert` | `u16` | Target expert (global index) |
-| `0x0016` | 2 | `flags` | `u16` | Payload encoding (bits 0 to 1) and chunk (bits 2 to 5); see below. 0 means the default: FP8, one packet |
+| `0x0016` | 2 | `flags` | `u16` | Payload encoding (bits 0 to 1), chunk (bits 2 to 5), prefetch hint (bit 6) and last call of a layer (bit 7); see below. 0 means the default: FP8, one packet |
 | `0x0018` | 4 | `gate_weight` | `f32` | Top-k gate weight, applied on combine |
 | `0x001C` | 4 | `payload_len` | `u32` | Valid bytes in `payload` |
 | `0x0020` | 7,168 | `payload` | `fp8_e4m3[7168]` | Hidden state; unused tail bytes are zero |
@@ -48,6 +48,10 @@ The packet layout is unchanged; `flags`, reserved until now, says how `payload` 
 ### Prefetch hints (`flags` bit 6, added Nov 10 for TASK-11)
 
 A dispatch packet with bit 6 set tells the receiving process which of its experts the sender's lookahead predictor expects a later layer to use, so it can start loading them. `token_id` numbers the sender's forward pass, `layer` is the layer the hint is for, `expert` is how many experts are listed, and the payload holds their ids as little-endian `u16` (`payload_len` = 2 x count). The receiver sends nothing back. A hint never changes which experts run, and a packet with bit 6 set never decodes as a hidden state. The code is in `src/wire.zig` (`beginPrefetch`, `addPrefetch`, `prefetchCount`).
+
+### Last call of a layer (`flags` bit 7, added Dec 4 for TASK-56)
+
+The router sets bit 7 on every packet of the last expert call it sends a process for one layer. An expert process that has seen the bit runs a layer's gathered calls when that call arrives, never on a pause. That way an expert's calls always run in one GPU job and give the same bits however the packets are spaced in time (a cache load can pause the sender). A process whose router never sets it keeps running gathered calls after 200 µs without a packet. The bit does not change how the payload decodes.
 
 ## Immediate data (32 bits)
 

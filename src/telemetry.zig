@@ -24,6 +24,7 @@ const std = @import("std");
 const sock = @import("sock.zig");
 const plat = @import("plat.zig");
 const olmoe = @import("olmoe.zig");
+const placement = @import("placement.zig");
 
 /// The most processes a run has (TASK-33), as the transport's 6-bit rank allows.
 pub const max_ranks = 64;
@@ -182,6 +183,10 @@ pub const Tap = struct {
     active: bool = false,
     step_t0: u64 = 0,
     next_seq: u64 = 0,
+    /// Calls per (layer, expert) since the counts began, kept for the placement planner (TASK-56).
+    use: ?[]u64 = null,
+    use_path: ?[:0]const u8 = null,
+    use_saved_ns: u64 = 0,
 
     pub fn init(gpa: std.mem.Allocator, inner: olmoe.Moe, top_k: usize, feed: *Feed, probe: Probe, clock: *const fn () u64) !Tap
     {
@@ -233,6 +238,17 @@ pub const Tap = struct {
     fn run(ctx: *anyopaque, layer: usize, x: []const f32, n: usize, idx: []const u32, w: []const f32, out: []f32) anyerror!void
     {
         const self: *Tap = @ptrCast(@alignCast(ctx));
+        if (self.use) |use|
+        {
+            const urow = use[layer * self.feed.experts ..][0..self.feed.experts];
+            for (idx[0 .. n * self.top_k]) |e|
+            {
+                if (e != olmoe.Capacity.skip)
+                {
+                    urow[e] += 1;
+                }
+            }
+        }
         if (!self.active)
         {
             return self.inner.run(self.inner.ctx, layer, x, n, idx, w, out);
@@ -291,6 +307,7 @@ pub const Tap = struct {
     /// Called after each engine step of `tokens` tokens; publishes it if it was counted.
     pub fn endStep(self: *Tap, tokens: usize) void
     {
+        self.saveUse(false);
         if (!self.active)
         {
             return;
@@ -324,6 +341,28 @@ pub const Tap = struct {
             sample(self.probe.ctx.?, &s.counters);
         }
         f.head.store(h + 1, .release);
+    }
+
+    /// Writes the use counts every 30 s, or now when `force`.
+    pub fn saveUse(self: *Tap, force: bool) void
+    {
+        const use = self.use orelse return;
+        const path = self.use_path orelse return;
+        const now = self.clock();
+        if (!force and now - self.use_saved_ns < 30 * std.time.ns_per_s)
+        {
+            return;
+        }
+        self.use_saved_ns = now;
+        var out: std.Io.Writer.Allocating = .init(std.heap.c_allocator);
+        defer out.deinit();
+        placement.writeUse(&out.writer, use, self.feed.layers, self.feed.experts) catch return;
+        var buf: [1024]u8 = undefined;
+        const tmp = std.fmt.bufPrintSentinel(&buf, "{s}.tmp", .{path}, 0) catch return;
+        if (!plat.replaceFile(tmp, path, out.written()))
+        {
+            std.debug.print("telemetry: cannot write the use counts to {s}\n", .{path});
+        }
     }
 };
 

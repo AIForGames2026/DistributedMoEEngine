@@ -1,0 +1,8 @@
+running olmoe-1b-7b-0924-instruct-q8_0.gguf is loaded on 2 processes
+{"policy": "tiered", "use": true, "ranks": [{"name": "", "room_mb": [3072, 1024], "rtt_ms": 0.0, "vram": [481, 3066], "ram": [160, 1020], "nvme": [0, 0], "hdd": [0, 0]}, {"name": "spark", "room_mb": [2048, 0], "rtt_ms": 0.002, "vram": [257, 1638], "ram": [0, 0], "nvme": [126, 803], "hdd": [0, 0]}]}
+load: non-expert weights and 641 of 1024 experts held (160 in the RAM tier), 4.80 GB in 30.30 s, expert CRC32C OK
+tcp: 1.07 GB of RAM-tier experts read by the GPU in place
+tcp: 3.21 GB of host copies of VRAM-tier experts given back
+tcp: request 1: 26 prompt tokens (0 reused), 32 generated in 21.98 s, first token 3931 ms, 1.7 tokens/s decoding, finish length
+load: 257 of 1024 experts held, 1.72 GB in 1.50 s, expert CRC32C OK
+expert: expert cache: 64 slots (0.43 GB), 2 loader threads, 3 experts of layers below 1 loaded and kept in 0.03 s; cached experts run on the GPU

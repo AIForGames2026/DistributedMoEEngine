@@ -144,6 +144,9 @@ pub const Record = struct {
     files: []FileEntry,
     pieces: []Piece,
     state: State,
+    /// The owner of each (layer, expert) the share was made for (TASK-56), as `placement.encodeOwners`
+    /// writes them; empty in older records, made for the even split.
+    owners: []const u8 = "",
 
     pub fn parse(a: std.mem.Allocator, text: []const u8) !Record
     {
@@ -203,6 +206,10 @@ pub const Record = struct {
                 }
                 try pieces.append(a, p);
             }
+            else if (std.mem.eql(u8, key, "owners"))
+            {
+                r.owners = w.next() orelse return error.BadRecord;
+            }
             else if (std.mem.eql(u8, key, "state"))
             {
                 r.state = std.meta.stringToEnum(State, w.next() orelse "") orelse return error.BadRecord;
@@ -242,6 +249,10 @@ pub const Record = struct {
             {
                 try w.writeAll("-\n");
             }
+        }
+        if (self.owners.len > 0)
+        {
+            try w.print("owners {s}\n", .{self.owners});
         }
         try w.print("state {t}\n", .{self.state});
     }

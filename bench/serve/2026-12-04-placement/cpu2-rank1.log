@@ -1,0 +1,5 @@
+expert: listening on port 47470
+load: 512 of 1024 experts held (336 in the RAM tier), 3.43 GB in 42.53 s, expert CRC32C OK
+expert: rank 1 serving, resident memory 3449 MB
+expert: rank 1 ran 18613 expert FFNs for rank 0, 1291 us each on average (max 4041 us), 24.02 s in all; resident memory 3451 MB
+expert: heap: 77 allocations, 77 frees, peak 13.2 MB, 0 bytes still allocated at exit (balanced)

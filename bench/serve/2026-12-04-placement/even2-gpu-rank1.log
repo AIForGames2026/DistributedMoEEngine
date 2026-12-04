@@ -1,0 +1,6 @@
+expert: listening on port 47470
+load: 512 of 1024 experts held, 3.42 GB in 30.55 s, expert CRC32C OK
+gpu: NVIDIA GeForce RTX 5070 Ti (compute 12.0), weights copied to device memory (3.42 GB in 0.77 s)
+expert: rank 1 serving (calls gathered and run grouped by expert on the GPU), resident memory 3598 MB
+expert: rank 1 ran 17411 expert FFNs for rank 0 in 431 grouped jobs, 544 us each on average (max 4166 us), 0.23 s in all; resident memory 3601 MB; 0 non-finite GPU outputs replaced by the CPU's
+expert: heap: 69 allocations, 69 frees, peak 25.8 MB, 0 bytes still allocated at exit (balanced)

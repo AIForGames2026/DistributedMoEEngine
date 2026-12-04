@@ -1,0 +1,10 @@
+expert: listening on port 47470
+load: 336 of 1024 experts held (160 in the RAM tier), 2.25 GB in 32.43 s, expert CRC32C OK
+gpu: NVIDIA GeForce RTX 5070 Ti (compute 12.0), weights copied to device memory (1.18 GB in 0.36 s)
+expert: 1.07 GB of RAM-tier experts read by the GPU in place
+expert: 1.17 GB of host copies of VRAM-tier experts given back
+expert: expert cache: 64 slots (0.43 GB), 2 loader threads, 11 experts of layers below 1 loaded and kept in 0.84 s; cached experts run on the GPU
+expert: rank 1 serving (calls gathered and run grouped by expert on the GPU), resident memory 1681 MB
+expert: rank 1 ran 18613 expert FFNs for rank 0 in 432 grouped jobs, 107695 us each on average (max 999742 us), 46.52 s in all; resident memory 1684 MB; 0 non-finite GPU outputs replaced by the CPU's
+expert: expert cache: 1041 expert calls: 47.6% already loaded, 0.0% loaded by a hint in time, 0.0% hinted but still loading, 52.4% missed; 6106 calls set aside while others ran; 42295.0 ms with nothing to run but loads; 556 loads (0 for hints, 3.72 GB, 152.42 ms each); 0 hinted experts evicted unused; 0 hints dropped as stale, 0 for a full queue
+expert: heap: 111 allocations, 111 frees, peak 26.1 MB, 0 bytes still allocated at exit (balanced)

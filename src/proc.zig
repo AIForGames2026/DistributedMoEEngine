@@ -848,3 +848,170 @@ test "a child's exit code and log are collected" {
     long.stop(2000);
     try std.testing.expectEqual(@as(?u8, 128 + 15), long.exit);
 }
+
+/// What a node can give for experts, by tier (TASK-56).
+pub const Tiers = struct {
+    /// The first NVIDIA GPU's memory, if NVML reports it.
+    vram_total_mb: u64 = 0,
+    vram_free_mb: u64 = 0,
+    /// The GPU reads host memory in place (GB10): its memory is the RAM's.
+    unified: bool = false,
+    /// Free space where the models folder is, and the kind of drive.
+    disk_free_mb: u64 = 0,
+    hdd: bool = false,
+};
+
+const NvmlMemory = extern struct { total: u64, free: u64, used: u64 };
+
+/// The first NVIDIA GPU's memory from NVML, the driver's own library; null without one.
+/// A GPU that shares host memory (GB10) reports none, so it counts as unified.
+fn nvmlMemory() ?NvmlMemory
+{
+    const Init = *const fn () callconv(.c) c_int;
+    const Handle = *const fn (u32, *?*anyopaque) callconv(.c) c_int;
+    const Mem = *const fn (?*anyopaque, *NvmlMemory) callconv(.c) c_int;
+    var init: Init = undefined;
+    var handle: Handle = undefined;
+    var mem: Mem = undefined;
+    var shutdown: Init = undefined;
+    if (is_windows)
+    {
+        const lib = win32.LoadLibraryW(std.unicode.utf8ToUtf16LeStringLiteral("C:\\Windows\\System32\\nvml.dll")) orelse return null;
+        init = @ptrCast(win32.GetProcAddress(lib, "nvmlInit_v2") orelse return null);
+        handle = @ptrCast(win32.GetProcAddress(lib, "nvmlDeviceGetHandleByIndex_v2") orelse return null);
+        mem = @ptrCast(win32.GetProcAddress(lib, "nvmlDeviceGetMemoryInfo") orelse return null);
+        shutdown = @ptrCast(win32.GetProcAddress(lib, "nvmlShutdown") orelse return null);
+    }
+    else
+    {
+        var lib = std.DynLib.open("libnvidia-ml.so.1") catch return null;
+        init = lib.lookup(Init, "nvmlInit_v2") orelse return null;
+        handle = lib.lookup(Handle, "nvmlDeviceGetHandleByIndex_v2") orelse return null;
+        mem = lib.lookup(Mem, "nvmlDeviceGetMemoryInfo") orelse return null;
+        shutdown = lib.lookup(Init, "nvmlShutdown") orelse return null;
+    }
+    if (init() != 0)
+    {
+        return null;
+    }
+    defer _ = shutdown();
+    var dev: ?*anyopaque = null;
+    if (handle(0, &dev) != 0)
+    {
+        return null;
+    }
+    var m: NvmlMemory = undefined;
+    if (mem(dev, &m) != 0)
+    {
+        return .{ .total = 0, .free = 0, .used = 0 };
+    }
+    return m;
+}
+
+const Statvfs = extern struct { bsize: c_ulong, frsize: c_ulong, blocks: u64, bfree: u64, bavail: u64, rest: [16]u64 };
+extern "c" fn statvfs(path: [*:0]const u8, buf: *Statvfs) c_int;
+
+/// The node's tiers: its GPU's memory and the models folder's drive.
+pub fn tiers(a: std.mem.Allocator, models: []const u8) Tiers
+{
+    var t: Tiers = .{};
+    if (nvmlMemory()) |m|
+    {
+        t.vram_total_mb = m.total >> 20;
+        t.vram_free_mb = m.free >> 20;
+        t.unified = m.total == 0;
+    }
+    if (is_windows)
+    {
+        var wide: [1024:0]u16 = undefined;
+        if (win32.widePath(models, &wide)) |w|
+        {
+            var avail: u64 = 0;
+            if (win32.GetDiskFreeSpaceExW(w, &avail, null, null) != 0)
+            {
+                t.disk_free_mb = avail >> 20;
+            }
+        }
+        t.hdd = seekPenalty(models);
+        return t;
+    }
+    const z = a.dupeSentinel(u8, models, 0) catch return t;
+    defer a.free(z);
+    var st: Statvfs = undefined;
+    if (statvfs(z, &st) == 0)
+    {
+        t.disk_free_mb = (st.bavail * st.frsize) >> 20;
+    }
+    t.hdd = rotational(a, z);
+    return t;
+}
+
+/// Windows: whether the volume holding `dir` (a drive-letter path) reports a seek penalty, as a spinning disk does.
+fn seekPenalty(dir: []const u8) bool
+{
+    if (!is_windows or dir.len < 2 or dir[1] != ':')
+    {
+        return false;
+    }
+    var name = std.unicode.utf8ToUtf16LeStringLiteral("\\\\.\\C:").*;
+    name[4] = std.ascii.toUpper(dir[0]);
+    const h = win32.CreateFileW(&name, 0, win32.FILE_SHARE_READ | 0x2, null, win32.OPEN_EXISTING, 0, null);
+    if (h == win32.INVALID_HANDLE_VALUE)
+    {
+        return false;
+    }
+    defer _ = win32.CloseHandle(h);
+    // STORAGE_PROPERTY_QUERY for StorageDeviceSeekPenaltyProperty (7), a standard query.
+    const query = [3]u32{ 7, 0, 0 };
+    var out: [3]u32 = @splat(0);
+    var got: win32.DWORD = 0;
+    if (win32.DeviceIoControl(h, win32.IOCTL_STORAGE_QUERY_PROPERTY, &query, @sizeOf(@TypeOf(query)), &out, @sizeOf(@TypeOf(out)), &got, null) == 0 or got < 9)
+    {
+        return false;
+    }
+    return out[2] & 0xFF != 0;
+}
+
+/// Linux: whether the block device under `dir` spins, from the longest matching mount and sysfs.
+fn rotational(a: std.mem.Allocator, dir: [:0]const u8) bool
+{
+    var real: [4096]u8 = undefined;
+    const path = std.mem.sliceTo(c.realpath(dir, &real) orelse return false, 0);
+    const mounts = readSmall(a, "/proc/mounts") orelse return false;
+    defer a.free(mounts);
+    var best: usize = 0;
+    var dev: []const u8 = "";
+    var it = std.mem.splitScalar(u8, mounts, '\n');
+    while (it.next()) |line|
+    {
+        var f = std.mem.tokenizeScalar(u8, line, ' ');
+        const d = f.next() orelse continue;
+        const at = f.next() orelse continue;
+        const under = std.mem.eql(u8, at, "/") or (std.mem.startsWith(u8, path, at) and (path.len == at.len or path[at.len] == '/'));
+        if (under and at.len >= best and std.mem.startsWith(u8, d, "/dev/"))
+        {
+            best = at.len;
+            dev = d["/dev/".len..];
+        }
+    }
+    if (dev.len == 0 or std.mem.startsWith(u8, dev, "nvme"))
+    {
+        return false;
+    }
+    // A partition's queue is its disk's.
+    for ([_][]const u8{ "", "/.." }) |up|
+    {
+        const p = std.fmt.allocPrint(a, "/sys/class/block/{s}{s}/queue/rotational", .{ dev, up }) catch return false;
+        defer a.free(p);
+        const text = readSmall(a, p) orelse continue;
+        defer a.free(text);
+        return text.len > 0 and text[0] == '1';
+    }
+    return false;
+}
+
+test "a node reports the free space of its models folder" {
+    const t = tiers(std.testing.allocator, ".");
+    try std.testing.expect(t.disk_free_mb > 0);
+    try std.testing.expect(t.vram_free_mb <= t.vram_total_mb);
+}

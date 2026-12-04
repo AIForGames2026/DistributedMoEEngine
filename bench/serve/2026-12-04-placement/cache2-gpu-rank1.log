@@ -1,0 +1,7 @@
+expert: listening on port 47470
+load: 0 of 1024 experts held, 0.00 GB in 0.01 s, expert CRC32C OK
+expert: expert cache: 64 slots (0.43 GB), 2 loader threads, 32 experts of layers below 1 loaded and kept in 4.47 s; cached experts run on the GPU
+expert: rank 1 serving (calls gathered and run grouped by expert on the GPU), resident memory 605 MB
+expert: rank 1 ran 17411 expert FFNs for rank 0 in 442 grouped jobs, 276165 us each on average (max 1299748 us), 122.07 s in all; resident memory 608 MB; 0 non-finite GPU outputs replaced by the CPU's
+expert: expert cache: 3036 expert calls: 12.6% already loaded, 0.0% loaded by a hint in time, 0.0% hinted but still loading, 87.4% missed; 14794 calls set aside while others ran; 115075.2 ms with nothing to run but loads; 2685 loads (0 for hints, 17.95 GB, 86.52 ms each); 0 hinted experts evicted unused; 0 hints dropped as stale, 0 for a full queue
+expert: heap: 72 allocations, 72 frees, peak 26.1 MB, 0 bytes still allocated at exit (balanced)

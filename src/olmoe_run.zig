@@ -84,6 +84,8 @@ const plat = @import("plat.zig");
 const Arena = @import("arena.zig").Arena;
 const ExpertCache = @import("expert_cache.zig").ExpertCache;
 const split = @import("split.zig");
+const placement = @import("placement.zig");
+const proc_util = @import("proc.zig");
 const dashboard = @import("dashboard.zig");
 const node_agent = @import("node_agent.zig");
 const Experts = split.Experts;
@@ -109,6 +111,15 @@ const gpu =if (build_options.gpu) @import("gpu.zig") else struct {
     {
         return false;
     }
+    fn mapHost(_: []u8) !void {}
+    fn copiesToDevice() bool
+    {
+        return false;
+    }
+    fn onDevice(_: olmoe.Expert) bool
+    {
+        return false;
+    }
     fn stop() void {}
     fn systemBytes() u64
     {
@@ -117,6 +128,8 @@ const gpu =if (build_options.gpu) @import("gpu.zig") else struct {
 };
 
 const max_experts = 1024;
+/// Expert-cache slots when a placement streams experts but `--cache` does not say (TASK-56).
+const default_cache_slots = 64;
 
 /// `--yarn F` (TASK-12): YaRN rope scaling by F over Qwen3's 32,768 native positions.
 var yarn_factor: f32 = 0;
@@ -160,6 +173,7 @@ const Options = struct {
     ctx: usize = 4096,
     reuse: bool = true,
     record: ?[]const u8 = null,
+    use_file: ?[]const u8 = null,
     capacity: f32 = 0,
     expert_capacity: f32 = 0,
     max_step: usize = Experts.default_max_tokens,
@@ -257,6 +271,8 @@ pub fn main(init: std.process.Init) !void {
             \\         --tracker IP[:PORT]  --advertise IP  (a router with --tracker needs no --host; --ranks N waits for N-1 experts)
             \\         --serve [IP:]PORT  --ctx N  --no-reuse  (an OpenAI-compatible server instead of --golden)
             \\         --record FILE  (rank 0 records every step for the page to replay)
+            \\         --placement FILE  (tfplace 1: each (layer, expert)'s rank and tier, vram|ram|nvme|hdd; TASK-56)
+            \\         --use-file FILE  (rank 0 adds every expert call to FILE's counts, saved every 30 s; TASK-56)
             \\         --capacity C  --expert-capacity C  --max-step N  --memory-budget MB  --spike F  (TASK-17)
             \\         --kv-format f32|bf16|fp8|bf16_fp8  (TASK-27; f32 by default)
             \\
@@ -265,17 +281,18 @@ pub fn main(init: std.process.Init) !void {
     };
     const mode = opts.mode;
     if (std.mem.eql(u8, mode, "local")) {
-        var all: [max_experts]bool = @splat(true);
         if (opts.gpu) try gpu.open();
         defer if (opts.gpu) gpu.stop();
-        var l = try Loaded.init(gpa, opts.model, &all, true, opts.cache == 0);
+        var lay = try rankLayout(gpa, opts, 0, true);
+        defer lay.deinit(gpa);
+        var l = try Loaded.init(gpa, opts.model, lay.vram, lay.ram, true);
         defer l.deinit(gpa);
-        if (opts.gpu) try gpu.map(l.weightRegion());
+        try mapTiers(&l, opts, "local");
         heap_label = "local";
-        var experts: Experts = .{ .local = &l.local, .max_tokens = opts.max_step };
+        var experts: Experts = .{ .local = &l.local, .max_tokens = opts.max_step, .cpu_copies = l.released == 0 };
         try experts.alloc(gpa);
         defer experts.free(gpa);
-        const box = if (opts.cache > 0) try CacheBox.open(gpa, opts, &l, &all, "local") else null;
+        const box = if (lay.streams()) try CacheBox.open(gpa, opts, &l, lay.streamed, "local") else null;
         defer if (box) |b| b.close(gpa);
         if (box) |b|
         {
@@ -283,7 +300,9 @@ pub fn main(init: std.process.Init) !void {
             phase_cache = b.cache;
         }
         var la: olmoe.Lookahead = .{ .horizon = opts.lookahead, .extra = opts.extra, .mispredict = opts.mispredict };
-        var moe = if (box != null) experts.moe() else l.local.moe();
+        // A placement's tiers run through `Experts`, which takes held experts first and streams the rest.
+        const tiered = box != null or opts.placement != null;
+        var moe = if (tiered) experts.moe() else l.local.moe();
         if (opts.lookahead > 0)
         {
             moe.ahead = &la;
@@ -296,11 +315,10 @@ pub fn main(init: std.process.Init) !void {
         try armBudget(opts, "local");
         var host_buf: [64]u8 = undefined;
         const host = hostName(&host_buf);
-        const nobody: [max_experts]u8 = @splat(0);
         const live: Live = .{
-            .owner = nobody[0..l.cfg.experts],
+            .owner = lay.place.owner,
             .ranks = &.{host},
-            .probe = if (box) |b| .{ .ctx = b.cache, .sample = sampleCache } else .{ .ctx = &l.local, .sample = sampleLocal },
+            .probe = if (tiered) .{ .ctx = &experts, .sample = sampleExperts } else .{ .ctx = &l.local, .sample = sampleLocal },
             .cache = if (box) |b| b.cache else null,
         };
         const tel = try openTelemetry(gpa, l.cfg, moe, opts, "local", live);
@@ -470,6 +488,8 @@ fn parseArgs(init: std.process.Init) !Options {
             opts.serve = value;
         } else if (std.mem.eql(u8, arg, "--record")) {
             opts.record = value;
+        } else if (std.mem.eql(u8, arg, "--use-file")) {
+            opts.use_file = value;
         } else if (std.mem.eql(u8, arg, "--capacity")) {
             opts.capacity = try std.fmt.parseFloat(f32, value);
             if (!(opts.capacity > 0))
@@ -575,7 +595,7 @@ fn parsePeer(text: [:0]const u8, rdma_default: bool) !PeerAddr
 /// ranks the manifest names, else 2.
 fn rankCount(opts: Options, manifest: ?[]const u8) !usize
 {
-    const n = if (opts.ranks) |r| r else if (opts.peers.len > 0) opts.peers.len + 1 else if (manifest) |m| @max(2, try split.placementRanks(m)) else 2;
+    const n = if (opts.ranks) |r| r else if (opts.peers.len > 0) opts.peers.len + 1 else if (manifest) |m| @max(2, try placement.Placement.ranksOf(m)) else 2;
     if (n > split.max_ranks)
     {
         return error.TooManyRanks;
@@ -591,20 +611,123 @@ fn ranksOf(gpa: std.mem.Allocator, opts: Options) !usize
     return rankCount(opts, text);
 }
 
-/// Which rank owns each expert (`owner[e]`), from `--placement` or split evenly.
-/// Returns the number of ranks.
-fn readPlacement(gpa: std.mem.Allocator, opts: Options, experts: usize, owner: []u8) !usize {
-    if (opts.placement) |path|
+/// One rank's part of the placement (TASK-56): which (layer, expert)s it owns, and how it holds each.
+const RankLayout = struct {
+    place: placement.Placement,
+    /// One entry per (layer, expert), all in one allocation.
+    owned: []bool,
+    /// In device memory with rank 0's other weights (in memory, on a rank without a GPU).
+    vram: []bool,
+    /// In host memory, read in place by a GPU.
+    ram: []bool,
+    /// Streamed from storage through the expert cache.
+    streamed: []bool,
+
+    fn deinit(self: *RankLayout, gpa: std.mem.Allocator) void
     {
-        const text = try mf.readWhole(gpa, path);
-        defer gpa.free(text);
-        const ranks = try rankCount(opts, text);
-        try split.parsePlacement(text, owner[0..experts], ranks);
-        return ranks;
+        gpa.free(self.owned.ptr[0 .. 4 * self.owned.len]);
+        self.place.deinit(gpa);
     }
-    const ranks = try rankCount(opts, null);
-    split.evenPlacement(owner[0..experts], ranks);
-    return ranks;
+
+    fn streams(self: RankLayout) bool
+    {
+        return std.mem.indexOfScalar(bool, self.streamed, true) != null;
+    }
+};
+
+/// Reads the model's shape and the placement (`--placement`, the tracker's, or an even
+/// split), and picks out `rank`'s experts. `--cache N` with a placement that streams
+/// nothing streams every expert the rank owns, as before TASK-56.
+fn rankLayout(gpa: std.mem.Allocator, opts: Options, rank: u8, local: bool) !RankLayout
+{
+    const file = try mf.File.open(opts.model);
+    defer file.close();
+    var state = try mf.openModel(gpa, opts.model, file, null);
+    defer state.deinit(gpa);
+    const layers = state.model.layers;
+    const experts = state.model.experts;
+    var place = blk: {
+        if (opts.swarm) |sw|
+        {
+            if (sw.peers[0].info.experts != experts)
+            {
+                std.debug.print("{s}: the expert processes announced {d} experts, but this model has {d}\n", .{ opts.mode, sw.peers[0].info.experts, experts });
+                return error.PlacementMismatch;
+            }
+            const p = try placement.Placement.alloc(gpa, sw.peers.len + 1, layers, experts);
+            for (p.owner, 0..) |*o, k|
+            {
+                o.* = sw.owner[k % experts];
+            }
+            break :blk p;
+        }
+        const text = if (opts.placement) |path| try mf.readWhole(gpa, path) else null;
+        defer if (text) |t| gpa.free(t);
+        const ranks = if (local) 1 else try rankCount(opts, text);
+        if (text) |t|
+        {
+            break :blk placement.Placement.parse(gpa, t, layers, experts, ranks) catch |err|
+            {
+                std.debug.print("{s}: {s} is not a placement for this model and {d} rank{s}: {t}\n", .{ opts.mode, opts.placement.?, ranks, if (ranks == 1) "" else "s", err });
+                return err;
+            };
+        }
+        break :blk try placement.Placement.even(gpa, ranks, layers, experts);
+    };
+    errdefer place.deinit(gpa);
+    if (rank >= place.ranks)
+    {
+        std.debug.print("{s}: this is rank {d}, but the run has {d} ranks (--ranks, --placement)\n", .{ opts.mode, rank, place.ranks });
+        return error.PlacementMismatch;
+    }
+    const n = place.owner.len;
+    const masks = try gpa.alloc(bool, 4 * n);
+    var lay: RankLayout = .{ .place = place, .owned = masks[0..n], .vram = masks[n .. 2 * n], .ram = masks[2 * n .. 3 * n], .streamed = masks[3 * n ..] };
+    var any_streamed = false;
+    for (place.owner, place.tier) |o, t|
+    {
+        any_streamed = any_streamed or (o == rank and t.streamed());
+    }
+    const stream_all = opts.cache > 0 and !any_streamed;
+    for (0..n) |k|
+    {
+        const mine = place.owner[k] == rank;
+        const t = place.tier[k];
+        lay.owned[k] = mine;
+        lay.streamed[k] = mine and (stream_all or t.streamed());
+        lay.ram[k] = mine and !lay.streamed[k] and t == .ram;
+        lay.vram[k] = mine and !lay.streamed[k] and t == .vram;
+    }
+    return lay;
+}
+
+/// Makes this rank's held experts readable by the GPU (TASK-56): rank 0's other weights
+/// and the VRAM tier copied to a discrete GPU (or used in place on GB10), the RAM tier
+/// read in place across the bus. With a placement, VRAM-tier experts the GPU reads
+/// from device memory give their host copies back.
+fn mapTiers(l: *Loaded, opts: Options, name: []const u8) !void
+{
+    if (!opts.gpu)
+    {
+        return;
+    }
+    if (l.weightRegion().len > 0)
+    {
+        try gpu.map(l.weightRegion());
+    }
+    if (l.ramRegion().len > 0)
+    {
+        try gpu.mapHost(l.ramRegion());
+        std.debug.print("{s}: {d:.2} GB of RAM-tier experts read by the GPU in place\n", .{ name, @as(f64, @floatFromInt(l.ramRegion().len)) / 1e9 });
+    }
+    if (opts.placement != null and opts.minutes == 0 and gpu.copiesToDevice())
+    {
+        l.releaseCopied();
+        if (l.released > 0)
+        {
+            std.debug.print("{s}: {d:.2} GB of host copies of VRAM-tier experts given back\n", .{ name, @as(f64, @floatFromInt(l.released)) / 1e9 });
+        }
+    }
 }
 
 /// The weights one rank needs, read in one plan through io_uring and checked
@@ -619,9 +742,15 @@ const Loaded = struct {
     weights: ?olmoe.Weights,
     local: olmoe.LocalExperts,
     heap: std.heap.ArenaAllocator,
+    /// The RAM tier's experts (TASK-56), read apart so a GPU can read them in place.
+    ram_plan: ?loader.Plan = null,
+    ram_arena: ?Arena = null,
+    /// Bytes of host copies given back after a copy to a discrete GPU.
+    released: u64 = 0,
 
-    /// With `resident` false, the owned experts are left to an expert cache.
-    fn init(gpa: std.mem.Allocator, path: [:0]const u8, owned: []const bool, base: bool, resident: bool) !Loaded {
+    /// Reads the `held` experts with rank 0's other weights (if `base`), and the `ram` ones
+    /// into their own region; the rest are left to an expert cache.
+    fn init(gpa: std.mem.Allocator, path: [:0]const u8, held: []const bool, ram: []const bool, base: bool) !Loaded {
         const file = try mf.File.open(path);
         errdefer file.close();
         var state = try mf.openModel(gpa, path, file, null);
@@ -637,7 +766,19 @@ const Loaded = struct {
 
         var selected: std.ArrayList(loader.ExpertWeight) = .empty;
         defer selected.deinit(gpa);
-        for (m.weights) |w| if (resident and owned[w.expert]) try selected.append(gpa, w);
+        var selected_ram: std.ArrayList(loader.ExpertWeight) = .empty;
+        defer selected_ram.deinit(gpa);
+        for (m.weights) |w|
+        {
+            if (olmoe.ownsKey(held, cfg, w.layer, w.expert))
+            {
+                try selected.append(gpa, w);
+            }
+            else if (olmoe.ownsKey(ram, cfg, w.layer, w.expert))
+            {
+                try selected_ram.append(gpa, w);
+            }
+        }
         var ranges: std.ArrayList(loader.Range) = .empty;
         defer ranges.deinit(gpa);
         if (base) {
@@ -676,30 +817,116 @@ const Loaded = struct {
         if (idx.file_bytes != file.bytes) return error.BadIndex;
         try idx.verify(plan, region, selected.items);
 
-        var owned_n: usize = 0;
-        for (owned[0..cfg.experts]) |o| owned_n += @intFromBool(o);
-        std.debug.print("load: {s}{d} of {d} experts{s}, {d:.2} GB in {d:.2} s, expert CRC32C OK\n", .{
-            if (base) "non-expert weights and " else "", owned_n, cfg.experts, if (resident) "" else " (through the expert cache)", @as(f64, @floatFromInt(plan.region_bytes)) / 1e9, @as(f64, @floatFromInt(t1 - t0)) / 1e9,
-        });
+        var ram_plan: ?loader.Plan = null;
+        errdefer if (ram_plan) |*p| p.deinit(gpa);
+        var ram_arena: ?Arena = null;
+        errdefer if (ram_arena) |*ra| ra.deinit();
+        var ram_bytes: u64 = 0;
+        if (selected_ram.items.len > 0)
+        {
+            ranges.clearRetainingCapacity();
+            for (selected_ram.items) |w|
+            {
+                for (w.parts) |r|
+                {
+                    if (r.len > 0)
+                    {
+                        try ranges.append(gpa, r);
+                    }
+                }
+            }
+            ram_plan = try loader.Plan.fromRanges(gpa, ranges.items, mf.alignment, mf.max_gap, file.bytes);
+            ram_bytes = ram_plan.?.region_bytes;
+            ram_arena = try Arena.init(@intCast(ram_bytes));
+            const ram_region = ram_arena.?.buf[0..@intCast(ram_bytes)];
+            _ = try mf.readPlan(path, file, ram_plan.?, ram_region);
+            try idx.verify(ram_plan.?, ram_region, selected_ram.items);
+        }
+        const t2 = mf.nowNs();
+
+        const keys = (cfg.layers - cfg.dense_layers) * cfg.experts;
+        const held_n = selected.items.len / 3;
+        const ram_n = selected_ram.items.len / 3;
+        std.debug.print("load: {s}{d} of {d} experts held", .{ if (base) "non-expert weights and " else "", held_n + ram_n, keys });
+        if (ram_n > 0)
+        {
+            std.debug.print(" ({d} in the RAM tier)", .{ram_n});
+        }
+        std.debug.print(", {d:.2} GB in {d:.2} s, expert CRC32C OK\n", .{ @as(f64, @floatFromInt(plan.region_bytes + ram_bytes)) / 1e9, @as(f64, @floatFromInt(t1 - t0 + t2 - t1)) / 1e9 });
 
         var heap: std.heap.ArenaAllocator = .init(gpa);
         errdefer heap.deinit();
         var weights: ?olmoe.Weights = if (base) try olmoe.Weights.init(gpa, h, cfg, plan, region) else null;
         errdefer if (weights) |*w| w.deinit();
-        const none_owned: [max_experts]bool = @splat(false);
-        const local = try olmoe.LocalExperts.init(heap.allocator(), cfg, m, if (resident) owned else &none_owned, plan, region);
-        return .{ .file = file, .state = state, .cfg = cfg, .plan = plan, .arena = arena, .weights = weights, .local = local, .heap = heap };
+        var local = try olmoe.LocalExperts.init(heap.allocator(), cfg, m, held, plan, region);
+        if (ram_plan) |p|
+        {
+            local.add(m, ram, p, ram_arena.?.buf[0..@intCast(ram_bytes)]);
+        }
+        return .{ .file = file, .state = state, .cfg = cfg, .plan = plan, .arena = arena, .weights = weights, .local = local, .heap = heap, .ram_plan = ram_plan, .ram_arena = ram_arena };
     }
 
-    /// Where every loaded weight lives.
+    /// Where rank 0's other weights and the held experts live.
     fn weightRegion(self: *Loaded) []u8 {
         return self.arena.buf[0..@intCast(self.plan.region_bytes)];
+    }
+
+    /// The RAM tier's experts, or nothing.
+    fn ramRegion(self: *Loaded) []u8 {
+        const p = self.ram_plan orelse return &.{};
+        return self.ram_arena.?.buf[0..@intCast(p.region_bytes)];
+    }
+
+    /// Gives back the host pages of held experts whose weights the GPU now reads from device memory.
+    /// Only when every held expert of a layer shares one format, so the GPU runs them all together.
+    fn releaseCopied(self: *Loaded) void {
+        const cfg = self.cfg;
+        const region = self.weightRegion();
+        const lo = @intFromPtr(region.ptr);
+        for (cfg.dense_layers..cfg.layers) |layer|
+        {
+            var first: ?olmoe.Expert = null;
+            var ok = true;
+            for (0..cfg.experts) |e|
+            {
+                const x = self.local.get(layer, e) orelse continue;
+                const p = @intFromPtr(x.gate.bytes.ptr);
+                if (p < lo or p >= lo + region.len)
+                {
+                    continue;
+                }
+                if (first == null)
+                {
+                    first = x;
+                }
+                ok = ok and gpu.onDevice(x) and x.gate.format == first.?.gate.format and x.up.format == first.?.up.format and x.down.format == first.?.down.format;
+            }
+            if (!ok)
+            {
+                continue;
+            }
+            for (0..cfg.experts) |e|
+            {
+                const x = self.local.get(layer, e) orelse continue;
+                const p = @intFromPtr(x.gate.bytes.ptr);
+                if (p < lo or p >= lo + region.len)
+                {
+                    continue;
+                }
+                for ([_][]const u8{ x.gate.bytes, x.up.bytes, x.down.bytes }) |b|
+                {
+                    self.released += Arena.release(b);
+                }
+            }
+        }
     }
 
     fn deinit(self: *Loaded, gpa: std.mem.Allocator) void {
         self.local.deinit();
         self.heap.deinit();
         if (self.weights) |*w| w.deinit();
+        if (self.ram_arena) |*ra| ra.deinit();
+        if (self.ram_plan) |*p| p.deinit(gpa);
         self.arena.deinit();
         self.plan.deinit(gpa);
         self.state.deinit(gpa);
@@ -707,48 +934,25 @@ const Loaded = struct {
     }
 };
 
-/// Experts this rank owns, as a mask, after reading the header for the count.
-/// A router that found its experts through the tracker uses what they announced.
-fn ownedMask(gpa: std.mem.Allocator, opts: Options, rank: u8, owner: *[max_experts]u8, owned: *[max_experts]bool) !struct { experts: usize, ranks: usize } {
-    const file = try mf.File.open(opts.model);
-    defer file.close();
-    var state = try mf.openModel(gpa, opts.model, file, null);
-    defer state.deinit(gpa);
-    const experts = state.model.experts;
-    var ranks: usize = 0;
-    if (opts.swarm) |sw|
-    {
-        if (sw.peers[0].info.experts != experts)
-        {
-            std.debug.print("{s}: the expert processes announced {d} experts, but this model has {d}\n", .{ opts.mode, sw.peers[0].info.experts, experts });
-            return error.PlacementMismatch;
-        }
-        owner.* = sw.owner;
-        ranks = sw.peers.len + 1;
-    }
-    else
-    {
-        ranks = try readPlacement(gpa, opts, experts, owner);
-    }
-    if (rank >= ranks)
-    {
-        std.debug.print("{s}: this is rank {d}, but the run has {d} ranks (--ranks, --placement)\n", .{ opts.mode, rank, ranks });
-        return error.PlacementMismatch;
-    }
-    for (owned, 0..) |*o, e|
-    {
-        o.* = e < experts and owner[e] == rank;
-    }
-    return .{ .experts = experts, .ranks = ranks };
-}
-
 /// Announces this expert process to the tracker: where to reach it and which
 /// experts it owns. The tracker link sends heartbeats until it is closed.
 fn joinAsExpert(gpa: std.mem.Allocator, opts: Options, where: []const u8, port: u16) !*tracker.Client
 {
-    var owner: [max_experts]u8 = undefined;
+    var lay = try rankLayout(gpa, opts, opts.rank, false);
+    defer lay.deinit(gpa);
+    const experts = lay.place.experts;
+    // The tracker announces owners by expert index, the same in every layer.
+    if (!lay.place.uniformOwners())
+    {
+        std.debug.print("{s}: this placement's owners change by layer, which the tracker cannot announce; dial the ranks with --peer\n", .{opts.mode});
+        return error.PlacementMismatch;
+    }
+    const last = lay.place.row(lay.place.layers - 1);
     var owned: [max_experts]bool = undefined;
-    const experts = (try ownedMask(gpa, opts, opts.rank, &owner, &owned)).experts;
+    for (0..experts) |e|
+    {
+        owned[e] = last[e] == opts.rank;
+    }
     var info: tracker.Info = .{ .role = .expert, .rank = opts.rank, .port = port, .experts = @intCast(experts) };
     info.setLocal();
     if (opts.advertise) |a|
@@ -860,9 +1064,10 @@ const CacheBox = struct {
         errdefer gpa.destroy(self);
         const m = l.state.model;
         const slot_bytes = try ExpertCache.slotBytes(m, mf.DirectSource.pad, mf.alignment);
-        self.arena = try Arena.init(slot_bytes * opts.cache);
+        const slots = if (opts.cache > 0) opts.cache else default_cache_slots;
+        self.arena = try Arena.init(slot_bytes * slots);
         errdefer self.arena.deinit();
-        const region = self.arena.buf[0 .. slot_bytes * opts.cache];
+        const region = self.arena.buf[0 .. slot_bytes * slots];
         self.readers = try gpa.alloc(mf.DirectSource, opts.loaders);
         errdefer gpa.free(self.readers);
         self.sources = try gpa.alloc(CacheSource, opts.loaders);
@@ -887,12 +1092,12 @@ const CacheBox = struct {
         self.heap = .init(gpa);
         errdefer self.heap.deinit();
         const t0 = mf.nowNs();
-        self.cache = try ExpertCache.init(self.heap.allocator(), l.cfg, m, owned[0..l.cfg.experts], self.sources, &self.index, region, opts.pin);
+        self.cache = try ExpertCache.init(self.heap.allocator(), l.cfg, m, owned, self.sources, &self.index, region, opts.pin);
         const pinned = self.cache.stats.loads;
         const on_gpu = opts.gpu and try gpu.mapLive(region);
         try self.cache.start();
         std.debug.print("{s}: expert cache: {d} slots ({d:.2} GB), {d} loader threads, {d} experts of layers below {d} loaded and kept in {d:.2} s; cached experts run on the {s}\n", .{
-            name, opts.cache, @as(f64, @floatFromInt(region.len)) / 1e9, opts.loaders, pinned, opts.pin, @as(f64, @floatFromInt(mf.nowNs() - t0)) / 1e9, if (on_gpu) "GPU" else "CPU",
+            name, slots, @as(f64, @floatFromInt(region.len)) / 1e9, opts.loaders, pinned, opts.pin, @as(f64, @floatFromInt(mf.nowNs() - t0)) / 1e9, if (on_gpu) "GPU" else "CPU",
         });
         return self;
     }
@@ -953,32 +1158,28 @@ fn reportCache(name: []const u8, cache: *ExpertCache) void
 /// Loads this rank's weights and runs its side: rank 0 over one endpoint per peer
 /// (`names` are the peers' machines), an expert rank over its link to rank 0.
 fn runRank(gpa: std.mem.Allocator, opts: Options, eps: []const *transport.Endpoint, rank: u8, name: []const u8, names: []const []const u8) !void {
-    var owner: [max_experts]u8 = undefined;
-    var owned: [max_experts]bool = undefined;
-    const layout = try ownedMask(gpa, opts, rank, &owner, &owned);
-    if (rank == 0 and layout.ranks != eps.len + 1)
+    var lay = try rankLayout(gpa, opts, rank, false);
+    defer lay.deinit(gpa);
+    if (rank == 0 and lay.place.ranks != eps.len + 1)
     {
-        std.debug.print("{s}: the placement has {d} ranks, but rank 0 has {d} peers\n", .{ name, layout.ranks, eps.len });
+        std.debug.print("{s}: the placement has {d} ranks, but rank 0 has {d} peers\n", .{ name, lay.place.ranks, eps.len });
         return error.PlacementMismatch;
     }
     // After any fork (CUDA state does not survive one), before the weights.
     if (opts.gpu) try gpu.open();
     defer if (opts.gpu) gpu.stop();
-    var l = try Loaded.init(gpa, opts.model, &owned, rank == 0, opts.cache == 0);
+    var l = try Loaded.init(gpa, opts.model, lay.vram, lay.ram, rank == 0);
     defer l.deinit(gpa);
-    // With an expert cache, an expert rank loads nothing at startup.
-    if (opts.gpu and l.weightRegion().len > 0)
-    {
-        try gpu.map(l.weightRegion());
-    }
+    // With an expert cache, an expert rank may load nothing at startup.
+    const label = if (rank != 0) "expert" else name;
+    try mapTiers(&l, opts, label);
     const weights_hash = if (opts.minutes > 0) std.hash.Wyhash.hash(0, l.weightRegion()) else 0;
-    var experts: Experts = .{ .local = &l.local, .max_tokens = opts.max_step };
+    var experts: Experts = .{ .local = &l.local, .max_tokens = opts.max_step, .cpu_copies = l.released == 0 };
     try experts.alloc(gpa);
     defer experts.free(gpa);
-    const label = if (rank != 0) "expert" else name;
     heap_label = label;
     defer if (opts.minutes > 0) reportWeights(label, weights_hash, l.weightRegion());
-    const box = if (opts.cache > 0) try CacheBox.open(gpa, opts, &l, &owned, label) else null;
+    const box = if (lay.streams()) try CacheBox.open(gpa, opts, &l, lay.streamed, label) else null;
     defer if (box) |b| b.close(gpa);
     if (box) |b|
     {
@@ -987,11 +1188,7 @@ fn runRank(gpa: std.mem.Allocator, opts: Options, eps: []const *transport.Endpoi
     if (rank != 0)
     {
         try armBudget(opts, label);
-        var owned_count: usize = 0;
-        for (owned[0..l.cfg.experts]) |o|
-        {
-            owned_count += @intFromBool(o);
-        }
+        const owned_count = olmoe.Capacity.ownedShare(l.cfg, lay.place.owner, rank);
         // Rank 0 waits for this grant when it limits calls (TASK-17); 0 means no limit.
         const grant: u16 = if (opts.capacity > 0) @intCast(@min(olmoe.Capacity.limitFor(opts.capacity, opts.chunk, l.cfg, owned_count), std.math.maxInt(u16))) else 0;
         try eps[0].grantCapacity(grant);
@@ -999,7 +1196,7 @@ fn runRank(gpa: std.mem.Allocator, opts: Options, eps: []const *transport.Endpoi
         {
             std.debug.print("expert: rank {d} granting rank 0 {d} expert calls per layer\n", .{ rank, grant });
         }
-        var server: split.Server = .{ .ep = eps[0], .experts = &experts, .owned = owned[0..l.cfg.experts], .check_memory = &checkMemory };
+        var server: split.Server = .{ .ep = eps[0], .experts = &experts, .owned = lay.owned, .check_memory = &checkMemory };
         const served = server.serve();
         if (box) |b|
         {
@@ -1023,7 +1220,7 @@ fn runRank(gpa: std.mem.Allocator, opts: Options, eps: []const *transport.Endpoi
         .peers = peers,
         .local = &l.local,
         .experts = &experts,
-        .owner = owner[0..cfg.experts],
+        .owner = lay.place.owner,
         .enc = opts.payload,
         .contrib = try gpa.alloc(f32, opts.max_step * cfg.top_k * cfg.d_model),
         .pkt = pkt,
@@ -1037,7 +1234,7 @@ fn runRank(gpa: std.mem.Allocator, opts: Options, eps: []const *transport.Endpoi
         moe.ahead = &la;
         moe.prefetch = SplitMoe.prefetch;
     }
-    var cap = olmoe.Capacity.init(cfg, opts.chunk, opts.capacity, opts.expert_capacity, owner[0..cfg.experts]);
+    var cap = olmoe.Capacity.init(cfg, opts.chunk, opts.capacity, opts.expert_capacity, lay.place.owner);
     if (opts.capacity > 0)
     {
         // Each peer's limit is whatever it grants.
@@ -1064,7 +1261,7 @@ fn runRank(gpa: std.mem.Allocator, opts: Options, eps: []const *transport.Endpoi
         rank_names[r] = n;
     }
     const live: Live = .{
-        .owner = owner[0..cfg.experts],
+        .owner = lay.place.owner,
         .ranks = rank_names[0 .. eps.len + 1],
         .chunks = wire.chunkCount(opts.payload, cfg.d_model),
         .probe = .{ .ctx = &sm, .sample = SplitMoe.sample },
@@ -1676,6 +1873,28 @@ fn openTelemetry(gpa: std.mem.Allocator, cfg: olmoe.Config, moe: olmoe.Moe, opts
     {
         cache.trace = &tap.trace;
     }
+    if (opts.use_file) |path|
+    {
+        // Counts carry on from the file, so the planner sees every run's.
+        const use = try gpa.alloc(u64, cfg.layers * cfg.experts);
+        @memset(use, 0);
+        if (proc_util.readSmall(gpa, path)) |text|
+        {
+            defer gpa.free(text);
+            if (placement.parseUse(gpa, text, cfg.layers, cfg.experts)) |old|
+            {
+                defer gpa.free(old);
+                @memcpy(use, old);
+            }
+            else |_|
+            {
+                std.debug.print("{s}: {s} is not a use file for this model; counting from zero\n", .{ name, path });
+            }
+        }
+        tap.use = use;
+        tap.use_path = try gpa.dupeSentinel(u8, path, 0);
+        tap.use_saved_ns = mf.nowNs();
+    }
     const bc = try gpa.create(telemetry.Broadcaster);
     bc.* = .{
         .gpa = std.heap.c_allocator,
@@ -1730,6 +1949,17 @@ fn sampleLocal(ctx: *anyopaque, out: *telemetry.Counters) void
 }
 
 /// A single process's expert cache, as the live diagram's engine counter.
+/// A single process's experts through `Experts`: held ones and any streamed through the cache.
+fn sampleExperts(ctx: *anyopaque, out: *telemetry.Counters) void
+{
+    const experts: *Experts = @ptrCast(@alignCast(ctx));
+    out.calls[0] = experts.calls;
+    if (experts.cache) |cache|
+    {
+        out.cache = split.cacheCounts(cache);
+    }
+}
+
 fn sampleCache(ctx: *anyopaque, out: *telemetry.Counters) void
 {
     const cache: *ExpertCache = @ptrCast(@alignCast(ctx));

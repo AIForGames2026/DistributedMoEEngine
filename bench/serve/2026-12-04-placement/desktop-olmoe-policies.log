@@ -1,0 +1,15 @@
+{'policy': 'equal', 'latency_weight': 1, 'cache_slots': 64, 'reserve_mb': 2048, 'caps': [{'node': '', 'vram_mb': 3072, 'ram_mb': None, 'disk_mb': None}]}
+{"policy": "equal", "use": true, "ranks": [{"name": "", "room_mb": [3072, 34436], "vram": [481, 3066], "ram": [543, 3461], "nvme": [0, 0], "hdd": [0, 0]}]}
+local: request 1: 29 prompt tokens (0 reused), 64 generated in 4.20 s, first token 442 ms, 16.8 tokens/s decoding, finish length
+local: request 2: 30 prompt tokens (6 reused), 64 generated in 4.25 s, first token 408 ms, 16.4 tokens/s decoding, finish length
+local: request 3: 26 prompt tokens (6 reused), 64 generated in 4.18 s, first token 375 ms, 16.6 tokens/s decoding, finish length
+{'policy': 'equal_by_tier', 'latency_weight': 1, 'cache_slots': 64, 'reserve_mb': 2048, 'caps': [{'node': '', 'vram_mb': 3072, 'ram_mb': None, 'disk_mb': None}]}
+{"policy": "equal_by_tier", "use": true, "ranks": [{"name": "", "room_mb": [3072, 34482], "vram": [481, 3066], "ram": [543, 3461], "nvme": [0, 0], "hdd": [0, 0]}]}
+local: request 1: 29 prompt tokens (0 reused), 64 generated in 4.24 s, first token 496 ms, 16.9 tokens/s decoding, finish length
+local: request 2: 30 prompt tokens (6 reused), 64 generated in 4.20 s, first token 405 ms, 16.6 tokens/s decoding, finish length
+local: request 3: 26 prompt tokens (6 reused), 64 generated in 4.20 s, first token 359 ms, 16.4 tokens/s decoding, finish length
+{'policy': 'tiered', 'latency_weight': 1, 'cache_slots': 64, 'reserve_mb': 2048, 'caps': [{'node': '', 'vram_mb': 3072, 'ram_mb': None, 'disk_mb': None}]}
+{"policy": "tiered", "use": true, "ranks": [{"name": "", "room_mb": [3072, 34465], "vram": [481, 3066], "ram": [543, 3461], "nvme": [0, 0], "hdd": [0, 0]}]}
+local: request 1: 29 prompt tokens (0 reused), 64 generated in 2.58 s, first token 353 ms, 28.3 tokens/s decoding, finish length
+local: request 2: 30 prompt tokens (6 reused), 64 generated in 3.99 s, first token 354 ms, 17.4 tokens/s decoding, finish length
+local: request 3: 26 prompt tokens (6 reused), 64 generated in 3.09 s, first token 280 ms, 22.4 tokens/s decoding, finish length

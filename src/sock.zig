@@ -389,3 +389,41 @@ test "the pipe carries values between threads, and non-blocking calls do not wai
     try std.testing.expectEqual(@as(usize, 1), poll(&fds, 1000));
     try std.testing.expectEqual(Now{ .done = 2 }, recvNow(p.read_end, &buf));
 }
+
+extern "ws2_32" fn WSAIoctl(s: win32.SOCKET, code: u32, in: ?*const anyopaque, in_len: u32, out: ?*anyopaque, out_len: u32, got: *u32, overlapped: ?*anyopaque, routine: ?*anyopaque) callconv(.winapi) c_int;
+
+/// The kernel's lowest round trip seen on a connected TCP socket, in microseconds; null if it does not say.
+/// The smoothed one counts delayed acknowledgements on a link that mostly sends one way.
+pub fn rttUs(fd: Fd) ?u32
+{
+    var buf: [256]u8 align(8) = @splat(0);
+    if (is_windows)
+    {
+        // SIO_TCP_INFO, version 0; MinRttUs follows RttUs.
+        const version: u32 = 0;
+        var got: u32 = 0;
+        if (WSAIoctl(fd, 0xD8000027, &version, @sizeOf(u32), &buf, buf.len, &got, null, null) != 0 or got < 28)
+        {
+            return null;
+        }
+        return std.mem.readInt(u32, buf[24..28], .little);
+    }
+    // TCP_INFO: tcpi_min_rtt, or tcpi_rtt from kernels before it.
+    var len: c.socklen_t = buf.len;
+    if (c.getsockopt(fd, 6, 11, &buf, &len) != 0 or len < 72)
+    {
+        return null;
+    }
+    const at: usize = if (len >= 152) 148 else 68;
+    return std.mem.readInt(u32, buf[at..][0..4], @import("builtin").cpu.arch.endian());
+}
+
+test "a connected socket reports its round trip" {
+    const pair = try socketPair();
+    defer close(pair[0]);
+    defer close(pair[1]);
+    if (rttUs(pair[0])) |us|
+    {
+        try std.testing.expect(us < 1_000_000);
+    }
+}

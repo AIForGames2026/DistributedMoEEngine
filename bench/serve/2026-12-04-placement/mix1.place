@@ -1,0 +1,18 @@
+tfplace 1
+ranks 1 layers 16 experts 64
+0 v0 r0 n0 v0 r0 n0 v0 r0 n0 v0 r0 n0 v0 r0 n0 v0 r0 n0 v0 r0 n0 v0 r0 n0 v0 r0 n0 v0 r0 n0 v0 r0 n0 v0 r0 n0 v0 r0 n0 v0 r0 n0 v0 r0 n0 v0 r0 n0 v0 r0 n0 v0 r0 n0 v0 r0 n0 v0 r0 n0 v0 r0 n0 v0
+1 r0 n0 v0 r0 n0 v0 r0 n0 v0 r0 n0 v0 r0 n0 v0 r0 n0 v0 r0 n0 v0 r0 n0 v0 r0 n0 v0 r0 n0 v0 r0 n0 v0 r0 n0 v0 r0 n0 v0 r0 n0 v0 r0 n0 v0 r0 n0 v0 r0 n0 v0 r0 n0 v0 r0 n0 v0 r0 n0 v0 r0 n0 v0 r0
+2 n0 v0 r0 n0 v0 r0 n0 v0 r0 n0 v0 r0 n0 v0 r0 n0 v0 r0 n0 v0 r0 n0 v0 r0 n0 v0 r0 n0 v0 r0 n0 v0 r0 n0 v0 r0 n0 v0 r0 n0 v0 r0 n0 v0 r0 n0 v0 r0 n0 v0 r0 n0 v0 r0 n0 v0 r0 n0 v0 r0 n0 v0 r0 n0
+3 v0 r0 n0 v0 r0 n0 v0 r0 n0 v0 r0 n0 v0 r0 n0 v0 r0 n0 v0 r0 n0 v0 r0 n0 v0 r0 n0 v0 r0 n0 v0 r0 n0 v0 r0 n0 v0 r0 n0 v0 r0 n0 v0 r0 n0 v0 r0 n0 v0 r0 n0 v0 r0 n0 v0 r0 n0 v0 r0 n0 v0 r0 n0 v0
+4 r0 n0 v0 r0 n0 v0 r0 n0 v0 r0 n0 v0 r0 n0 v0 r0 n0 v0 r0 n0 v0 r0 n0 v0 r0 n0 v0 r0 n0 v0 r0 n0 v0 r0 n0 v0 r0 n0 v0 r0 n0 v0 r0 n0 v0 r0 n0 v0 r0 n0 v0 r0 n0 v0 r0 n0 v0 r0 n0 v0 r0 n0 v0 r0
+5 n0 v0 r0 n0 v0 r0 n0 v0 r0 n0 v0 r0 n0 v0 r0 n0 v0 r0 n0 v0 r0 n0 v0 r0 n0 v0 r0 n0 v0 r0 n0 v0 r0 n0 v0 r0 n0 v0 r0 n0 v0 r0 n0 v0 r0 n0 v0 r0 n0 v0 r0 n0 v0 r0 n0 v0 r0 n0 v0 r0 n0 v0 r0 n0
+6 v0 r0 n0 v0 r0 n0 v0 r0 n0 v0 r0 n0 v0 r0 n0 v0 r0 n0 v0 r0 n0 v0 r0 n0 v0 r0 n0 v0 r0 n0 v0 r0 n0 v0 r0 n0 v0 r0 n0 v0 r0 n0 v0 r0 n0 v0 r0 n0 v0 r0 n0 v0 r0 n0 v0 r0 n0 v0 r0 n0 v0 r0 n0 v0
+7 r0 n0 v0 r0 n0 v0 r0 n0 v0 r0 n0 v0 r0 n0 v0 r0 n0 v0 r0 n0 v0 r0 n0 v0 r0 n0 v0 r0 n0 v0 r0 n0 v0 r0 n0 v0 r0 n0 v0 r0 n0 v0 r0 n0 v0 r0 n0 v0 r0 n0 v0 r0 n0 v0 r0 n0 v0 r0 n0 v0 r0 n0 v0 r0
+8 n0 v0 r0 n0 v0 r0 n0 v0 r0 n0 v0 r0 n0 v0 r0 n0 v0 r0 n0 v0 r0 n0 v0 r0 n0 v0 r0 n0 v0 r0 n0 v0 r0 n0 v0 r0 n0 v0 r0 n0 v0 r0 n0 v0 r0 n0 v0 r0 n0 v0 r0 n0 v0 r0 n0 v0 r0 n0 v0 r0 n0 v0 r0 n0
+9 v0 r0 n0 v0 r0 n0 v0 r0 n0 v0 r0 n0 v0 r0 n0 v0 r0 n0 v0 r0 n0 v0 r0 n0 v0 r0 n0 v0 r0 n0 v0 r0 n0 v0 r0 n0 v0 r0 n0 v0 r0 n0 v0 r0 n0 v0 r0 n0 v0 r0 n0 v0 r0 n0 v0 r0 n0 v0 r0 n0 v0 r0 n0 v0
+10 r0 n0 v0 r0 n0 v0 r0 n0 v0 r0 n0 v0 r0 n0 v0 r0 n0 v0 r0 n0 v0 r0 n0 v0 r0 n0 v0 r0 n0 v0 r0 n0 v0 r0 n0 v0 r0 n0 v0 r0 n0 v0 r0 n0 v0 r0 n0 v0 r0 n0 v0 r0 n0 v0 r0 n0 v0 r0 n0 v0 r0 n0 v0 r0
+11 n0 v0 r0 n0 v0 r0 n0 v0 r0 n0 v0 r0 n0 v0 r0 n0 v0 r0 n0 v0 r0 n0 v0 r0 n0 v0 r0 n0 v0 r0 n0 v0 r0 n0 v0 r0 n0 v0 r0 n0 v0 r0 n0 v0 r0 n0 v0 r0 n0 v0 r0 n0 v0 r0 n0 v0 r0 n0 v0 r0 n0 v0 r0 n0
+12 v0 r0 n0 v0 r0 n0 v0 r0 n0 v0 r0 n0 v0 r0 n0 v0 r0 n0 v0 r0 n0 v0 r0 n0 v0 r0 n0 v0 r0 n0 v0 r0 n0 v0 r0 n0 v0 r0 n0 v0 r0 n0 v0 r0 n0 v0 r0 n0 v0 r0 n0 v0 r0 n0 v0 r0 n0 v0 r0 n0 v0 r0 n0 v0
+13 r0 n0 v0 r0 n0 v0 r0 n0 v0 r0 n0 v0 r0 n0 v0 r0 n0 v0 r0 n0 v0 r0 n0 v0 r0 n0 v0 r0 n0 v0 r0 n0 v0 r0 n0 v0 r0 n0 v0 r0 n0 v0 r0 n0 v0 r0 n0 v0 r0 n0 v0 r0 n0 v0 r0 n0 v0 r0 n0 v0 r0 n0 v0 r0
+14 n0 v0 r0 n0 v0 r0 n0 v0 r0 n0 v0 r0 n0 v0 r0 n0 v0 r0 n0 v0 r0 n0 v0 r0 n0 v0 r0 n0 v0 r0 n0 v0 r0 n0 v0 r0 n0 v0 r0 n0 v0 r0 n0 v0 r0 n0 v0 r0 n0 v0 r0 n0 v0 r0 n0 v0 r0 n0 v0 r0 n0 v0 r0 n0
+15 v0 r0 n0 v0 r0 n0 v0 r0 n0 v0 r0 n0 v0 r0 n0 v0 r0 n0 v0 r0 n0 v0 r0 n0 v0 r0 n0 v0 r0 n0 v0 r0 n0 v0 r0 n0 v0 r0 n0 v0 r0 n0 v0 r0 n0 v0 r0 n0 v0 r0 n0 v0 r0 n0 v0 r0 n0 v0 r0 n0 v0 r0 n0 v0

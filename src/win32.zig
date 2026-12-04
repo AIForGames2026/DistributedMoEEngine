@@ -12,6 +12,7 @@ pub const PAGE_READWRITE = 0x04;
 pub const MEM_COMMIT = 0x1000;
 pub const MEM_RESERVE = 0x2000;
 pub const MEM_RELEASE = 0x8000;
+pub const MEM_DECOMMIT = 0x4000;
 pub const FILE_MAP_ALL_ACCESS = 0xF001F;
 
 pub extern "kernel32" fn VirtualAlloc(addr: ?*anyopaque, size: usize, alloc_type: DWORD, protect: DWORD) callconv(.winapi) ?*anyopaque;
@@ -218,3 +219,8 @@ pub fn nowNs() u64 {
     const c: u128 = @intCast(count);
     return @intCast(c * std.time.ns_per_s / @as(u128, @intCast(freq)));
 }
+
+pub extern "kernel32" fn LoadLibraryW(name: [*:0]const u16) callconv(.winapi) ?*anyopaque;
+pub extern "kernel32" fn GetProcAddress(module: *anyopaque, name: [*:0]const u8) callconv(.winapi) ?*anyopaque;
+pub extern "kernel32" fn GetDiskFreeSpaceExW(dir: [*:0]const u16, avail: ?*u64, total: ?*u64, free: ?*u64) callconv(.winapi) BOOL;
+pub const IOCTL_STORAGE_QUERY_PROPERTY: DWORD = 0x2D1400;

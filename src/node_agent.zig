@@ -2,7 +2,11 @@
 //!
 //!   tfswarm node --dashboard IP[:PORT] --secret-file F --models DIR
 //!              [--engine PATH] [--name NAME] [--log-dir DIR] [--advertise IP]
+//!              [--keep-vram MB] [--keep-ram MB] [--keep-disk MB] [--no-hdd] [--no-stream]
 //!   tfswarm node --settings FILE [options]
+//!
+//! The `--keep` options and `--no-hdd`/`--no-stream` are the node's own limits on what the
+//! dashboard's planner may give its experts (TASK-56).
 //!
 //! With `--settings` (TASK-44, as the Windows tray launcher starts it) the
 //! options come from that file's "node" part, and the secret and logs sit beside it.
@@ -24,6 +28,7 @@ const tcp = @import("transport/tcp.zig");
 const indexer = @import("indexer.zig");
 const share_node = @import("share_node.zig");
 const plat = @import("plat.zig");
+const placement = @import("placement.zig");
 
 pub const default_port: u16 = 47310;
 
@@ -37,6 +42,16 @@ const Options = struct {
     log_dir: []const u8 = "node-logs",
     /// The address the router dials for this node's rank over TCP; default the one the dashboard sees.
     advertise: ?[]const u8 = null,
+    limits: Limits = .{},
+};
+
+/// What a node keeps for itself (TASK-56): memory and disk the planner leaves free, and storage it may not stream from.
+pub const Limits = struct {
+    keep_vram_mb: u64 = 0,
+    keep_ram_mb: u64 = 0,
+    keep_disk_mb: u64 = 0,
+    no_hdd: bool = false,
+    no_stream: bool = false,
 };
 
 /// What the dashboard asks a node to run.
@@ -51,6 +66,8 @@ pub const Start = struct {
     max_step: ?u32 = null,
     slots: ?u16 = null,
     cache: ?u32 = null,
+    /// The dashboard's plan, `tfplace 1` (TASK-56): which experts this rank holds, and in which tier.
+    placement: ?[]const u8 = null,
 };
 
 const Rank = struct {
@@ -81,6 +98,7 @@ var out_mutex: plat.Mutex = .{};
 
 const usage =
     \\usage: tfswarm node --dashboard IP[:PORT] --models DIR [--secret-file F] [--engine PATH] [--name NAME] [--log-dir DIR] [--advertise IP]
+    \\                    [--keep-vram MB] [--keep-ram MB] [--keep-disk MB] [--no-hdd] [--no-stream]
     \\       tfswarm node --settings FILE [options]
     \\
 ;
@@ -98,6 +116,20 @@ pub fn main(gpa: std.mem.Allocator, args: []const []const u8) !void
     var i: usize = 0;
     while (i < args.len) : (i += 2)
     {
+        // Flags without a value.
+        if (std.mem.eql(u8, args[i], "--no-hdd") or std.mem.eql(u8, args[i], "--no-stream"))
+        {
+            if (args[i][5] == 'h')
+            {
+                opts.limits.no_hdd = true;
+            }
+            else
+            {
+                opts.limits.no_stream = true;
+            }
+            i -= 1;
+            continue;
+        }
         if (i + 1 >= args.len)
         {
             std.debug.print(usage, .{});
@@ -143,6 +175,26 @@ pub fn main(gpa: std.mem.Allocator, args: []const []const u8) !void
                 std.process.exit(2);
             };
             opts.advertise = v;
+        }
+        else if (std.mem.eql(u8, args[i], "--keep-vram") or std.mem.eql(u8, args[i], "--keep-ram") or std.mem.eql(u8, args[i], "--keep-disk"))
+        {
+            const mb = std.fmt.parseInt(u64, v, 10) catch {
+                std.debug.print("node: {s} takes megabytes\n", .{args[i]});
+                std.process.exit(2);
+            };
+            const which = args[i]["--keep-".len..];
+            if (std.mem.eql(u8, which, "vram"))
+            {
+                opts.limits.keep_vram_mb = mb;
+            }
+            else if (std.mem.eql(u8, which, "ram"))
+            {
+                opts.limits.keep_ram_mb = mb;
+            }
+            else
+            {
+                opts.limits.keep_disk_mb = mb;
+            }
         }
         else if (std.mem.eql(u8, args[i], "--settings"))
         {
@@ -214,6 +266,7 @@ fn applySettings(gpa: std.mem.Allocator, opts: *Options, path: []const u8) !void
     opts.models = n.models;
     opts.name = if (n.name.len > 0) n.name else null;
     opts.advertise = if (n.advertise.len > 0) n.advertise else null;
+    opts.limits = .{ .keep_vram_mb = n.keep_vram_mb, .keep_ram_mb = n.keep_ram_mb, .keep_disk_mb = n.keep_disk_mb, .no_hdd = n.no_hdd, .no_stream = n.no_stream };
     opts.secret_file = try settings.beside(gpa, path, "node.secret");
     opts.log_dir = try settings.beside(gpa, path, "node-logs");
 }
@@ -367,6 +420,22 @@ fn startRank(gpa: std.mem.Allocator, a: std.mem.Allocator, opts: Options, engine
             try argv.appendSlice(a, &.{ "--cache", try std.fmt.allocPrint(a, "{d}", .{n}) });
         }
     }
+    if (s.placement) |text|
+    {
+        const ranks = placement.Placement.ranksOf(text) catch return error.BadPlacement;
+        if (ranks != s.ranks)
+        {
+            return error.BadPlacement;
+        }
+        plat.makeDir(try a.dupeSentinel(u8, opts.log_dir, 0));
+        const path = try std.fmt.allocPrintSentinel(a, "{s}/placement-rank{d}.txt", .{ opts.log_dir, s.rank }, 0);
+        const tmp = try std.fmt.allocPrintSentinel(a, "{s}.tmp", .{path}, 0);
+        if (!plat.replaceFile(tmp, path, text))
+        {
+            return error.WriteFailed;
+        }
+        try argv.appendSlice(a, &.{ "--placement", path });
+    }
     dropRank(gpa, rank);
     const log_path = try std.fmt.allocPrint(a, "{s}/rank{d}.log", .{ opts.log_dir, s.rank });
     var child = try proc.Child.spawn(gpa, argv.items, log_path);
@@ -376,6 +445,7 @@ fn startRank(gpa: std.mem.Allocator, a: std.mem.Allocator, opts: Options, engine
     kept.model = try gpa.dupe(u8, s.model);
     kept.transport = if (rdma) "rdma" else "tcp";
     kept.dev = null;
+    kept.placement = null;
     rank.* = .{ .start = kept, .child = child };
     std.debug.print("node: started rank {d} of {d} ({s} over {s}, port {d}) as pid {d}, log {s}\n", .{ s.rank, s.ranks, s.model, kept.transport, s.port, child.pid, log_path });
 }
@@ -520,6 +590,14 @@ fn sealThread(j: *share_node.Job) void
     answer(o.items);
 }
 
+/// The report's `tiers` and `limits` (TASK-56); the dashboard writes its own machine's the same way.
+pub fn writeTiers(a: std.mem.Allocator, out: *std.ArrayList(u8), models: []const u8, l: Limits) !void
+{
+    const t = proc.tiers(a, models);
+    try out.print(a, ",\"tiers\":{{\"vram_total_mb\":{d},\"vram_free_mb\":{d},\"unified\":{},\"disk_free_mb\":{d},\"hdd\":{}}}", .{ t.vram_total_mb, t.vram_free_mb, t.unified, t.disk_free_mb, t.hdd });
+    try out.print(a, ",\"limits\":{{\"keep_vram_mb\":{d},\"keep_ram_mb\":{d},\"keep_disk_mb\":{d},\"no_hdd\":{},\"no_stream\":{}}}", .{ l.keep_vram_mb, l.keep_ram_mb, l.keep_disk_mb, l.no_hdd, l.no_stream });
+}
+
 fn sendReport(gpa: std.mem.Allocator, link: *Out, opts: Options, name: []const u8, engine: []const u8, rank: ?Rank) !void
 {
     var arena: std.heap.ArenaAllocator = .init(gpa);
@@ -547,6 +625,7 @@ fn sendReport(gpa: std.mem.Allocator, link: *Out, opts: Options, name: []const u
     {
         try out.print(a, ",\"advertise\":\"{s}\"", .{ip});
     }
+    try writeTiers(a, &out, opts.models, opts.limits);
     try out.appendSlice(a, ",\"models\":[");
     for (try proc.listModels(a, opts.models), 0..) |m, i|
     {

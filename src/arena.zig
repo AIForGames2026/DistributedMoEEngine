@@ -60,6 +60,23 @@ pub const Arena = struct {
         return posix.mmap(null, len, .{ .READ = true, .WRITE = true }, .{ .TYPE = .PRIVATE, .ANONYMOUS = true }, -1, 0);
     }
 
+    /// Gives the whole pages inside `bytes` back to the system (TASK-56: experts already copied
+    /// to a discrete GPU). Touching them afterwards faults. Returns the bytes released.
+    pub fn release(bytes: []const u8) usize {
+        const page = std.heap.pageSize();
+        const lo = std.mem.alignForward(usize, @intFromPtr(bytes.ptr), page);
+        const hi = std.mem.alignBackward(usize, @intFromPtr(bytes.ptr) + bytes.len, page);
+        if (hi <= lo) return 0;
+        const p: [*]align(std.heap.page_size_min) u8 = @ptrFromInt(lo);
+        if (is_windows) {
+            if (win32.VirtualFree(p, hi - lo, win32.MEM_DECOMMIT) == 0) return 0;
+            return hi - lo;
+        }
+        posix.madvise(p, hi - lo, posix.MADV.DONTNEED) catch return 0;
+        _ = std.c.mprotect(p, hi - lo, .{});
+        return hi - lo;
+    }
+
     pub fn capacity(self: *const Arena) usize {
         return self.buf.len;
     }

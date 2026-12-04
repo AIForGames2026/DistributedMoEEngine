@@ -1209,8 +1209,10 @@ pub const Capacity = struct {
     /// Calls per layer each rank takes (`rank_limit[r]`), and each expert.
     rank_limit: [max_ranks]u32 = @splat(none),
     expert_limit: u32 = none,
-    /// Which rank owns each expert; without it every call is rank 0's.
+    /// Which rank owns each expert, per expert or per (layer, expert); without it every call is rank 0's.
     owner: ?[]const u8 = null,
+    /// The current layer's owners, set by `apply`.
+    row: ?[]const u8 = null,
     /// (token, expert) calls routed and dropped, and layer passes that dropped any.
     routed: u64 = 0,
     dropped: u64 = 0,
@@ -1242,11 +1244,7 @@ pub const Capacity = struct {
         {
             for (&self.rank_limit, 0..) |*l, r|
             {
-                var owned: usize = 0;
-                for (0..cfg.experts) |e|
-                {
-                    owned += @intFromBool(if (owner) |o| o[e] == r else r == 0);
-                }
+                const owned = ownedShare(cfg, owner, r);
                 if (owned > 0)
                 {
                     l.* = limitFor(rank_factor, nominal, cfg, owned);
@@ -1256,15 +1254,33 @@ pub const Capacity = struct {
         return self;
     }
 
+    /// Experts rank `r` owns in an average layer, rounded up (TASK-56 places them per layer).
+    pub fn ownedShare(cfg: Config, owner: ?[]const u8, r: usize) usize
+    {
+        const o = owner orelse return if (r == 0) cfg.experts else 0;
+        var owned: usize = 0;
+        for (o) |x|
+        {
+            owned += @intFromBool(x == r);
+        }
+        const layers = o.len / cfg.experts;
+        return (owned + layers - 1) / layers;
+    }
+
     fn rankOf(self: *const Capacity, e: u32) usize
     {
-        return if (self.owner) |o| o[e] else 0;
+        return if (self.row) |o| o[e] else 0;
     }
 
     /// Drops calls past each expert's limit, then each rank's, keeping the highest gate weights.
     /// `count` holds one entry per expert, `list` one per call.
-    pub fn apply(self: *Capacity, idx: []u32, wts: []f32, calls: usize, count: []u32, list: []u32) void
+    pub fn apply(self: *Capacity, layer: usize, idx: []u32, wts: []f32, calls: usize, count: []u32, list: []u32) void
     {
+        if (self.owner) |o|
+        {
+            const e = count.len;
+            self.row = if (o.len > e) o[layer * e ..][0..e] else o;
+        }
         @memset(count, 0);
         var per_rank: [max_ranks]u32 = @splat(0);
         var over = false;
@@ -2464,7 +2480,7 @@ pub fn step(gpa: std.mem.Allocator, w: *const Weights, moe: Moe, cache: *KvCache
             }
             if (moe.capacity) |cap|
             {
-                cap.apply(idx, wts, n * k, cap_count, cap_list);
+                cap.apply(li, idx, wts, n * k, cap_count, cap_list);
             }
             Profile.lap(&profile.router, &pt);
             try moe.run(moe.ctx, li, x, n, idx, wts, out);
@@ -3273,6 +3289,12 @@ pub fn generate(gpa: std.mem.Allocator, w: *const Weights, moe: Moe, cache: *KvC
     }
 }
 
+/// Whether a mask marks (layer, expert): one entry per expert for every layer, or one per (layer, expert) (TASK-56).
+pub fn ownsKey(owned: []const bool, cfg: Config, layer: usize, expert: usize) bool
+{
+    return if (owned.len == cfg.layers * cfg.experts and cfg.layers > 1) owned[layer * cfg.experts + expert] else owned[expert];
+}
+
 // Experts held in this process, by (layer, expert); null if not owned.
 pub const LocalExperts = struct {
     cfg: Config,
@@ -3292,11 +3314,24 @@ pub const LocalExperts = struct {
         swiglu_limit = cfg.swiglu_limit;
         swiglu_oai = cfg.swiglu_oai;
         const ex = try a.alloc(?Expert, cfg.layers * cfg.experts);
-        for (ex, 0..) |*e, i| {
+        @memset(ex, null);
+        var self: LocalExperts = .{
+            .cfg = cfg,
+            .experts = ex,
+            .scratch = try a.alloc(f32, 3 * cfg.d_ff + @max(cfg.d_model, cfg.d_ff)),
+            .out = try a.alloc(f32, cfg.d_model),
+        };
+        self.add(m, owned, plan, region);
+        return self;
+    }
+
+    /// Adds the `owned` experts read into `region` by `plan`, such as a second tier's (TASK-56).
+    pub fn add(self: *LocalExperts, m: loader.Model, owned: []const bool, plan: loader.Plan, region: []const u8) void {
+        const cfg = self.cfg;
+        for (self.experts, 0..) |*e, i| {
             const layer: u32 = @intCast(i / cfg.experts);
             const id: u32 = @intCast(i % cfg.experts);
-            if (!owned[id] or layer < cfg.dense_layers) {
-                e.* = null;
+            if (!ownsKey(owned, cfg, layer, id) or layer < cfg.dense_layers) {
                 continue;
             }
             const mk = struct {
@@ -3313,12 +3348,6 @@ pub const LocalExperts = struct {
                 .down_b = loader.biasOf(m.weight(layer, .down, id), plan.partsOf(region, m.weight(layer, .down, id))),
             };
         }
-        return .{
-            .cfg = cfg,
-            .experts = ex,
-            .scratch = try a.alloc(f32, 3 * cfg.d_ff + @max(cfg.d_model, cfg.d_ff)),
-            .out = try a.alloc(f32, cfg.d_model),
-        };
     }
 
     pub fn get(self: *const LocalExperts, layer: usize, expert: usize) ?Expert {
@@ -3548,7 +3577,7 @@ test "capacity keeps each expert's highest-weight calls and drops the rest" {
     var count: [4]u32 = undefined;
     var list: [10]u32 = undefined;
     var cap: Capacity = .{ .expert_limit = 2 };
-    cap.apply(&idx, &wts, idx.len, &count, &list);
+    cap.apply(0, &idx, &wts, idx.len, &count, &list);
     // Kept: 0.9 at call 2 and the tied 0.9 at call 6 (the earlier token first).
     const want = [_]u32{ Capacity.skip, 0, 1, 2, Capacity.skip, 3, 1, 0, Capacity.skip, 2 };
     try std.testing.expectEqualSlices(u32, &want, &idx);
@@ -3557,7 +3586,7 @@ test "capacity keeps each expert's highest-weight calls and drops the rest" {
     try std.testing.expectEqual(@as(u64, 10), cap.routed);
     try std.testing.expectEqual(@as(u64, 1), cap.layers_over);
     // Applying again changes nothing: the kept calls already fit.
-    cap.apply(&idx, &wts, idx.len, &count, &list);
+    cap.apply(0, &idx, &wts, idx.len, &count, &list);
     try std.testing.expectEqual(@as(u64, 3), cap.dropped);
     try std.testing.expectEqualSlices(u32, &want, &idx);
     const cfg: Config = .{ .layers = 1, .d_model = 1, .d_ff = 1, .heads = 1, .kv_heads = 1, .head_dim = 1, .experts = 64, .top_k = 8, .vocab = 1, .eps = 0, .rope_theta = 0 };
@@ -3586,7 +3615,7 @@ test "capacity per rank keeps each rank's highest-weight calls" {
     var limits: [Capacity.max_ranks]u32 = @splat(Capacity.none);
     limits[1] = 3;
     var cap: Capacity = .{ .owner = &owner, .rank_limit = limits };
-    cap.apply(&idx, &wts, idx.len, &count, &list);
+    cap.apply(0, &idx, &wts, idx.len, &count, &list);
     // Rank 1 had 5 calls (weights 0.6, 0.7, 0.5, 0.5, 0.9): it keeps 0.9, 0.7, 0.6.
     const want = [_]u32{ 2, 0, 3, 1, Capacity.skip, Capacity.skip, 2, 0 };
     try std.testing.expectEqualSlices(u32, &want, &idx);
@@ -3595,7 +3624,7 @@ test "capacity per rank keeps each rank's highest-weight calls" {
     var idx2 = [_]u32{ 2, 0, 3, 1, 2, 3, 2, 0 };
     var wts2 = [_]f32{ 0.6, 0.4, 0.7, 0.3, 0.5, 0.5, 0.9, 0.1 };
     var both: Capacity = .{ .owner = &owner, .rank_limit = limits, .expert_limit = 1 };
-    both.apply(&idx2, &wts2, idx2.len, &count, &list);
+    both.apply(0, &idx2, &wts2, idx2.len, &count, &list);
     const want2 = [_]u32{ Capacity.skip, 0, 3, 1, Capacity.skip, Capacity.skip, 2, Capacity.skip };
     try std.testing.expectEqualSlices(u32, &want2, &idx2);
     try std.testing.expectEqual(@as(u64, 4), both.dropped);

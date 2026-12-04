@@ -43,9 +43,11 @@ const fatbin align(64) = @embedFile("kernels.fatbin").*;
 
 /// One process-wide GPU; `olmoe.gpu_matmul` points at it once `start` returns.
 var handle: ?*Handle = null;
-var host_base: usize = 0;
-var host_len: usize = 0;
-var dev_base: u64 = 0;
+/// Regions `map` made readable by kernels: copied to device memory, or used in place on GB10.
+var host_base: [4]usize = @splat(0);
+var host_len: [4]usize = @splat(0);
+var dev_base: [4]u64 = @splat(0);
+var maps: usize = 0;
 var live_base: usize = 0;
 var live_len: usize = 0;
 var live_dev: u64 = 0;
@@ -177,18 +179,20 @@ fn attention(job: olmoe.AttentionJob) bool
 
 var attention_failed = false;
 
-/// Makes `region` (where every weight was loaded) readable by kernels, then
-/// routes Q8_0 matmuls there.
+/// Makes `region` (where weights were loaded) readable by kernels, then
+/// routes Q8_0 matmuls there. A rank may map several (TASK-56: its VRAM tier apart from the rest).
 pub fn map(region: []u8) !void {
     const h = handle orelse return error.GpuNotOpen;
+    if (maps == host_base.len) return error.GpuMapFailed;
     if (@import("plat.zig").env("TF_GPU_CHECK")) |v| check = v.len > 0 and v[0] == '1';
     var info: Info = undefined;
     tf_gpu_get_info(h, &info);
     const t0 = nowNs();
-    if (tf_gpu_map(h, region.ptr, region.len, &dev_base) != 0) return error.GpuMapFailed;
+    if (tf_gpu_map(h, region.ptr, region.len, &dev_base[maps]) != 0) return error.GpuMapFailed;
     const t1 = nowNs();
-    host_base = @intFromPtr(region.ptr);
-    host_len = region.len;
+    host_base[maps] = @intFromPtr(region.ptr);
+    host_len[maps] = region.len;
+    maps += 1;
     olmoe.gpu_matmul = matmul;
     olmoe.gpu_matmuls = matmuls;
     olmoe.gpu_experts = experts;
@@ -202,20 +206,17 @@ pub fn map(region: []u8) !void {
     });
 }
 
-/// Also makes `region` readable by kernels if the GPU reads host memory in
-/// place (GB10), so later writes to it stay visible (the expert cache).
-/// Returns false on a discrete GPU, where matmuls on it stay on the CPU.
+/// Also makes `region` readable by kernels in place, so later writes to it stay
+/// visible (the expert cache). A discrete GPU reads it across the bus (TASK-56).
 pub fn mapLive(region: []u8) !bool
 {
     const h = handle orelse return error.GpuNotOpen;
     var info: Info = undefined;
     tf_gpu_get_info(h, &info);
-    if (info.integrated == 0)
+    const rc = if (info.integrated != 0) tf_gpu_map(h, region.ptr, region.len, &live_dev) else tf_gpu_register(h, region.ptr, region.len, &live_dev);
+    if (rc != 0)
     {
-        return false;
-    }
-    if (tf_gpu_map(h, region.ptr, region.len, &live_dev) != 0)
-    {
+        std.log.err("gpu: could not map {d:.2} GB of expert-cache slots ({d})", .{ @as(f64, @floatFromInt(region.len)) / 1e9, -rc });
         return error.GpuMapFailed;
     }
     live_base = @intFromPtr(region.ptr);
@@ -226,6 +227,50 @@ pub fn mapLive(region: []u8) !bool
     olmoe.gpu_matmuls = matmuls;
     olmoe.gpu_experts = experts;
     return true;
+}
+
+/// Makes host memory readable by kernels in place, without a copy: a rank's RAM tier (TASK-56).
+pub fn mapHost(region: []u8) !void
+{
+    const h = handle orelse return error.GpuNotOpen;
+    if (extras == extra_base.len)
+    {
+        return error.GpuMapFailed;
+    }
+    var dev: u64 = 0;
+    const rc = tf_gpu_register(h, region.ptr, region.len, &dev);
+    if (rc != 0)
+    {
+        std.log.err("gpu: could not map {d:.2} GB of host memory for experts ({d})", .{ @as(f64, @floatFromInt(region.len)) / 1e9, -rc });
+        return error.GpuMapFailed;
+    }
+    extra_base[extras] = @intFromPtr(region.ptr);
+    extra_len[extras] = region.len;
+    extra_dev[extras] = dev;
+    extras += 1;
+    if (@import("plat.zig").env("TF_GPU_CHECK")) |v| check = v.len > 0 and v[0] == '1';
+    olmoe.gpu_matmul = matmul;
+    olmoe.gpu_matmuls = matmuls;
+    olmoe.gpu_experts = experts;
+}
+
+/// Whether `map` copies to device memory (a discrete GPU) rather than using host memory in place.
+pub fn copiesToDevice() bool
+{
+    const h = handle orelse return false;
+    var info: Info = undefined;
+    tf_gpu_get_info(h, &info);
+    return info.integrated == 0;
+}
+
+/// Whether the GPU's expert kernels read all of `e` from mapped memory, so the CPU never needs its bytes.
+pub fn onDevice(e: olmoe.Expert) bool
+{
+    if (check or !e.plain())
+    {
+        return false;
+    }
+    return expertFormatOf(e.gate) != null and expertFormatOf(e.down) != null and devAddr(e.gate) != null and devAddr(e.up) != null and devAddr(e.down) != null;
 }
 
 pub fn stop() void {
@@ -241,6 +286,8 @@ pub fn stop() void {
     olmoe.gpu_adopt = null;
     if (handle) |h| tf_gpu_close(h);
     handle = null;
+    maps = 0;
+    extras = 0;
 }
 
 const format_q8_0: c_int = 0;
@@ -283,9 +330,12 @@ fn devAddr(m: olmoe.Mat) ?u64
         return null;
     }
     const p = @intFromPtr(m.bytes.ptr);
-    if (p >= host_base and p + m.bytes.len <= host_base + host_len)
+    for (0..maps) |i|
     {
-        return dev_base + (p - host_base);
+        if (p >= host_base[i] and p + m.bytes.len <= host_base[i] + host_len[i])
+        {
+            return dev_base[i] + (p - host_base[i]);
+        }
     }
     if (p >= live_base and p + m.bytes.len <= live_base + live_len)
     {

@@ -117,16 +117,51 @@ function fillSettings(s) {
   $("s-router-port").value = d.router_port;
   $("s-expert-port").value = d.expert_port;
   $("s-gpu").checked = s.gpu_build && d.gpu !== false;
+  const p = d.placement || {};
+  $("s-policy").value = p.policy || "tiered";
+  $("s-latency").value = p.latency_weight ?? 1;
+  $("s-slots").value = p.cache_slots ?? 64;
+  $("s-reserve").value = p.reserve_mb ?? 2048;
+  fillCaps(p.caps || []);
   $("gpurow").title = s.gpu_build ? "" : "This PC has the CPU engine; reinstall TFSwarm with the CUDA engine to use the GPU.";
   $("apikeyrow").hidden = !s.api_key;
   $("settingsfile").textContent = s.file || "";
   const managed = s.file != null;
   $("unmanaged").hidden = managed;
-  for (const e of document.querySelectorAll("#settingsview .form input, #savesettings")) {
+  for (const e of document.querySelectorAll("#settingsview .form input, #settingsview .form select, #savesettings")) {
     e.disabled = !managed;
   }
   $("s-gpu").disabled = !managed || !s.gpu_build;
   $("restartbar").hidden = !(managed && s.restart_needed);
+}
+
+// One row per machine the dashboard knows, plus any capped machine it no longer sees.
+function fillCaps(caps) {
+  const names = [""].concat(last ? last.nodes.map((n) => n.name) : []);
+  for (const c of caps) {
+    if (!names.includes(c.node)) {
+      names.push(c.node);
+    }
+  }
+  const field = (v) => el("input", { type: "number", min: "0", step: "0.5", value: v == null ? "" : String(Math.round(v / 102.4) / 10) });
+  $("s-caps").replaceChildren(...names.map((name) => {
+    const c = caps.find((x) => x.node === name) || {};
+    return el("tr", { "data-node": name },
+      el("td", {}, name === "" ? el("span", {}, (last && last.local.name) || "this machine", el("span", { class: "muted" }, " (this machine)")) : name),
+      el("td", {}, field(c.vram_mb)), el("td", {}, field(c.ram_mb)), el("td", {}, field(c.disk_mb)));
+  }));
+}
+
+function readCaps() {
+  const mb = (input) => input.value.trim() === "" ? null : Math.round(Number(input.value) * 1024);
+  const caps = [];
+  for (const tr of $("s-caps").querySelectorAll("tr")) {
+    const [v, r, d] = [...tr.querySelectorAll("input")].map(mb);
+    if (v != null || r != null || d != null) {
+      caps.push({ node: tr.dataset.node, vram_mb: v, ram_mb: r, disk_mb: d });
+    }
+  }
+  return caps;
 }
 
 async function loadSettings() {
@@ -170,6 +205,13 @@ $("savesettings").addEventListener("click", async () => {
       router_port: Number($("s-router-port").value),
       expert_port: Number($("s-expert-port").value),
       gpu: $("s-gpu").checked,
+      placement: {
+        policy: $("s-policy").value,
+        latency_weight: Number($("s-latency").value),
+        cache_slots: Number($("s-slots").value),
+        reserve_mb: Number($("s-reserve").value),
+        caps: readCaps(),
+      },
     });
     fillSettings(s);
     $("settingsmsg").textContent = "Saved. The models folder and the API key apply now.";
@@ -343,7 +385,15 @@ function renderNodes(s) {
 }
 
 function memText(m) {
-  return `${gb(m.mem_available_mb)} of ${gb(m.mem_total_mb)}`;
+  const t = m.tiers;
+  let text = `${gb(m.mem_available_mb)} of ${gb(m.mem_total_mb)}`;
+  if (t && t.vram_total_mb && !t.unified) {
+    text += `; VRAM ${gb(t.vram_free_mb)} of ${gb(t.vram_total_mb)}`;
+  }
+  if (t && t.disk_free_mb) {
+    text += `; ${gb(t.disk_free_mb)} free on ${t.hdd ? "HDD" : "SSD"}`;
+  }
+  return text;
 }
 
 function updateMemory(body, machine, m) {
@@ -458,6 +508,7 @@ function renderRun(s) {
   $("runmsg").textContent = (run.message || "Nothing loaded yet.") + when;
   $("runmsg").className = "message" + (run.state === "failed" ? " error" : "");
   $("command").textContent = run.command || "(no model loaded)";
+  renderPlaced(run.placed, s);
   $("routerlog").textContent = s.router_log || "(no router log yet)";
   const live = run.state === "running";
   if (live !== liveShown) {
@@ -467,6 +518,30 @@ function renderRun(s) {
     $("live").src = live ? "/live" : "about:blank";
     modelId = null;
   }
+}
+
+// Each machine's share of the experts by tier (TASK-56): how many (layer, expert) pairs, and their size.
+function renderPlaced(p, s) {
+  const box = $("placed");
+  const sig = JSON.stringify(p || null);
+  if (box.dataset.sig === sig) {
+    return;
+  }
+  box.dataset.sig = sig;
+  box.hidden = !p;
+  if (!p) {
+    box.replaceChildren();
+    return;
+  }
+  const words = { tiered: "tiered", equal: "equal split", equal_by_tier: "equal by tier" };
+  const cell = (t) => t[0] ? `${t[0]} (${gb(t[1])})` : el("span", { class: "muted" }, "-");
+  box.replaceChildren(
+    el("p", { class: "muted", style: "margin:10px 0 6px" }, `Expert placement: ${words[p.policy] || p.policy}` + (p.use ? ", by use counts" : p.policy === "tiered" ? ", no use counts yet (a calibration run records some for the next load)" : "")),
+    el("table", {},
+      el("thead", {}, el("tr", {}, ...["Machine", "VRAM", "RAM", "NVMe", "HDD"].map((h) => el("th", {}, h)))),
+      el("tbody", {}, ...p.ranks.map((r, i) => el("tr", {},
+        el("td", {}, r.name || s.local.name, el("div", { class: "muted" }, i ? `rank ${i}, ${r.rtt_ms.toFixed(2)} ms away` : "rank 0")),
+        el("td", {}, cell(r.vram)), el("td", {}, cell(r.ram)), el("td", {}, cell(r.nvme)), el("td", {}, cell(r.hdd)))))));
 }
 
 function renderEndpoint(s) {

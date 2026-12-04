@@ -170,6 +170,7 @@ main.single { grid-template-columns: minmax(0, 1fr); max-width: 760px; }
         <span id="loaderror" class="error"></span>
       </div>
       <div class="message" id="runmsg"></div>
+      <div id="placed" hidden></div>
       <details>
         <summary>Router command and log</summary>
         <pre class="mono" id="command"></pre>
@@ -254,6 +255,27 @@ main.single { grid-template-columns: minmax(0, 1fr); max-width: 760px; }
       <label>Node agent port<input id="s-node-port" type="number" min="1024" max="65535"></label>
       <label>Router port<input id="s-router-port" type="number" min="1024" max="65535"></label>
       <label>First expert port<input id="s-expert-port" type="number" min="1024" max="65535"></label>
+    </div>
+    <h3>Expert placement</h3>
+    <p class="muted">Where each layer's experts go: GPU memory, then RAM, then streamed from storage. Each node's own limits (its <span class="mono">--keep</span> options) apply on top of the caps here. Changes apply at the next load.</p>
+    <div class="form">
+      <label class="wide">Policy
+        <select id="s-policy">
+          <option value="tiered">Tiered: the most used experts on the fastest, closest memory</option>
+          <option value="equal">Equal split by expert index, as before</option>
+          <option value="equal_by_tier">Equal share of each tier on every machine</option>
+        </select>
+      </label>
+      <label title="How much a millisecond of round trip to a node counts against the speed of a tier">Latency weight<input id="s-latency" type="number" min="0" max="1000" step="0.1"></label>
+      <label>Expert cache slots<input id="s-slots" type="number" min="4" max="65536"></label>
+      <label title="Memory kept free on each machine for the KV cache and buffers">Reserve per machine (MB)<input id="s-reserve" type="number" min="0"></label>
+      <div class="wide">
+        <table>
+          <thead><tr><th>Machine</th><th>VRAM cap (GB)</th><th>RAM cap (GB)</th><th>Storage cap (GB)</th></tr></thead>
+          <tbody id="s-caps"></tbody>
+        </table>
+        <p class="muted" style="margin:6px 0 0">Blank means no cap. On a Spark, GPU memory and RAM are one tier, held to the smaller cap.</p>
+      </div>
     </div>
     <div class="row">
       <button class="primary" id="savesettings">Save</button>

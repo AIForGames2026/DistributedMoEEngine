@@ -780,7 +780,17 @@ pub const IndexProgress = struct {
 };
 
 /// The experts one rank holds, for a share's index (TASK-55).
-pub const Owned = struct { owner: []const u8, rank: u8 };
+/// Owners per expert index, or per (layer, expert) (TASK-56).
+pub const Owned = struct {
+    owner: []const u8,
+    rank: u8,
+
+    fn has(self: Owned, m: loader.Model, w: loader.ExpertWeight) bool
+    {
+        const k = if (self.owner.len > m.experts) w.layer * m.experts + w.expert else w.expert;
+        return self.owner[k] == self.rank;
+    }
+};
 
 /// Writes `path`.tfsum, the CRC32C of every expert weight (or only `only`'s), reading one stacked
 /// tensor at a time. The index appears only once whole, so a half-written one is never loaded.
@@ -791,7 +801,7 @@ pub fn writeIndex(gpa: std.mem.Allocator, path: [:0]const u8, file: File, m: loa
     {
         if (only) |o|
         {
-            if (o.owner[w.expert] != o.rank)
+            if (!o.has(m, w))
             {
                 continue;
             }
@@ -820,7 +830,7 @@ pub fn writeIndex(gpa: std.mem.Allocator, path: [:0]const u8, file: File, m: loa
         picked.clearRetainingCapacity();
         for (m.weights[group * m.experts ..][0..m.experts]) |w|
         {
-            if (only == null or only.?.owner[w.expert] == only.?.rank)
+            if (only == null or only.?.has(m, w))
             {
                 try picked.append(gpa, w);
             }

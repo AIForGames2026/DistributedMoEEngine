@@ -1,0 +1,16 @@
+== equal
+{"ok":true}
+running Qwen3-30B-A3B-Q8_0.gguf is loaded on 2 processes
+{"policy": "equal", "use": true, "ranks": [{"name": "", "room_mb": [114834, 0], "rtt_ms": 0.0, "vram": [3072, 14688], "ram": [0, 0], "nvme": [0, 0], "hdd": [0, 0]}, {"name": "spark-b", "room_mb": [10444, 0], "rtt_ms": 0.003, "vram": [2120, 10136], "ram": [0, 0], "nvme": [952, 4551], "hdd": [0, 0]}]}
+load: non-expert weights and 3072 of 6144 experts held, 17.08 GB in 12.15 s, expert CRC32C OK
+load: 2120 of 6144 experts held, 10.63 GB in 8.21 s, expert CRC32C OK
+expert: expert cache: 64 slots (0.32 GB), 2 loader threads, 0 experts of layers below 1 loaded and kept in 0.01 s; cached experts run on the GPU
+tcp: request 1: 24 prompt tokens (0 reused), 64 generated in 12.17 s, first token 2695 ms, 6.7 tokens/s decoding, finish length
+tcp: request 2: 25 prompt tokens (3 reused), 64 generated in 10.99 s, first token 1727 ms, 6.8 tokens/s decoding, finish length
+tcp: request 3: 21 prompt tokens (3 reused), 64 generated in 10.51 s, first token 1446 ms, 7.0 tokens/s decoding, finish length
+tcp: request 4: 24 prompt tokens (3 reused), 64 generated in 10.90 s, first token 1662 ms, 6.8 tokens/s decoding, finish length
+Mem:          124544       34282        1991          90       89478       90261
+51 MB ~/src/engine/zig-out-56/bin/tfswarm dashboard
+27 MB ~/src/engine/zig-out-56/bin/tfswarm node
+10603 MB ~/src/engine/zig-out-56/bin/tfswarm expert
+17259 MB ~/src/engine/zig-out-56/bin/tfswarm router

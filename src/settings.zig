@@ -20,6 +20,7 @@ pub const Dashboard = struct {
     api_key: bool = false,
     /// Whether the Load form starts with the GPU ticked; null follows the engine (on for the CUDA build).
     gpu: ?bool = null,
+    placement: Placement = .{},
 };
 
 pub const Node = struct {
@@ -30,6 +31,34 @@ pub const Node = struct {
     name: []const u8 = "",
     /// The address the router dials; empty for the one the dashboard sees.
     advertise: []const u8 = "",
+    /// This node's own limits for the placement planner (TASK-56).
+    keep_vram_mb: u64 = 0,
+    keep_ram_mb: u64 = 0,
+    keep_disk_mb: u64 = 0,
+    no_hdd: bool = false,
+    no_stream: bool = false,
+};
+
+/// The operator's cap on what one node gives each tier, in megabytes; null for no cap (TASK-56).
+pub const Cap = struct {
+    node: []const u8 = "",
+    vram_mb: ?u64 = null,
+    ram_mb: ?u64 = null,
+    disk_mb: ?u64 = null,
+};
+
+/// How the dashboard places experts (TASK-56).
+pub const Placement = struct {
+    /// "tiered", "equal" or "equal_by_tier".
+    policy: []const u8 = "tiered",
+    /// Cost of each millisecond of a node's round trip, against the tiers' costs.
+    latency_weight: f64 = 1.0,
+    /// Expert-cache slots on a node that streams experts.
+    cache_slots: u32 = 64,
+    /// Memory left for each node's runtime (KV cache, buffers), in megabytes.
+    reserve_mb: u64 = 2048,
+    /// The dashboard's own machine is "" here.
+    caps: []const Cap = &.{},
 };
 
 pub const Settings = struct {

@@ -245,7 +245,7 @@ pub const ExpertCache = struct {
         {
             for (0..cfg.experts) |e|
             {
-                if (!owned[e])
+                if (!olmoe.ownsKey(owned, cfg, l, e))
                 {
                     continue;
                 }
@@ -297,7 +297,7 @@ pub const ExpertCache = struct {
     /// owned here and not already in a slot. Never waits.
     pub fn hint(self: *ExpertCache, pos: u64, layer: usize, expert: usize) void
     {
-        if (layer >= self.cfg.layers or expert >= self.cfg.experts or !self.owned[expert])
+        if (layer >= self.cfg.layers or expert >= self.cfg.experts or !olmoe.ownsKey(self.owned, self.cfg, layer, expert))
         {
             return;
         }
@@ -319,7 +319,7 @@ pub const ExpertCache = struct {
 
     pub fn want(self: *ExpertCache, layer: usize, expert: usize) !Want
     {
-        if (layer >= self.cfg.layers or expert >= self.cfg.experts or !self.owned[expert])
+        if (layer >= self.cfg.layers or expert >= self.cfg.experts or !olmoe.ownsKey(self.owned, self.cfg, layer, expert))
         {
             return error.ExpertNotLocal;
         }

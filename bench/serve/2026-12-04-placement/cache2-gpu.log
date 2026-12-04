@@ -1,0 +1,39 @@
+﻿tfswarm.exe : load: non-expert weights and 512 of 1024 experts held, 3.94 GB in 17.21 s, expert CRC32C OK
+At line:1 char:793
++ ... t-Sleep 30; & $e router $m --peer tcp:127.0.0.1:47470 --gpu --payload ...
++                 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (load: non-exper...xpert CRC32C OK:String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+gpu: NVIDIA GeForce RTX 5070 Ti (compute 12.0), weights copied to device memory (3.94 GB in 0.79 s)
+tcp: context 256 tokens + 24 generated, chunks of 64; KV cache all in memory, f32, 262144 bytes per token: 0.08 GB in 
+memory (all of it would be 0.07 GB), GPU attention on
+tcp: prefill 64 of 256 positions, 16.4 s
+tcp: prefill 128 of 256 positions, 30.5 s
+tcp: prefill 192 of 256 positions, 45.5 s
+tcp: prefill time: projections 0.1 s, QK norm and rope 0.0 s, attention 0.1 s, Gated DeltaNet 0.0 s, output 0.1 s, 
+router 0.1 s, experts 60.7 s, LM head 0.0 s
+tcp: decode time: projections 0.4 s, QK norm and rope 0.0 s, attention 0.6 s, Gated DeltaNet 0.0 s, output 0.1 s, 
+router 0.0 s, experts 62.8 s, LM head 0.1 s
+tcp: time to first token 61.096 s (4 tokens/s prefill); decode 2.789 s per token (0.36 tokens/s) over 23 steps from 
+position 256; resident memory 4192 MB
+tcp: FAIL: generated tokens match (24 of 24 the same before the first difference), logits differ (by up to 9.54e-6 
+through it) compared with D:\CLionProjects\DistributedMoEEngine\bench\serve\2026-12-04-placement\base-gpu.bin
+tcp: 17411 expert calls sent to 1 peer, 18301 run locally; payload f32
+tcp: heap: 166 allocations, 166 frees, peak 112.6 MB, 0 bytes still allocated at exit (balanced)
+error: CompareFailed
+D:\CLionProjects\DistributedMoEEngine\src\olmoe_run.zig:2320:13: 0x7ff7b87eb3d7 in runLong (tfswarm_zcu.obj)
+            return error.CompareFailed;
+            ^
+D:\CLionProjects\DistributedMoEEngine\src\olmoe_run.zig:1311:5: 0x7ff7b87559a9 in runRank (tfswarm_zcu.obj)
+    return result;
+    ^
+D:\CLionProjects\DistributedMoEEngine\src\olmoe_run.zig:1538:5: 0x7ff7b8755d16 in runLinks (tfswarm_zcu.obj)
+    return result;
+    ^
+D:\CLionProjects\DistributedMoEEngine\src\olmoe_run.zig:1790:5: 0x7ff7b8756603 in runRouter (tfswarm_zcu.obj)
+    return runLinks(gpa, opts, links, 0, name, names);
+    ^
+D:\CLionProjects\DistributedMoEEngine\src\olmoe_run.zig:401:9: 0x7ff7b849aa89 in main (tfswarm_zcu.obj)
+        return runRouter(gpa, opts, addrs, names[0..addrs.len]);
+        ^

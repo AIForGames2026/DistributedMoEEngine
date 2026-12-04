@@ -53,6 +53,8 @@ const share = @import("share.zig");
 const share_node = @import("share_node.zig");
 const fetch = @import("fetch.zig");
 const mf = @import("model_file.zig");
+const loader = @import("loader.zig");
+const placement = @import("placement.zig");
 const build_options = @import("build_options");
 
 const page_html = @embedFile("dashboard.html");
@@ -82,6 +84,7 @@ const Options = struct {
     settings_path: ?[]const u8 = null,
     /// Whether the Load form starts with the GPU ticked; null follows the engine build.
     gpu: ?bool = null,
+    placement: settings_file.Placement = .{},
 };
 
 const loopback: u32 = @bitCast([4]u8{ 127, 0, 0, 1 });
@@ -101,6 +104,8 @@ const Node = struct {
     /// Its latest answer to a share command (JSON), owned, until taken.
     answer: ?[]u8 = null,
     seen_ns: u64 = 0,
+    /// The kernel's round trip on its link, for the placement planner.
+    rtt_us: u32 = 0,
 
     fn name(self: *const Node) []const u8
     {
@@ -134,6 +139,10 @@ const Plan = struct {
     router_argv: []const []const u8,
     /// The settings as JSON, for the page.
     settings: []const u8,
+    /// Each rank's share by tier as JSON, for the page; empty without a plan.
+    placed: []const u8 = "",
+    /// No use counts yet: send a few prompts once it runs, so the next load has some.
+    calibrate: bool = false,
 };
 
 const State = struct {
@@ -393,6 +402,7 @@ fn applySettings(gpa: std.mem.Allocator, opts: *Options, path: []const u8) !void
     opts.log_dir = try settings_file.beside(gpa, path, "dashboard-logs");
     opts.api_key_file = if (d.api_key) try settings_file.beside(gpa, path, "api.key") else null;
     opts.gpu = d.gpu;
+    opts.placement = d.placement;
 }
 
 fn listenOn(addr: u32, port: u16) !sock.Fd
@@ -562,6 +572,7 @@ fn nodeConn(fd: sock.Fd, addr: u32) void
             }
             n.report = cp;
         }
+        n.rtt_us = sock.rttUs(fd) orelse n.rtt_us;
         state.unlock();
     }
     state.lock();
@@ -586,6 +597,10 @@ const Report = struct {
     rdma: []const struct { dev: []const u8, ips: []const []const u8 } = &.{},
     shares: []const struct { model: []const u8, rank: u16, ranks: u16, state: []const u8 } = &.{},
     rank: ?struct { rank: u16, state: []const u8, exit: ?u8 = null } = null,
+    mem_available_mb: u64 = 0,
+    gpu: ?[]const u8 = null,
+    tiers: proc.Tiers = .{},
+    limits: node_agent.Limits = .{},
 };
 
 fn parseReport(a: std.mem.Allocator, body: []const u8) ?Report
@@ -910,6 +925,7 @@ fn settingsJson(a: std.mem.Allocator) ![]const u8
         .expert_port = live.expert_port,
         .api_key = key != null,
         .gpu = live.gpu,
+        .placement = live.placement,
     };
     if (live.settings_path) |p|
     {
@@ -965,6 +981,14 @@ fn saveSettings(a: std.mem.Allocator, fd: sock.Fd, body: []const u8) !void
             return apiError(fd, 400, "That models folder does not exist.");
         }
     }
+    if (std.meta.stringToEnum(placement.Policy, d.placement.policy) == null)
+    {
+        return apiError(fd, 400, "The placement policy is tiered, equal or equal_by_tier.");
+    }
+    if (!(d.placement.latency_weight >= 0 and d.placement.latency_weight <= 1000) or d.placement.cache_slots < 4 or d.placement.cache_slots > 65536)
+    {
+        return apiError(fd, 400, "The latency weight is 0 to 1000 and the cache 4 to 65,536 slots.");
+    }
     const ports = [_]u16{ d.port, d.node_port, d.router_port, d.expert_port };
     for (ports, 0..) |p, j|
     {
@@ -987,6 +1011,7 @@ fn saveSettings(a: std.mem.Allocator, fd: sock.Fd, body: []const u8) !void
     };
     // Earlier copies may still be in use, so the old strings are kept, not freed.
     const models = try gpa_global.dupe(u8, d.models);
+    const kept = std.json.parseFromSliceLeaky(settings_file.Dashboard, gpa_global, body, .{ .ignore_unknown_fields = true, .allocate = .alloc_always }) catch d;
     var key: ?[]const u8 = null;
     if (d.api_key)
     {
@@ -998,6 +1023,7 @@ fn saveSettings(a: std.mem.Allocator, fd: sock.Fd, body: []const u8) !void
     state.lock();
     opts_global.models = models;
     opts_global.gpu = d.gpu;
+    opts_global.placement = kept.placement;
     api_key = key;
     state.unlock();
     indexer.setDir(models);
@@ -1171,13 +1197,19 @@ fn buildPlan(plan: *Plan, req: LoadRequest, why: *std.ArrayList(u8)) !void
     {
         return refuse(why, "At most 63 nodes.", .{});
     }
+    var shared = false;
+    var rec_owners: []const u8 = "";
     if (share_node.readRecord(a, opts.models, req.model)) |rec|
     {
         if (rec.state != .verified or rec.rank != 0 or rec.ranks != req.nodes.len + 1)
         {
             return refuse(why, "This machine holds rank {d} of {d}'s share of {s}{s}; load it with the nodes it was shared with, in order.", .{ rec.rank, rec.ranks, req.model, if (rec.state != .verified) ", not yet verified" else "" });
         }
+        shared = true;
+        rec_owners = rec.owners;
     }
+    var machines: std.ArrayList(Machine) = .empty;
+    try machines.append(a, try localMachine(a, opts.models));
     const local_rdma = if (rdma) try proc.rdmaDevices(a) else &.{};
     var starts: std.ArrayList([]const u8) = .empty;
     var names: std.ArrayList([]const u8) = .empty;
@@ -1282,7 +1314,7 @@ fn buildPlan(plan: *Plan, req: LoadRequest, why: *std.ArrayList(u8)) !void
         var s: std.ArrayList(u8) = .empty;
         try s.print(a, "{{\"rank\":{d},\"ranks\":{d},\"model\":", .{ rank, ranks });
         try proc.jsonString(a, &s, req.model);
-        try s.print(a, ",\"transport\":\"{s}\",\"port\":{d},\"gpu\":{},\"cache\":{d}", .{ if (rdma) "rdma" else "tcp", port, req.gpu, req.cache });
+        try s.print(a, ",\"transport\":\"{s}\",\"port\":{d},\"gpu\":{}", .{ if (rdma) "rdma" else "tcp", port, req.gpu });
         if (node_dev) |d|
         {
             try s.print(a, ",\"dev\":\"{s}\"", .{d});
@@ -1291,12 +1323,48 @@ fn buildPlan(plan: *Plan, req: LoadRequest, why: *std.ArrayList(u8)) !void
         {
             try s.print(a, ",\"max_step\":{d}", .{m});
         }
-        try s.append(a, '}');
         try starts.append(a, s.items);
         try names.append(a, try a.dupe(u8, name));
+        try machines.append(a, .{
+            .name = names.items[names.items.len - 1],
+            .mem_available_mb = r.mem_available_mb,
+            .gpu = r.gpu != null,
+            .tiers = r.tiers,
+            .limits = r.limits,
+            .rtt_ms = @as(f64, @floatFromInt(n.rtt_us)) / 1000,
+        });
+        shared = shared or for (r.shares) |sh|
+        {
+            if (std.mem.eql(u8, sh.model, req.model))
+            {
+                break true;
+            }
+        } else false;
+    }
+    const model_path = try std.fmt.allocPrintSentinel(a, "{s}/{s}", .{ opts.models, req.model }, 0);
+    var placed: ?Placed = null;
+    if (req.cache == 0)
+    {
+        const owners = if (shared) try sharedOwners(a, opts.models, req.model, rec_owners, ranks) else null;
+        placed = try placeExperts(a, opts, req.model, model_path, size, machines.items, req.gpu, owners, why);
+    }
+    for (starts.items, 1..) |*s, rank|
+    {
+        var full: std.ArrayList(u8) = .fromOwnedSlice(@constCast(s.*));
+        const streams = if (placed) |p| p.streams[rank] else false;
+        try full.print(a, ",\"cache\":{d}", .{if (streams) opts.placement.cache_slots else req.cache});
+        if (placed) |p|
+        {
+            if (p.text.len > 0)
+            {
+                try full.appendSlice(a, ",\"placement\":");
+                try proc.jsonString(a, &full, p.text);
+            }
+        }
+        try full.append(a, '}');
+        s.* = full.items;
     }
     var argv: std.ArrayList([]const u8) = .empty;
-    const model_path = try std.fmt.allocPrint(a, "{s}/{s}", .{ opts.models, req.model });
     const mode: []const u8 = if (names.items.len == 0) "local" else if (rdma) "rdma-router" else "router";
     try argv.appendSlice(a, &.{ engine_path, mode, model_path });
     for (peers.items) |p|
@@ -1329,6 +1397,26 @@ fn buildPlan(plan: *Plan, req: LoadRequest, why: *std.ArrayList(u8)) !void
     {
         try argv.appendSlice(a, &.{ "--cache", try std.fmt.allocPrint(a, "{d}", .{req.cache}) });
     }
+    if (placed) |p|
+    {
+        if (p.text.len > 0)
+        {
+            plat.makeDir(try a.dupeSentinel(u8, opts.log_dir, 0));
+            const path = try std.fmt.allocPrintSentinel(a, "{s}/placement.txt", .{opts.log_dir}, 0);
+            if (!plat.replaceFile(try std.fmt.allocPrintSentinel(a, "{s}.tmp", .{path}, 0), path, p.text))
+            {
+                return refuse(why, "Could not write the placement to {s}.", .{path});
+            }
+            try argv.appendSlice(a, &.{ "--placement", path });
+        }
+        if (p.streams[0])
+        {
+            try argv.appendSlice(a, &.{ "--cache", try std.fmt.allocPrint(a, "{d}", .{opts.placement.cache_slots}) });
+        }
+        plan.placed = p.json;
+        plan.calibrate = p.calibrate;
+    }
+    try argv.appendSlice(a, &.{ "--use-file", try std.fmt.allocPrint(a, "{s}.use", .{model_path}) });
     var settings: std.ArrayList(u8) = .empty;
     try settings.print(a, "{{\"transport\":\"{s}\",\"gpu\":{},\"ctx\":{d},\"payload\":\"{s}\",\"kv_format\":\"{s}\",\"reuse\":{},\"cache\":{d}}}", .{ if (rdma) "rdma" else "tcp", req.gpu, req.ctx, req.payload, req.kv_format, req.reuse, req.cache });
     plan.model = try a.dupe(u8, req.model);
@@ -1336,6 +1424,236 @@ fn buildPlan(plan: *Plan, req: LoadRequest, why: *std.ArrayList(u8)) !void
     plan.starts = starts.items;
     plan.router_argv = argv.items;
     plan.settings = settings.items;
+}
+
+/// One rank's machine as the planner sees it.
+const Machine = struct {
+    /// Empty for the dashboard's own machine.
+    name: []const u8 = "",
+    mem_available_mb: u64 = 0,
+    gpu: bool = false,
+    tiers: proc.Tiers = .{},
+    limits: node_agent.Limits = .{},
+    rtt_ms: f64 = 0,
+};
+
+fn localMachine(a: std.mem.Allocator, models: []const u8) !Machine
+{
+    return .{ .mem_available_mb = proc.memory(a).available_mb, .gpu = proc.gpuName(a) != null, .tiers = proc.tiers(a, models) };
+}
+
+fn capOf(p: settings_file.Placement, name: []const u8) settings_file.Cap
+{
+    for (p.caps) |cp|
+    {
+        if (std.mem.eql(u8, cp.node, name))
+        {
+            return cp;
+        }
+    }
+    return .{};
+}
+
+/// What a machine can give the experts: its free memory less the runtime's reserve, its own limits and the operator's caps.
+fn roomOf(m: Machine, p: settings_file.Placement, gpu_run: bool, base: u64) placement.Room
+{
+    const mb: u64 = 1 << 20;
+    const cap = capOf(p, m.name);
+    const gpu = gpu_run and m.gpu;
+    const unified = gpu and m.tiers.unified;
+    // Rank 0 keeps a host copy of the other weights, and a discrete GPU a device copy too.
+    var ram = ((m.mem_available_mb -| (p.reserve_mb + m.limits.keep_ram_mb)) * mb) -| base;
+    var vram: u64 = 0;
+    if (gpu and !unified)
+    {
+        vram = ((m.tiers.vram_free_mb -| (p.reserve_mb + m.limits.keep_vram_mb)) * mb) -| base;
+    }
+    if (cap.ram_mb) |v|
+    {
+        ram = @min(ram, v * mb);
+    }
+    if (unified)
+    {
+        vram = ram;
+        ram = 0;
+    }
+    if (cap.vram_mb) |v|
+    {
+        vram = @min(vram, v * mb);
+    }
+    const stream = !m.limits.no_stream and !(m.limits.no_hdd and m.tiers.hdd);
+    return .{
+        .vram = vram,
+        .ram = ram,
+        .disk = if (cap.disk_mb) |v| v * mb else std.math.maxInt(u64),
+        .disk_kind = if (m.tiers.hdd) .hdd else .nvme,
+        .rtt_ms = m.rtt_ms,
+        .gpu = gpu,
+        .unified = unified,
+        .stream = stream,
+    };
+}
+
+/// Bytes per (layer, expert), and the leading layers without experts.
+fn plannerModel(a: std.mem.Allocator, m: loader.Model) !placement.Model
+{
+    const bytes = try a.alloc(u64, @as(usize, m.layers) * m.experts);
+    @memset(bytes, 0);
+    for (m.weights) |w|
+    {
+        for (w.parts) |part|
+        {
+            bytes[@as(usize, w.layer) * m.experts + w.expert] += part.len;
+        }
+    }
+    var dense: usize = 0;
+    while (dense < m.layers and std.mem.allEqual(u64, bytes[dense * m.experts ..][0..m.experts], 0))
+    {
+        dense += 1;
+    }
+    return .{ .layers = m.layers, .experts = m.experts, .dense_layers = dense, .bytes = bytes };
+}
+
+/// The owners a share was made for: its record's, the `.owners` file the dashboard keeps, or the even split older shares used.
+fn sharedOwners(a: std.mem.Allocator, models: []const u8, model: []const u8, rec_owners: []const u8, ranks: usize) ![]const u8
+{
+    const text = if (rec_owners.len > 0) rec_owners else proc.readSmall(a, try std.fmt.allocPrint(a, "{s}/{s}.owners", .{ models, model })) orelse "";
+    const trimmed = std.mem.trim(u8, text, " \r\n\t");
+    if (trimmed.len > 0)
+    {
+        return placement.decodeOwners(a, trimmed, ranks) catch return error.BadOwners;
+    }
+    return "";
+}
+
+const Placed = struct {
+    /// `tfplace 1`; empty when it is what the engine does without one.
+    text: []const u8,
+    /// Whether each rank streams some experts through its cache.
+    streams: []const bool,
+    json: []const u8,
+    calibrate: bool,
+    owner: []const u8,
+};
+
+/// Plans where each (layer, expert) goes (TASK-56); `owners` keeps a share's owners and chooses only tiers.
+fn placeExperts(a: std.mem.Allocator, opts: Options, model: []const u8, model_path: [:0]const u8, size: u64, machines: []const Machine, gpu_run: bool, owners: ?[]const u8, why: *std.ArrayList(u8)) !Placed
+{
+    const file = mf.File.open(model_path) catch return refuse(why, "The dashboard cannot open {s}.", .{model});
+    defer file.close();
+    var st = mf.openModel(a, model_path, file, null) catch |err| return refuse(why, "The dashboard cannot read {s}: {t}", .{ model, err });
+    defer st.deinit(a);
+    const m = try plannerModel(a, st.model);
+    var expert_bytes: u64 = 0;
+    for (m.bytes) |b|
+    {
+        expert_bytes += b;
+    }
+    const base = size -| expert_bytes;
+    const rooms = try a.alloc(placement.Room, machines.len);
+    for (rooms, machines, 0..) |*r, mc, i|
+    {
+        r.* = roomOf(mc, opts.placement, gpu_run, if (i == 0) base else 0);
+    }
+    const use_text = proc.readSmall(a, try std.fmt.allocPrint(a, "{s}.use", .{model_path}));
+    const use: ?[]const u64 = if (use_text) |t| placement.parseUse(a, t, m.layers, m.experts) catch null else null;
+    const policy = std.meta.stringToEnum(placement.Policy, opts.placement.policy) orelse .tiered;
+    const keep: ?[]const u8 = if (owners) |o| (if (o.len > 0) o else (try placement.Placement.even(a, machines.len, m.layers, m.experts)).owner) else null;
+    const p = placement.plan(a, m, rooms, .{ .policy = policy, .latency_weight = opts.placement.latency_weight, .cache_slots = opts.placement.cache_slots, .use = use, .owners = keep }) catch |err|
+    {
+        if (err == error.NoRoom)
+        {
+            return refuse(why, "{s} does not fit: after the reserve, the nodes' limits and the caps, their memory and storage hold less than its experts.", .{model});
+        }
+        return err;
+    };
+    const streams = try a.alloc(bool, machines.len);
+    @memset(streams, false);
+    const by = try a.alloc([placement.tiers.len]u64, machines.len);
+    const counts = try a.alloc([placement.tiers.len]usize, machines.len);
+    for (by, counts) |*b, *cn|
+    {
+        b.* = @splat(0);
+        cn.* = @splat(0);
+    }
+    // The engine's default: the even owners, every expert in memory, on the GPU where there is one.
+    var default = true;
+    const even = try placement.Placement.even(a, machines.len, m.layers, m.experts);
+    for (p.owner, p.tier, m.bytes, 0..) |o, t, b, k|
+    {
+        if (k < m.dense_layers * m.experts)
+        {
+            continue;
+        }
+        by[o][@intFromEnum(t)] += b;
+        counts[o][@intFromEnum(t)] += 1;
+        streams[o] = streams[o] or t.streamed();
+        default = default and o == even.owner[k] and !t.streamed() and !(t == .ram and rooms[o].gpu and !rooms[o].unified);
+    }
+    var json: std.ArrayList(u8) = .empty;
+    try json.print(a, "{{\"policy\":\"{t}\",\"use\":{},\"ranks\":[", .{ policy, use != null });
+    for (machines, 0..) |mc, r|
+    {
+        try json.appendSlice(a, if (r == 0) "{\"name\":" else ",{\"name\":");
+        try proc.jsonString(a, &json, mc.name);
+        try json.print(a, ",\"room_mb\":[{d},{d}],\"rtt_ms\":{d:.3}", .{ rooms[r].vram >> 20, rooms[r].ram >> 20, rooms[r].rtt_ms });
+        for (placement.tiers) |t|
+        {
+            try json.print(a, ",\"{s}\":[{d},{d}]", .{ @tagName(t), counts[r][@intFromEnum(t)], by[r][@intFromEnum(t)] >> 20 });
+        }
+        try json.append(a, '}');
+    }
+    try json.appendSlice(a, "]}");
+    return .{
+        .text = if (default) "" else try p.toText(a, m.dense_layers),
+        .streams = streams,
+        .json = json.items,
+        .calibrate = use == null and policy == .tiered and owners == null,
+        .owner = p.owner,
+    };
+}
+
+const calibration_prompts = [_][]const u8{
+    "Explain how a hash table handles collisions, with a short example in C.",
+    "Write a haiku about autumn rain, then translate it into French and Spanish.",
+    "What were the main causes of the French Revolution? Answer in three paragraphs.",
+    "Solve step by step: a train leaves at 3:15 pm at 80 km/h; when has it gone 260 km?",
+    "Summarize the plot of a heist story you invent, in the style of a news report.",
+    "List five Python list methods and show one line of code for each.",
+};
+
+/// A short calibration run (TASK-56): a few varied prompts through the router, so its use counts start.
+fn calibrate(port: u16) void
+{
+    var buf: [2048]u8 = undefined;
+    for (calibration_prompts) |prompt|
+    {
+        const body = std.fmt.bufPrint(buf[1024..], "{{\"messages\":[{{\"role\":\"user\",\"content\":\"{s}\"}}],\"max_tokens\":48,\"temperature\":0}}", .{prompt}) catch continue;
+        const req = std.fmt.bufPrint(buf[0..1024], "POST /v1/chat/completions HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Type: application/json\r\nContent-Length: {d}\r\nConnection: close\r\n\r\n", .{body.len}) catch continue;
+        postAndDrain(port, req, body);
+    }
+    // The router saves its counts at most every 30 s, on a step; one more short request makes that step.
+    proc.sleepMs(31_000);
+    const body = "{\"messages\":[{\"role\":\"user\",\"content\":\"Hi\"}],\"max_tokens\":1}";
+    const req = std.fmt.bufPrint(buf[0..1024], "POST /v1/chat/completions HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Type: application/json\r\nContent-Length: {d}\r\nConnection: close\r\n\r\n", .{body.len}) catch return;
+    postAndDrain(port, req, body);
+    std.debug.print("dashboard: calibration run done; the next load places experts by their use\n", .{});
+}
+
+fn postAndDrain(port: u16, head: []const u8, body: []const u8) void
+{
+    const fd = tcp.connect("127.0.0.1", port, 2) catch return;
+    defer tcp.closeSocket(fd);
+    sendAll(fd, head) catch return;
+    sendAll(fd, body) catch return;
+    var sink: [4096]u8 = undefined;
+    while (tcp.waitReadable(fd, 300_000) catch false)
+    {
+        if (sock.recv(fd, &sink) <= 0)
+        {
+            break;
+        }
+    }
 }
 
 fn oneOf(s: []const u8, set: []const []const u8) bool
@@ -1398,6 +1716,7 @@ fn stateJson(a: std.mem.Allocator) ![]const u8
     }
     try out.appendSlice(a, "],\"models_dir\":");
     try proc.jsonString(a, &out, models_dir);
+    try node_agent.writeTiers(a, &out, models_dir, .{});
     try out.print(a, "}},\"managed\":{},\"api_key\":{},\"gpu_build\":{},\"gpu_default\":{},\"node_port\":{d},\"nodes\":[", .{ opts_global.settings_path != null, keyed, build_options.gpu, gpu_default, opts_global.node_port });
     const router_log = try std.fmt.allocPrint(a, "{s}/router.log", .{opts_global.log_dir});
     state.lock();
@@ -1441,7 +1760,7 @@ fn stateJson(a: std.mem.Allocator) ![]const u8
                 }
                 try proc.jsonString(a, &out, nm);
             }
-            try out.print(a, "],\"settings\":{s},\"command\":", .{p.settings});
+            try out.print(a, "],\"settings\":{s},\"placed\":{s},\"command\":", .{ p.settings, if (p.placed.len > 0) p.placed else "null" });
             const cmd = try std.mem.join(a, " ", p.router_argv);
             try proc.jsonString(a, &out, cmd);
         }
@@ -1498,6 +1817,20 @@ fn supervise() noreturn
                     state.unlock();
                     gpa.free(msg);
                 };
+                state.lock();
+                const up = state.run == .running;
+                state.unlock();
+                if (up and p.calibrate)
+                {
+                    std.debug.print("dashboard: no use counts for {s} yet; sending a short calibration run\n", .{p.model});
+                    if (std.Thread.spawn(.{}, calibrate, .{opts_global.router_port})) |t|
+                    {
+                        t.detach();
+                    }
+                    else |_|
+                    {
+                    }
+                }
             }
             else
             {
@@ -1898,6 +2231,8 @@ const ShareRun = struct {
     plan: ?share_node.Plan = null,
     /// Rank 0's share; null when the dashboard holds the whole model.
     local: ?*share_node.Job = null,
+    /// Each (layer, expert)'s rank, one digit each, from the placement planner (TASK-56).
+    owners: []const u8 = "",
     busy: bool = true,
     failed: bool = false,
     message: std.ArrayList(u8) = .empty,
@@ -2245,7 +2580,11 @@ fn shareSteps(run: *ShareRun, revision: []const u8, file: []const u8) !void
     };
     defer st.deinit(gpa_global);
     const ranks: u16 = @intCast(run.nodes.len + 1);
-    const p = share_node.plan(a, run.files, st.model, ranks) catch |err|
+    const owner = try shareOwners(a, run, st.model, local_whole);
+    run.owners = try placement.encodeOwners(a, owner);
+    const owners_path = try std.fmt.allocPrintSentinel(a, "{s}.owners", .{model_path}, 0);
+    _ = plat.replaceFile(try std.fmt.allocPrintSentinel(a, "{s}.tmp", .{owners_path}, 0), owners_path, run.owners);
+    const p = share_node.plan(a, run.files, st.model, ranks, owner) catch |err|
     {
         if (err == error.ConvertedExperts)
         {
@@ -2292,6 +2631,58 @@ fn shareSteps(run: *ShareRun, revision: []const u8, file: []const u8) !void
     }
     try waitPhase(run, .fetched, "fetching");
     try checkAndSeal(run);
+}
+
+/// Which rank owns each (layer, expert) in a new share: the planner's choice for the machines' memory and free space.
+fn shareOwners(a: std.mem.Allocator, run: *ShareRun, m: loader.Model, local_whole: bool) ![]const u8
+{
+    const pm = try plannerModel(a, m);
+    var size: u64 = 0;
+    for (run.entries) |e|
+    {
+        size += e.bytes;
+    }
+    var expert_bytes: u64 = 0;
+    for (pm.bytes) |b|
+    {
+        expert_bytes += b;
+    }
+    state.lock();
+    const opts = opts_global;
+    const gpu_run = build_options.gpu and (opts.gpu orelse true);
+    state.unlock();
+    var machines: std.ArrayList(Machine) = .empty;
+    try machines.append(a, try localMachine(a, opts.models));
+    for (run.nodes) |name|
+    {
+        state.lock();
+        defer state.unlock();
+        const n = state.find(name) orelse return error.NodeForgotten;
+        const r = parseReport(a, n.report orelse return error.NodeOffline) orelse return error.NodeOffline;
+        try machines.append(a, .{ .name = name, .mem_available_mb = r.mem_available_mb, .gpu = r.gpu != null, .tiers = r.tiers, .limits = r.limits, .rtt_ms = @as(f64, @floatFromInt(n.rtt_us)) / 1000 });
+    }
+    const rooms = try a.alloc(placement.Room, machines.items.len);
+    for (rooms, machines.items, 0..) |*r, mc, i|
+    {
+        r.* = roomOf(mc, opts.placement, gpu_run, if (i == 0) size -| expert_bytes else 0);
+        // Each rank stores what it owns, within its free space less what it keeps.
+        if (i > 0 or !local_whole)
+        {
+            r.disk = @min(r.disk, (mc.tiers.disk_free_mb -| mc.limits.keep_disk_mb) << 20);
+        }
+    }
+    const use_text = proc.readSmall(a, try std.fmt.allocPrint(a, "{s}/{s}.use", .{ opts.models, run.model }));
+    const use: ?[]const u64 = if (use_text) |t| placement.parseUse(a, t, pm.layers, pm.experts) catch null else null;
+    const policy = std.meta.stringToEnum(placement.Policy, opts.placement.policy) orelse .tiered;
+    const p = placement.plan(a, pm, rooms, .{ .policy = policy, .latency_weight = opts.placement.latency_weight, .cache_slots = opts.placement.cache_slots, .use = use }) catch |err|
+    {
+        if (err == error.NoRoom)
+        {
+            run.say("{s} does not fit on these machines: after their limits and the caps, their free space and memory hold less than its experts", .{run.model});
+        }
+        return err;
+    };
+    return p.owner;
 }
 
 /// A whole local file's header size.
@@ -2382,7 +2773,7 @@ fn commandJson(a: std.mem.Allocator, run: *ShareRun, r: u16, source: []const u8)
         try proc.jsonString(a, &out, p);
         try out.print(a, ",\"bytes\":{d},\"hash\":\"{f}\"}}", .{ e.bytes, e.hash });
     }
-    try out.appendSlice(a, "],\"pieces\":[");
+    try out.print(a, "],\"owners\":\"{s}\",\"pieces\":[", .{run.owners});
     for (run.plan.?.pieces[r], 0..) |pc, i|
     {
         try out.print(a, "{s}[{d},{d},{d}]", .{ if (i == 0) "" else ",", pc.file, pc.offset, pc.len });

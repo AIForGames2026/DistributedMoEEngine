@@ -1,0 +1,12 @@
+dashboard: 1 approved node from ~/t56/dashboard.nodes
+dashboard: http://127.0.0.1:8095/ (sign in with the token in ~/t56/dashboard.token); node agents link on port 47395 with the secret in ~/t56/node.secret; engine ~/src/engine/zig-out-56/bin/tfswarm
+dashboard: the OpenAI-compatible API is at http://127.0.0.1:8095/v1 once a model is loaded
+dashboard: settings from ~/t56/settings.json
+dashboard: node spark-b linked from 127.0.0.1
+dashboard: an operator signed in
+dashboard: node spark-b approved by the operator
+dashboard: settings saved to ~/t56/settings.json
+07:17:19.505 dashboard: loading Qwen3-30B-A3B-Q8_0.gguf on 2 processes
+07:17:19.505 dashboard: starting rank 1 on node spark-b
+07:17:19.708 dashboard: the router (pid 3825310) is loading Qwen3-30B-A3B-Q8_0.gguf; its log is below
+07:17:36.232 dashboard: Qwen3-30B-A3B-Q8_0.gguf is loaded on 2 processes

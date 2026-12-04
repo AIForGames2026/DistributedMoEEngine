@@ -1,0 +1,69 @@
+== tiered
+{"ok":true}
+running Qwen3-30B-A3B-Q8_0.gguf is loaded on 2 processes
+{"policy": "tiered", "use": false, "ranks": [{"name": "", "room_mb": [8192, 0], "rtt_ms": 0.0, "vram": [1649, 7884], "ram": [0, 0], "nvme": [1423, 6803], "hdd": [0, 0]}, {"name": "spark-b", "room_mb": [8192, 0], "rtt_ms": 0.005, "vram": [1649, 7884], "ram": [0, 0], "nvme": [1423, 6803], "hdd": [0, 0]}]}
+load: non-expert weights and 1649 of 6144 experts held, 9.94 GB in 8.37 s, expert CRC32C OK
+tcp: expert cache: 64 slots (0.32 GB), 2 loader threads, 0 experts of layers below 1 loaded and kept in 0.01 s; cached experts run on the GPU
+load: 1649 of 6144 experts held, 8.27 GB in 8.07 s, expert CRC32C OK
+expert: expert cache: 64 slots (0.32 GB), 2 loader threads, 0 experts of layers below 1 loaded and kept in 0.01 s; cached experts run on the GPU
+tcp: request 5: 23 prompt tokens (3 reused), 48 generated in 13.33 s, first token 2036 ms, 4.2 tokens/s decoding, finish length
+tcp: request 6: 21 prompt tokens (3 reused), 64 generated in 17.02 s, first token 1919 ms, 4.2 tokens/s decoding, finish length
+tcp: request 7: 41 prompt tokens (3 reused), 48 generated in 14.59 s, first token 3231 ms, 4.1 tokens/s decoding, finish length
+tcp: request 8: 24 prompt tokens (3 reused), 64 generated in 17.34 s, first token 2185 ms, 4.2 tokens/s decoding, finish length
+Mem:          124544       25580        6069          90       94103       98963
+51 MB ~/src/engine/zig-out-56/bin/tfswarm dashboard
+27 MB ~/src/engine/zig-out-56/bin/tfswarm node
+8352 MB ~/src/engine/zig-out-56/bin/tfswarm expert
+10769 MB ~/src/engine/zig-out-56/bin/tfswarm router
+calibrated
+== equal
+{"ok":true}
+running Qwen3-30B-A3B-Q8_0.gguf is loaded on 2 processes
+{"policy": "equal", "use": true, "ranks": [{"name": "", "room_mb": [8192, 0], "rtt_ms": 0.0, "vram": [1649, 7884], "ram": [0, 0], "nvme": [1423, 6803], "hdd": [0, 0]}, {"name": "spark-b", "room_mb": [8192, 0], "rtt_ms": 0.005, "vram": [1649, 7884], "ram": [0, 0], "nvme": [1423, 6803], "hdd": [0, 0]}]}
+load: non-expert weights and 1649 of 6144 experts held, 9.94 GB in 8.28 s, expert CRC32C OK
+tcp: expert cache: 64 slots (0.32 GB), 2 loader threads, 0 experts of layers below 1 loaded and kept in 0.01 s; cached experts run on the GPU
+load: 1649 of 6144 experts held, 8.27 GB in 7.99 s, expert CRC32C OK
+expert: expert cache: 64 slots (0.32 GB), 2 loader threads, 0 experts of layers below 1 loaded and kept in 0.01 s; cached experts run on the GPU
+tcp: request 1: 24 prompt tokens (0 reused), 64 generated in 18.93 s, first token 3329 ms, 4.0 tokens/s decoding, finish length
+tcp: request 2: 25 prompt tokens (3 reused), 64 generated in 17.51 s, first token 2181 ms, 4.1 tokens/s decoding, finish length
+tcp: request 3: 21 prompt tokens (3 reused), 64 generated in 17.14 s, first token 1918 ms, 4.1 tokens/s decoding, finish length
+tcp: request 4: 24 prompt tokens (3 reused), 64 generated in 17.40 s, first token 2198 ms, 4.2 tokens/s decoding, finish length
+Mem:          124544       25572        6077          90       94103       98971
+52 MB ~/src/engine/zig-out-56/bin/tfswarm dashboard
+27 MB ~/src/engine/zig-out-56/bin/tfswarm node
+8352 MB ~/src/engine/zig-out-56/bin/tfswarm expert
+10767 MB ~/src/engine/zig-out-56/bin/tfswarm router
+== equal_by_tier
+{"ok":true}
+running Qwen3-30B-A3B-Q8_0.gguf is loaded on 2 processes
+{"policy": "equal_by_tier", "use": true, "ranks": [{"name": "", "room_mb": [8192, 0], "rtt_ms": 0.0, "vram": [1649, 7884], "ram": [0, 0], "nvme": [1423, 6803], "hdd": [0, 0]}, {"name": "spark-b", "room_mb": [8192, 0], "rtt_ms": 0.004, "vram": [1649, 7884], "ram": [0, 0], "nvme": [1423, 6803], "hdd": [0, 0]}]}
+load: non-expert weights and 1649 of 6144 experts held, 9.96 GB in 8.47 s, expert CRC32C OK
+tcp: expert cache: 64 slots (0.32 GB), 2 loader threads, 0 experts of layers below 1 loaded and kept in 0.01 s; cached experts run on the GPU
+load: 1649 of 6144 experts held, 8.29 GB in 8.40 s, expert CRC32C OK
+expert: expert cache: 64 slots (0.32 GB), 2 loader threads, 0 experts of layers below 1 loaded and kept in 0.01 s; cached experts run on the GPU
+tcp: request 1: 24 prompt tokens (0 reused), 64 generated in 19.07 s, first token 3337 ms, 4.0 tokens/s decoding, finish length
+tcp: request 2: 25 prompt tokens (3 reused), 64 generated in 17.46 s, first token 2176 ms, 4.1 tokens/s decoding, finish length
+tcp: request 3: 21 prompt tokens (3 reused), 64 generated in 17.29 s, first token 1906 ms, 4.1 tokens/s decoding, finish length
+tcp: request 4: 24 prompt tokens (3 reused), 64 generated in 17.54 s, first token 2137 ms, 4.1 tokens/s decoding, finish length
+Mem:          124544       25608        6040          90       94103       98935
+52 MB ~/src/engine/zig-out-56/bin/tfswarm dashboard
+27 MB ~/src/engine/zig-out-56/bin/tfswarm node
+8370 MB ~/src/engine/zig-out-56/bin/tfswarm expert
+10785 MB ~/src/engine/zig-out-56/bin/tfswarm router
+== tiered
+{"ok":true}
+running Qwen3-30B-A3B-Q8_0.gguf is loaded on 2 processes
+{"policy": "tiered", "use": true, "ranks": [{"name": "", "room_mb": [8192, 0], "rtt_ms": 0.0, "vram": [1649, 7884], "ram": [0, 0], "nvme": [1423, 6803], "hdd": [0, 0]}, {"name": "spark-b", "room_mb": [8192, 0], "rtt_ms": 0.004, "vram": [1649, 7884], "ram": [0, 0], "nvme": [1423, 6803], "hdd": [0, 0]}]}
+load: non-expert weights and 1649 of 6144 experts held, 9.96 GB in 8.39 s, expert CRC32C OK
+tcp: expert cache: 64 slots (0.32 GB), 2 loader threads, 21 experts of layers below 1 loaded and kept in 0.11 s; cached experts run on the GPU
+load: 1649 of 6144 experts held, 8.28 GB in 8.27 s, expert CRC32C OK
+expert: expert cache: 64 slots (0.32 GB), 2 loader threads, 17 experts of layers below 1 loaded and kept in 0.10 s; cached experts run on the GPU
+tcp: request 1: 24 prompt tokens (0 reused), 64 generated in 9.00 s, first token 2036 ms, 9.1 tokens/s decoding, finish length
+tcp: request 2: 25 prompt tokens (3 reused), 64 generated in 6.37 s, first token 1113 ms, 12.1 tokens/s decoding, finish length
+tcp: request 3: 21 prompt tokens (3 reused), 64 generated in 7.64 s, first token 1013 ms, 9.6 tokens/s decoding, finish length
+tcp: request 4: 24 prompt tokens (3 reused), 64 generated in 6.93 s, first token 1080 ms, 10.8 tokens/s decoding, finish length
+Mem:          124544       25605        6044          90       94103       98938
+52 MB ~/src/engine/zig-out-56/bin/tfswarm dashboard
+27 MB ~/src/engine/zig-out-56/bin/tfswarm node
+8366 MB ~/src/engine/zig-out-56/bin/tfswarm expert
+10781 MB ~/src/engine/zig-out-56/bin/tfswarm router

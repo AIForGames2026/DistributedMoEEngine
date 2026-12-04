@@ -1,0 +1,7 @@
+local: decode time: projections 0.0 s, QK norm and rope 0.0 s, attention 0.0 s, Gated DeltaNet 0.0 s, output 0.0 s, router 0.0 s, experts 0.1 s, LM head 0.0 s
+local: time to first token 0.425 s (603 tokens/s prefill); decode 0.013 s per token (75.84 tokens/s) over 23 steps from position 256; resident memory 7576 MB
+mix1 local: local: PASS: all 24 generated tokens and their logits match ~/t56/same/base.bin bit for bit
+mix2 two ranks: tcp: PASS: all 24 generated tokens and their logits match ~/t56/same/base.bin bit for bit
+expert: rank 1 ran 18613 expert FFNs for rank 0 in 432 grouped jobs
+mix2vr two ranks: tcp: PASS: all 24 generated tokens and their logits match ~/t56/same/base.bin bit for bit
+expert: rank 1 ran 18613 expert FFNs for rank 0 in 432 grouped jobs

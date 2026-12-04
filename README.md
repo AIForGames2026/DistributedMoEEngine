@@ -9,7 +9,7 @@ Run AI models too big for one machine across a small cluster of NVIDIA DGX Spark
 
 [![The inspector showing tokens flying between three machines](docs/images/inspector.png)](https://aiforgames2026.github.io/DistributedMoEEngine/inspector.html)
 
-**Status: beta.** Mixture-of-Experts models from OLMoE-1B-7B up to the 181 GB GLM-5.3-Flash run in one process or split across machines over RDMA, TCP, or shared memory, generate text matching Hugging Face's, and serve an OpenAI-compatible chat API. See the [release notes](#release-notes).
+**Status: 1.0.** Mixture-of-Experts models from OLMoE-1B-7B up to the 181 GB GLM-5.3-Flash run in one process or split across machines over RDMA, TCP, or shared memory, generate text matching Hugging Face's, and serve an OpenAI-compatible chat API, on Linux and natively on Windows. See the [release notes](#release-notes).
 
 ## Build
 
@@ -65,6 +65,33 @@ Chat on the page, or point any OpenAI-compatible client at `http://<dashboard>:8
 ## Release notes
 
 <details open>
+<summary><b>1.0 (<code>v1.0.0</code>, Dec 4)</b></summary>
+
+The engine, the operator dashboard and the node agent now run natively on Windows, with a setup wizard; models load straight from Hugging Face checkpoints; and nodes fetch only their share of a model, from Hugging Face, the dashboard or each other. Downloads: the Windows installer, and CPU builds for Linux x86_64 and DGX Spark.
+
+**In this build**
+- **Windows:** the engine in every mode, CUDA builds and the OpenAI server (TASK-40); the dashboard and node agent (TASK-43); a tray launcher with settings in the dashboard (TASK-44); and an installer that updates itself from GitHub Releases, checking each download's SHA-256 (TASK-45). `.\build.ps1` installs Zig, and for `-Gpu` or `-Installer` the CUDA toolkit, Visual Studio's C++ tools and Inno Setup, when they are missing.
+- **Models:** every family runs from one step loop built from a table of parts, which added Qwen2-MoE with no new step code (TASK-42); Hugging Face safetensors checkpoints load as they are, with FP8, NVFP4 and MXFP4 weights (TASK-58).
+- **Model shares:** each node fetches only its share from Hugging Face or the dashboard, checked against Hugging Face's SHA-256 (TASK-55); experts are placed by memory tier and use (TASK-56); nodes serve pieces to each other and the dashboard rebalances shares while the model keeps serving (TASK-57); and pieces come from every source at once over the fastest link it measures: signed UDP, direct TCP, connection reversal, hole punching or Tailscale (TASK-59).
+- **Final benchmarks on one Spark:** every single-machine figure at one commit, including 58 of 58 runs bit for bit and a 17.4-hour serving soak with no errors and flat memory ([`bench/final/2026-11-21.md`](bench/final/2026-11-21.md)).
+
+**Not in this build**
+- The whitepaper (TASK-19) and the API freeze with developer documentation (TASK-20) were moved after v1 (Dec 4). The one-Spark benchmarks they draw on are done.
+- Vulkan (TASK-34) and Metal with macOS (TASK-35) wait for borrowed hardware; more model families (TASK-46 to 54) follow v1.
+- GLM-5.3-Flash's 128k-token prompt over two Sparks (TASK-32) waits for a second Spark.
+- Mixtral and Kimi K2 safetensors checkpoints are mapped but refused until tested.
+- The Linux downloads are CPU builds; build GPU and RDMA from source ([docs/BUILDING.md](docs/BUILDING.md)).
+
+**Known bugs and limits**
+- FP8 and BF16 payloads keep every top-1 token but miss the 1e-2 logits target; F32 meets it.
+- GLM-5.3-Flash's long-prompt accuracy targets were lowered on Nov 18 ([write-up](bench/olmoe/2026-11-17-glm53.md)).
+- A peer link's speed measured while Hugging Face shares the line is low, so later checks of that link stay lenient until its daily retry ([write-up](bench/serve/2026-12-04-swarm.md)).
+- The cross-machine benchmarks are from Nov 11, 16 and 20, not re-run at this release.
+- The dashboard uses plain HTTP: keep it on a private network. The binaries are unsigned, so SmartScreen may warn.
+
+</details>
+
+<details>
 <summary><b>Beta (<code>v0.3.0-beta</code>, Nov 20)</b></summary>
 
 The website is now the engine itself: recorded chats and runs of the real engine, replayed in the browser, with each token's experts lit on the machine that ran them. Checked on the live site (Nov 20): all nine recordings play with each machine's call count matching the engine's own, and the mission page loads, with no console errors.

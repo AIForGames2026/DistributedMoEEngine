@@ -1,0 +1,20 @@
+load: 4 of 16 experts held, 0.00 GB in 0.01 s, expert CRC32C OK
+gpu: NVIDIA GeForce RTX 5070 Ti (compute 12.0), weights copied to device memory (0.00 GB in 0.00 s)
+expert: rank 2 serving (calls gathered and run grouped by expert on the GPU), resident memory 148 MB
+load: 6 of 16 experts held, 0.00 GB in 0.01 s, expert CRC32C OK
+gpu: NVIDIA GeForce RTX 5070 Ti (compute 12.0), weights copied to device memory (0.00 GB in 0.00 s)
+expert: rank 1 serving (calls gathered and run grouped by expert on the GPU), resident memory 148 MB
+load: non-expert weights and 6 of 16 experts held, 0.00 GB in 0.01 s, expert CRC32C OK
+gpu: NVIDIA GeForce RTX 5070 Ti (compute 12.0), weights copied to device memory (0.00 GB in 0.00 s)
+shm: prompt 0 (5 tokens, 4 ms): logits max err 2.03e-6 (last 5 positions), top-1 5/5, hidden max err 1.19e-6, experts chosen 20/20 same (100.000%), QSA blocks 0/0 same (100.000%) ok
+shm: prompt 1 (20 tokens, 2 ms): logits max err 6.32e-6 (last 20 positions), top-1 20/20, hidden max err 3.28e-6, experts chosen 80/80 same (100.000%), QSA blocks 0/0 same (100.000%) ok
+shm: prompt 2 (7 tokens, 1 ms): logits max err 2.15e-6 (last 7 positions), top-1 7/7, hidden max err 1.43e-6, experts chosen 28/28 same (100.000%), QSA blocks 0/0 same (100.000%) ok
+shm: PASS: Qwen2-MoE logits within 1e-2 of the PyTorch reference (worst 6.32e-6), every top-1 token identical
+shm: 77 expert calls sent to 2 peers, 51 run locally; payload f32
+expert: rank 2 ran 34 expert FFNs for rank 0 in 6 grouped jobs, 437 us each on average (max 1065 us), 0.00shm: rank 1 (DESKTOP-LMH2005): 43 expert calls
+shm: rank 2 (DESKTOP-LMH2005): 34 expert calls
+expert: rank 1 ran 43 expert FFNs for rank 0 in 6 grouped jobs, 429 us each on average (max 1181 us), 0.00 s in all; resident memory 151 MB; 0 non-finite GPU outputs replaced by the CPU's
+ s in all; resident memory 151 MB; 0 non-finite GPU outputs replaced by the CPU's
+expert: heap: 49 allocations, 49 frees, peak 0.4 MB, 0 bytes still allocated at exit (balanced)
+expert: heap: 49 allocations, 49 frees, peak 0.4 MB, 0 bytes still allocated at exit (balanced)
+shm: heap: 81 allocations, 81 frees, peak 0.6 MB, 0 bytes still allocated at exit (balanced)

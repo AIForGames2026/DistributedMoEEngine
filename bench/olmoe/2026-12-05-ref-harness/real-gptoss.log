@@ -1,0 +1,7 @@
+prompt 0: 5 tokens; next token after the prompt: 12650
+prompt 1: 17 tokens; next token after the prompt: 165916
+prompt 2: 15 tokens; next token after the prompt: 290
+smallest gap between the k-th and (k+1)-th router choice: 1.11e-04
+wrote /home/admin/lukehinojosa/t46/real/gptoss.tfref (116828096 bytes, 226 tensors)
+1333.01 s, 23714792 KB
+real against the first: OK; worst gen_logits 0.00e+00, hidden 0.00e+00, logits 0.00e+00, topk_w 0.00e+00

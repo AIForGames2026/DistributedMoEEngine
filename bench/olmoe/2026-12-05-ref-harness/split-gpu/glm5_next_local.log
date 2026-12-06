@@ -1,0 +1,9 @@
+load: non-expert weights and 40 of 16 experts held, 0.00 GB in 0.00 s, expert CRC32C OK
+gpu: NVIDIA GeForce RTX 5070 Ti (compute 12.0), weights copied to device memory (0.00 GB in 0.00 s)
+warning: gpu: a f16 weight (64x16) runs on the CPU: no GPU kernel reads its format or width
+local: prompt 0 (5 tokens, 7 ms): logits max err 8.88e-6 (last 5 positions), top-1 5/5, hidden max err 2.07e-5, experts chosen 20/20 same (100.000%), DSA pools 0/0 same (100.000%) ok
+local: prompt 1 (20 tokens, 8 ms): logits max err 1.10e-5 (last 20 positions), top-1 20/20, hidden max err 3.09e-5, experts chosen 80/80 same (100.000%), DSA pools 18/18 same (100.000%) ok
+local: prompt 2 (7 tokens, 5 ms): logits max err 4.65e-6 (last 7 positions), top-1 7/7, hidden max err 1.34e-5, experts chosen 28/28 same (100.000%), DSA pools 0/0 same (100.000%) ok
+local: PASS: GLM-5.3-Flash logits within 1e-2 of the PyTorch reference (worst 1.10e-5), every top-1 token identical
+gpu: 24 calls on f16 weights ran on the CPU (no_kernel)
+local: heap: 71 allocations, 71 frees, peak 1.4 MB, 0 bytes still allocated at exit (balanced)

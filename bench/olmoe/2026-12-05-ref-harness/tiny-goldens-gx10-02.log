@@ -1,0 +1,19 @@
+olmoe against the golden: OK; worst gen_logits 2.25e-06, hidden 1.91e-06, logits 1.43e-06, topk_w 7.15e-07
+olmoe against the script here: OK; worst gen_logits 0.00e+00, hidden 0.00e+00, logits 0.00e+00, topk_w 0.00e+00
+qwen3 against the golden: OK; worst gen_logits 2.68e-06, hidden 1.31e-06, logits 1.91e-06, topk_w 5.96e-07
+qwen3 against the script here: OK; worst gen_logits 0.00e+00, hidden 0.00e+00, logits 0.00e+00, topk_w 0.00e+00
+qwen2moe against the golden: OK; worst gen_logits 0.00e+00, hidden 0.00e+00, logits 0.00e+00, topk_w 0.00e+00
+qwen2moe against the script here: OK; worst gen_logits 0.00e+00, hidden 0.00e+00, logits 0.00e+00, topk_w 0.00e+00
+mixtral against the golden: OK; worst gen_logits 0.00e+00, hidden 0.00e+00, logits 0.00e+00, topk_w 0.00e+00
+mixtral against the script here: OK; worst gen_logits 0.00e+00, hidden 0.00e+00, logits 0.00e+00, topk_w 0.00e+00
+deepseek against the golden: OK; worst gen_gaps 0.00e+00, gen_logits 0.00e+00, hidden 0.00e+00, logits 0.00e+00, topk_w 0.00e+00
+deepseek against the script here: OK; worst gen_gaps 0.00e+00, gen_logits 0.00e+00, hidden 0.00e+00, logits 0.00e+00, topk_w 0.00e+00
+gptoss against the golden: OK; worst gen_logits 0.00e+00, hidden 0.00e+00, logits 0.00e+00, topk_w 0.00e+00
+gptoss against the script here: OK; worst gen_logits 0.00e+00, hidden 0.00e+00, logits 0.00e+00, topk_w 0.00e+00
+qwen35 against the golden: OK; worst gen_logits 0.00e+00, hidden 0.00e+00, logits 0.00e+00, topk_w 0.00e+00
+qwen35 against the script here: OK; worst gen_logits 0.00e+00, hidden 0.00e+00, logits 0.00e+00, topk_w 0.00e+00
+qwen38 against the golden: OK; worst gen_gaps 0.00e+00, gen_logits 0.00e+00, hidden 0.00e+00, logits 0.00e+00, topk_w 0.00e+00
+qwen38 against the script here: OK; worst gen_gaps 0.00e+00, gen_logits 0.00e+00, hidden 0.00e+00, logits 0.00e+00, topk_w 0.00e+00
+glm53 against the golden: OK; worst gen_gaps 0.00e+00, gen_logits 0.00e+00, hidden 0.00e+00, logits 0.00e+00, topk_w 0.00e+00
+  not recorded by the harness: ['test.q4_k']
+glm53 against the script here: OK; worst gen_gaps 0.00e+00, gen_logits 0.00e+00, hidden 0.00e+00, logits 0.00e+00, topk_w 0.00e+00

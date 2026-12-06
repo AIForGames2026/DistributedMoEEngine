@@ -1,0 +1,40 @@
+load: non-expert weights and 144 of 288 experts, 95.75 GB in 17.37 s, expert CRC32C OK
+gpu: NVIDIA GB10 (compute 12.1), weights used in place (shared memory) (95.75 GB in 2.53 s)
+rdma: context 131040 tokens + 32 generated, chunks of 2048; KV cache all in memory, f32, 22528 bytes per token: 2.95 GB in memory (all of it would be 2.95 GB), GPU attention off
+rdma: prefill 14336 of 131040 positions, 877.3 s
+rdma: prefill 26624 of 131040 positions, 1419.8 s
+rdma: prefill 40960 of 131040 positions, 2064.1 s
+rdma: prefill 53248 of 131040 positions, 2619.8 s
+rdma: prefill 65536 of 131040 positions, 3186.4 s
+rdma: prefill 79872 of 131040 positions, 3861.4 s
+rdma: prefill 92160 of 131040 positions, 4451.0 s
+rdma: prefill 106496 of 131040 positions, 5146.9 s
+rdma: prefill 118784 of 131040 positions, 5754.2 s
+rdma: prefill time: projections 0.0 s, QK norm and rope 0.0 s, attention 1676.9 s, Gated DeltaNet 559.1 s, output 58.3 s, router 33.4 s, experts 4003.8 s, LM head 1.7 s
+rdma: decode time: projections 0.0 s, QK norm and rope 0.0 s, attention 5.2 s, Gated DeltaNet 2.7 s, output 0.2 s, router 0.6 s, experts 2.1 s, LM head 0.1 s
+rdma: time to first token 6367.476 s (21 tokens/s prefill); decode 0.355 s per token (2.82 tokens/s) over 31 steps from position 131040; resident memory 102923 MB
+rdma: 21984138 expert calls sent to 1 peer, 22055718 run locally; payload fp8_e4m3
+rdma: heap: 466 allocations, 466 frees, peak 11560.1 MB, 0 bytes still allocated at exit (balanced)
+	Command being timed: "src/engine/zig-out-g32p/bin/olmoe rdma-router models/glm53-flash/GLM-5.3-Flash-Q4_K-00002-of-00002.gguf --peer rdma:192.168.197.13:48278@rocep1s0f0 --gpu --tokens models/glm53-flash/repo.tokens --context 131040 --generate 32 --chunk 2048 --max-step 2048"
+	User time (seconds): 38979.32
+	System time (seconds): 114.11
+	Percent of CPU this job got: 609%
+	Elapsed (wall clock) time (h:mm:ss or m:ss): 1:46:51
+	Average shared text size (kbytes): 0
+	Average unshared data size (kbytes): 0
+	Average stack size (kbytes): 0
+	Average total size (kbytes): 0
+	Maximum resident set size (kbytes): 102442380
+	Average resident set size (kbytes): 0
+	Major (requiring I/O) page faults: 16
+	Minor (reclaiming a frame) page faults: 403535981
+	Voluntary context switches: 783647
+	Involuntary context switches: 2477866
+	Swaps: 0
+	File system inputs: 187046720
+	File system outputs: 88
+	Socket messages sent: 0
+	Socket messages received: 0
+	Signals delivered: 0
+	Page size (bytes): 4096
+	Exit status: 0

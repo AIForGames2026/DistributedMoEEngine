@@ -16,6 +16,15 @@ From [llama.cpp](https://github.com/ggml-org/llama.cpp) at commit `ffc87c3a7989c
 
 The block layouts of the formats that came earlier (Q8_0, Q4_0, Q4_K, MXFP4, NVFP4) follow ggml's as well.
 
+The reference harness, `tools/ref/ref_hf.py` (TASK-46, testing only), uses llama.cpp's tools at the same commit without copying them into this repository:
+
+| Tool | How |
+|---|---|
+| `gguf-py` (`gguf/tensor_mapping.py`, the GGUF reader and dequantizers) | Imported from a llama.cpp checkout, to map GGUF tensor names back to Hugging Face names |
+| `convert_hf_to_gguf.py` and `conversion/` | Run as a separate program on each seeded tiny model, with its vocabulary step replaced by a 256-token byte vocabulary (GPT-2's byte-to-character table) |
+
+The undo rules in `ref_hf.py` (Llama's query and key permutation, the split `kv_b`, the reordered linear-attention value heads, the merged projections) were written from reading the converter, as the per-family scripts were.
+
 ```
 MIT License
 

@@ -1,0 +1,7 @@
+prompt 0: 6 tokens; next token after the prompt: 264
+prompt 1: 23 tokens; next token after the prompt: 16182
+prompt 2: 18 tokens; next token after the prompt: 369
+smallest gap between the k-th and (k+1)-th router choice: 2.34e-05
+wrote /home/admin/lukehinojosa/t46/real/mixtral.tfref (42219840 bytes, 298 tensors)
+4156.18 s, 35154740 KB
+real against the first: OK; worst gen_logits 0.00e+00, hidden 0.00e+00, logits 0.00e+00, topk_w 0.00e+00

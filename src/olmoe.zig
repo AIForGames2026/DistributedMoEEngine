@@ -4617,7 +4617,7 @@ fn checkTiny(comptime stem: []const u8, name: []const u8) !void
     defer local.deinit();
     const golden = try tfref.File.parse(@embedFile(stem ++ ".tfref"));
     const prompts: usize = @intCast((try golden.get("config")).i32s()[0]);
-    const d = cfg.d_model;
+    const R = cfg.residual(); // a layer's output holds every hyper-connection stream
     const k = cfg.top_k;
     for (0..prompts) |p|
     {
@@ -4632,7 +4632,7 @@ fn checkTiny(comptime stem: []const u8, name: []const u8) !void
         }
         const logits = try gpa.alloc(f32, n * cfg.vocab);
         defer gpa.free(logits);
-        const trace: Trace = .{ .hidden = try gpa.alloc(f32, cfg.layers * n * d), .topk = try gpa.alloc(u32, cfg.layers * n * k) };
+        const trace: Trace = .{ .hidden = try gpa.alloc(f32, cfg.layers * n * R), .topk = try gpa.alloc(u32, cfg.layers * n * k) };
         defer gpa.free(trace.hidden);
         defer gpa.free(trace.topk);
         try forward(gpa, &w, local.moe(), tokens, logits, trace);
@@ -4640,11 +4640,11 @@ fn checkTiny(comptime stem: []const u8, name: []const u8) !void
         {
             if (golden.get(try std.fmt.bufPrint(&buf, "prompt{d}.layer{d}.hidden", .{ p, l }))) |hw|
             {
-                for (trace.hidden[l * n * d ..][0 .. n * d], hw.f32s(), 0..) |a, b, i|
+                for (trace.hidden[l * n * R ..][0 .. n * R], hw.f32s(), 0..) |a, b, i|
                 {
                     if (@abs(a - b) > 1e-4)
                     {
-                        std.debug.print("{s}: prompt {d}, layer {d}, token {d}, value {d}: {d} against {d}\n", .{ stem, p, l, i / d, i % d, a, b });
+                        std.debug.print("{s}: prompt {d}, layer {d}, token {d}, value {d}: {d} against {d}\n", .{ stem, p, l, i / R, i % R, a, b });
                         return error.TestHiddenMismatch;
                     }
                 }
@@ -4712,4 +4712,27 @@ test "tiny gpt-oss (sinks, sliding window, biases, MXFP4 experts) matches transf
 test "tiny Qwen2-MoE (attention biases, gated shared expert, built from existing parts) matches transformers (tools/ref/ref_qwen2moe.py --tiny)"
 {
     try checkTiny("qwen2moe_tiny", "Qwen2-MoE");
+}
+
+test "tiny models of every family from llama.cpp's converter match transformers (tools/ref/ref_hf.py --tiny)"
+{
+    const cases = .{
+        .{ "olmoe_conv", "OLMoE" },
+        .{ "qwen2_moe_conv", "Qwen2-MoE" },
+        .{ "qwen3_moe_conv", "Qwen3-MoE" },
+        .{ "mixtral_conv", "Mixtral" },
+        .{ "deepseek_v3_conv", "DeepSeek V3" },
+        .{ "gpt_oss_conv", "gpt-oss" },
+        .{ "qwen3_5_moe_conv", "Qwen3.5-MoE" },
+        .{ "qwen4_exp_conv", "Qwen3.8-Flash-Next" },
+        .{ "glm5_next_conv", "GLM-5.3-Flash" },
+    };
+    inline for (cases) |c|
+    {
+        checkTiny(c[0], c[1]) catch |err|
+        {
+            std.debug.print("{s}: {s}\n", .{ c[0], @errorName(err) });
+            return err;
+        };
+    }
 }

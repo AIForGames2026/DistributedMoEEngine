@@ -1,0 +1,17 @@
+load: 15 of 16 experts held, 0.00 GB in 0.00 s, expert CRC32C OK
+expert: rank 1 serving, resident memory 8 MB
+load: non-expert weights and 15 of 16 experts held, 0.00 GB in 0.00 s, expert CRC32C OK
+load: 10 of 16 experts held, 0.00 GB in 0.00 s, expert CRC32C OK
+expert: rank 2 serving, resident memory 8 MB
+shm: prompt 0 (5 tokens, 5 ms): logits max err 1.16e-5 (last 5 positions), top-1 5/5, hidden max err 1.81e-5, experts chosen 20/20 same (100.000%), DSA pools 0/0 same (100.000%) ok
+shm: prompt 1 (20 tokens, 2 ms): logits max err 1.17e-5 (last 20 positions), top-1 20/20, hidden max err 2.98e-5, experts chosen 80/80 same (100.000%), DSA pools 18/18 same (100.000%) ok
+shm: prompt 2 (7 tokens, 1 ms): logits max err 9.30e-6 (last 7 positions), top-1 7/7, hidden max err 2.77e-5, experts chosen 28/28 same (100.000%), DSA pools 0/0 same (100.000%) ok
+shm: PASS: GLM-5.3-Flash logits within 1e-2 of the PyTorch reference (worst 1.17e-5), every top-1 token identical
+shm: 82 expert calls sent to 2 peers, 46 run locally; payload f32
+expert: rank 2 ran 43 expert FFNs for rank 0, 4shm: rank 1 (DESKTOP-LMH2005): 39 expert calls
+expert: rank 1 ran 39 expert FFNs for rank 0, 4shm: rank 2 (DESKTOP-LMH2005): 43 expert calls
+ us each on average (max 22 us), 0.00 s in all; resident memory 9 MB
+ us each on average (max 23 us), 0.00 s in all; resident memory 9 MB
+expert: heap: 33 allocations, 33 frees, peak 0.8 MB, 0 bytes still allocated at exit (balanced)
+expert: heap: 33 allocations, 33 frees, peak 0.8 MB, 0 bytes still allocated at exit (balanced)
+shm: heap: 72 allocations, 72 frees, peak 1.5 MB, 0 bytes still allocated at exit (balanced)

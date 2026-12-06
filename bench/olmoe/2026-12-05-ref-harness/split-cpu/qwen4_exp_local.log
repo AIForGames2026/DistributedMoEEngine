@@ -1,0 +1,7 @@
+load: non-expert weights and 32 of 32 experts held, 0.00 GB in 0.00 s, expert CRC32C OK
+local: prompt 0 (5 tokens, 2 ms): logits max err 2.47e-6 (last 5 positions), top-1 5/5, hidden max err 2.29e-6, experts chosen 40/40 same (100.000%), QSA blocks 0/0 same (100.000%) ok
+local: prompt 1 (20 tokens, 2 ms): logits max err 7.48e-6 (last 20 positions), top-1 20/20, hidden max err 3.49e-6, experts chosen 160/160 same (100.000%), QSA blocks 18/18 same (100.000%) ok
+local: prompt 2 (7 tokens, 1 ms): logits max err 2.50e-6 (last 7 positions), top-1 7/7, hidden max err 3.93e-6, experts chosen 56/56 same (100.000%), QSA blocks 0/0 same (100.000%) ok
+local: QSA layer passes that chose blocks: 0 on the GPU, 1 on the CPU
+local: PASS: Qwen3.8-Flash-Next logits within 1e-2 of the PyTorch reference (worst 7.48e-6), every top-1 token identical
+local: heap: 80 allocations, 80 frees, peak 1.8 MB, 0 bytes still allocated at exit (balanced)

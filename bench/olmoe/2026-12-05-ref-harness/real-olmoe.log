@@ -1,0 +1,6 @@
+prompt 0: 5 tokens; next token after the prompt: 7785
+prompt 1: 21 tokens; next token after the prompt: 5713
+prompt 2: 17 tokens; next token after the prompt: 326
+smallest gap between the k-th and (k+1)-th router choice: 7.17e-06
+wrote C:/Users/LUKEHI~1/AppData/Local/Temp/claude/s/445872033047/scratchpad/real/olmoe_harness.tfref (52625472 bytes, 154 tensors)
+real against the first: OK; worst gen_logits 1.53e-05, hidden 3.05e-05, logits 1.34e-05, topk_w 2.53e-07

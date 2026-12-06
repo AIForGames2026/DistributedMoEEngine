@@ -1,0 +1,7 @@
+load: non-expert weights and 16 of 16 experts held, 0.00 GB in 0.00 s, expert CRC32C OK
+gpu: NVIDIA GeForce RTX 5070 Ti (compute 12.0), weights copied to device memory (0.00 GB in 0.00 s)
+local: prompt 0 (5 tokens, 2 ms): logits max err 2.62e-6 (last 5 positions), top-1 5/5, hidden max err 1.67e-6, experts chosen 20/20 same (100.000%), QSA blocks 0/0 same (100.000%) ok
+local: prompt 1 (20 tokens, 1 ms): logits max err 4.29e-6 (last 20 positions), top-1 20/20, hidden max err 1.85e-6, experts chosen 80/80 same (100.000%), QSA blocks 0/0 same (100.000%) ok
+local: prompt 2 (7 tokens, 1 ms): logits max err 2.50e-6 (last 7 positions), top-1 7/7, hidden max err 1.55e-6, experts chosen 28/28 same (100.000%), QSA blocks 0/0 same (100.000%) ok
+local: PASS: Mixtral logits within 1e-2 of the PyTorch reference (worst 4.29e-6), every top-1 token identical
+local: heap: 65 allocations, 65 frees, peak 0.7 MB, 0 bytes still allocated at exit (balanced)

@@ -1,0 +1,10 @@
+wrote C:/Users/LUKEHI~1/AppData/Local/Temp/claude/s/445872033047/scratchpad/new2\dots1_conv.gguf (155904 bytes)
+wrote C:/Users/LUKEHI~1/AppData/Local/Temp/claude/s/445872033047/scratchpad/new2\dots1_conv.tfref (100928 bytes)
+wrote C:/Users/LUKEHI~1/AppData/Local/Temp/claude/s/445872033047/scratchpad/new2\dots1_conv.config.json (963 bytes)
+loader check: f32 conversion loads back within 0.00e+00
+smallest gap between the k-th and (k+1)-th router choice: 2.91e-03
+wrote C:/Users/LUKEHI~1/AppData/Local/Temp/claude/s/445872033047/scratchpad/new2\glm4_moe_conv.gguf (150400 bytes)
+wrote C:/Users/LUKEHI~1/AppData/Local/Temp/claude/s/445872033047/scratchpad/new2\glm4_moe_conv.tfref (100928 bytes)
+wrote C:/Users/LUKEHI~1/AppData/Local/Temp/claude/s/445872033047/scratchpad/new2\glm4_moe_conv.config.json (947 bytes)
+loader check: f32 conversion loads back within 0.00e+00
+smallest gap between the k-th and (k+1)-th router choice: 5.79e-04

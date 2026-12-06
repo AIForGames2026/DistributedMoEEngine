@@ -1,0 +1,14 @@
+The explicitly set RoPE scaling factor (config.rope_scaling['factor'] = 32.0) does not match the ratio implicitly set by other parameters (implicit factor = post-yarn context length / pre-yarn context length = config.max_position_embeddings / config.rope_scaling['original_max_position_embeddings'] = 0.015625). Using the explicit factor (32.0) in YaRN. This may cause unexpected behaviour in model usage, please correct the 'max_position_embeddings' fields in the model config.
+olmoe against the golden: OK; worst gen_logits 2.15e-06, hidden 4.77e-07, logits 1.21e-06, topk_w 4.77e-07
+olmoe against the script here: OK; worst gen_logits 0.00e+00, hidden 0.00e+00, logits 0.00e+00, topk_w 0.00e+00
+qwen3 against the golden: OK; worst gen_logits 1.91e-06, hidden 9.54e-07, logits 1.67e-06, topk_w 3.58e-07
+qwen3 against the script here: OK; worst gen_logits 0.00e+00, hidden 0.00e+00, logits 0.00e+00, topk_w 0.00e+00
+qwen2moe against the golden: OK; worst gen_logits 2.15e-06, hidden 1.79e-06, logits 2.22e-06, topk_w 1.13e-06
+qwen2moe against the script here: OK; worst gen_logits 0.00e+00, hidden 0.00e+00, logits 0.00e+00, topk_w 0.00e+00
+mixtral against the golden: OK; worst gen_logits 2.03e-06, hidden 1.43e-06, logits 2.53e-06, topk_w 7.75e-07
+mixtral against the script here: OK; worst gen_logits 0.00e+00, hidden 0.00e+00, logits 0.00e+00, topk_w 0.00e+00
+deepseek against the golden: OK; worst gen_gaps 1.01e-06, gen_logits 3.31e-06, hidden 4.77e-06, logits 2.62e-06, topk_w 3.58e-07
+deepseek against the script here: OK; worst gen_gaps 0.00e+00, gen_logits 0.00e+00, hidden 0.00e+00, logits 0.00e+00, topk_w 0.00e+00
+gptoss against the golden: FAIL; worst gen_logits 1.18e-05, hidden 5.25e-06, logits 3.99e-06, topk_w 3.43e-07
+  prompt0.gen_logits: off by 1.183e-05
+gptoss against the script here: OK; worst gen_logits 0.00e+00, hidden 0.00e+00, logits 0.00e+00, topk_w 0.00e+00

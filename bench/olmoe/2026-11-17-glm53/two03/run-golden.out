@@ -1,0 +1,11 @@
+== golden 17:35:56, stop at 23:59
+golden: rank 0 exit 0
+rdma: generate prompt 0: 32 tokens in 103.56 s (0.3 tokens/s, prompt included)
+rdma: generate prompt 1: 32 tokens in 64.80 s (0.5 tokens/s, prompt included)
+rdma: generate prompt 2: 32 tokens in 31.60 s (1.0 tokens/s, prompt included)
+rdma: generate prompt 3: 32 tokens in 88.78 s (0.4 tokens/s, prompt included)
+rdma: PASS: generated tokens match transformers' generate(), logits within 1e-2 where held to it
+rdma: 908638 expert calls sent to 1 peer, 905090 run locally; payload f32
+	Elapsed (wall clock) time (h:mm:ss or m:ss): 6:34.25
+	Maximum resident set size (kbytes): 100598792
+G32_DONE 17:42:34

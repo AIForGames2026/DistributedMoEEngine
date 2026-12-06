@@ -1,0 +1,13 @@
+[transformers] `causal_conv1d_fn` is falling back to its reference PyTorch implementation because `causal_conv1d` is not installed. This is correct but much slower; install `causal_conv1d` for the optimized kernel.
+[transformers] `chunk_gated_delta_rule` is falling back to its reference PyTorch implementation because `flash-linear-attention` is not installed. This is correct but much slower; install `flash-linear-attention` for the optimized kernel.
+[transformers] `causal_conv1d_update` is falling back to its reference PyTorch implementation because `causal_conv1d` is not installed. This is correct but much slower; install `causal_conv1d` for the optimized kernel.
+[transformers] `fused_recurrent_gated_delta_rule` is falling back to its reference PyTorch implementation because `flash-linear-attention` is not installed. This is correct but much slower; install `flash-linear-attention` for the optimized kernel.
+[transformers] `chunk_kda` is falling back to its reference PyTorch implementation because `flash-linear-attention` is not installed. This is correct but much slower; install `flash-linear-attention` for the optimized kernel.
+[transformers] `fused_recurrent_kda` is falling back to its reference PyTorch implementation because `flash-linear-attention` is not installed. This is correct but much slower; install `flash-linear-attention` for the optimized kernel.
+qwen35 against the golden: OK; worst gen_logits 6.56e-06, hidden 8.11e-06, logits 6.08e-06, topk_w 1.79e-06
+qwen35 against the script here: OK; worst gen_logits 1.43e-06, hidden 1.79e-06, logits 2.09e-06, topk_w 7.15e-07
+qwen38 against the golden: OK; worst gen_gaps 1.94e-07, gen_logits 1.94e-06, hidden 4.17e-06, logits 1.40e-06, topk_w 6.85e-07
+qwen38 against the script here: OK; worst gen_gaps 1.27e-07, gen_logits 5.96e-07, hidden 1.19e-06, logits 4.77e-07, topk_w 2.98e-07
+glm53 against the golden: OK; worst gen_gaps 1.58e-06, gen_logits 9.36e-06, hidden 1.06e-05, logits 7.51e-06, topk_w 1.61e-06
+  not recorded by the harness: ['test.q4_k']
+glm53 against the script here: OK; worst gen_gaps 2.53e-07, gen_logits 4.47e-06, hidden 5.54e-06, logits 4.05e-06, topk_w 9.54e-07

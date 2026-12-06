@@ -1,0 +1,6 @@
+load: non-expert weights and 24 of 24 experts held, 0.00 GB in 0.00 s, expert CRC32C OK
+local: prompt 0 (5 tokens, 0 ms): logits max err 1.85e-6 (last 5 positions), top-1 5/5, hidden max err 1.73e-6, experts chosen 30/30 same (100.000%), QSA blocks 0/0 same (100.000%) ok
+local: prompt 1 (20 tokens, 1 ms): logits max err 4.65e-6 (last 20 positions), top-1 20/20, hidden max err 4.03e-6, experts chosen 120/120 same (100.000%), QSA blocks 0/0 same (100.000%) ok
+local: prompt 2 (7 tokens, 0 ms): logits max err 3.78e-6 (last 7 positions), top-1 7/7, hidden max err 2.47e-6, experts chosen 42/42 same (100.000%), QSA blocks 0/0 same (100.000%) ok
+local: PASS: gpt-oss logits within 1e-2 of the PyTorch reference (worst 4.65e-6), every top-1 token identical
+local: heap: 65 allocations, 65 frees, peak 1.0 MB, 0 bytes still allocated at exit (balanced)

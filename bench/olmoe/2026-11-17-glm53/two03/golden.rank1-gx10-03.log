@@ -1,0 +1,6 @@
+expert: listening on port 48252
+load: 144 of 288 experts, 85.61 GB in 15.51 s, expert CRC32C OK
+gpu: NVIDIA GB10 (compute 12.1), weights used in place (shared memory) (85.61 GB in 2.26 s)
+expert: rank 1 serving (calls gathered and run grouped by expert on the GPU), resident memory 85770 MB
+expert: rank 1 ran 908638 expert FFNs for rank 0 in 5515 grouped jobs, 2604 us each on average (max 337107 us), 14.36 s in all; resident memory 86598 MB; 0 non-finite GPU outputs replaced by the CPU's
+expert: heap: 69 allocations, 69 frees, peak 1363.9 MB, 0 bytes still allocated at exit (balanced)

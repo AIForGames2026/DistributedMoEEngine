@@ -1,0 +1,22 @@
+load: 15 of 16 experts held, 0.00 GB in 0.01 s, expert CRC32C OK
+gpu: NVIDIA GeForce RTX 5070 Ti (compute 12.0), weights copied to device memory (0.00 GB in 0.00 s)
+expert: rank 1 serving (calls gathered and run grouped by expert on the GPU), resident memory 149 MB
+load: non-expert weights and 15 of 16 experts held, 0.00 GB in 0.01 s, expert CRC32C OK
+gpu: NVIDIA GeForce RTX 5070 Ti (compute 12.0), weights copied to device memory (0.00 GB in 0.00 s)
+warning: gpu: a f16 weight (64x16) runs on the CPU: no GPU kernel reads its format or width
+load: 10 of 16 experts held, 0.00 GB in 0.00 s, expert CRC32C OK
+gpu: NVIDIA GeForce RTX 5070 Ti (compute 12.0), weights copied to device memory (0.00 GB in 0.00 s)
+expert: rank 2 serving (calls gathered and run grouped by expert on the GPU), resident memory 149 MB
+shm: prompt 0 (5 tokens, 14 ms): logits max err 8.88e-6 (last 5 positions), top-1 5/5, hidden max err 2.07e-5, experts chosen 20/20 same (100.000%), DSA pools 0/0 same (100.000%) ok
+shm: prompt 1 (20 tokens, 8 ms): logits max err 1.10e-5 (last 20 positions), top-1 20/20, hidden max err 3.09e-5, experts chosen 80/80 same (100.000%), DSA pools 18/18 same (100.000%) ok
+shm: prompt 2 (7 tokens, 6 ms): logits max err 4.65e-6 (last 7 positions), top-1 7/7, hidden max err 1.34e-5, experts chosen 28/28 same (100.000%), DSA pools 0/0 same (100.000%) ok
+shm: PASS: GLM-5.3-Flash logits within 1e-2 of the PyTorch reference (worst 1.10e-5), every top-1 token identical
+shm: 82 expert calls sent to 2 peers, 46 run locally; payload f32
+shm: rank 1 (DESKTOP-LMH2005): 39 expert calls
+expert: rank 1 ran 39 expert FFNs for rank 0 in 6 grouped jobs, 421 us each on average (max 1105 us), 0.00 s in all; resident memory 151 MB; 0 non-finite GPU outputs replaced by the CPU's
+shm: rank 2 (DESKTOP-LMH2005): 43 expert calls
+expert: rank 2 ran 43 expert FFNs for rank 0 in 6 grouped jobs, 479 us each on average (max 931 us), 0.00 s in all; resident memory 151 MB; 0 non-finite GPU outputs replaced by the CPU's
+gpu: 24 calls on f16 weights ran on the CPU (no_kernel)
+expert: heap: 50 allocations, 50 frees, peak 0.9 MB, 0 bytes still allocated at exit (balanced)
+expert: heap: 50 allocations, 50 frees, peak 0.9 MB, 0 bytes still allocated at exit (balanced)
+shm: heap: 88 allocations, 88 frees, peak 1.5 MB, 0 bytes still allocated at exit (balanced)

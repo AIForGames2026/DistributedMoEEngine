@@ -37,8 +37,9 @@ pub fn build(b: *std.Build) void {
     engine.addAnonymousImport("qwen38_tiny.tfref", .{ .root_source_file = b.path("tests/golden/qwen38_tiny.tfref") });
     engine.addAnonymousImport("glm53_tiny.gguf", .{ .root_source_file = b.path("tests/golden/glm53_tiny.gguf") });
     engine.addAnonymousImport("glm53_tiny.tfref", .{ .root_source_file = b.path("tests/golden/glm53_tiny.tfref") });
-    // TASK-39's three families, from tools/ref/ref_{mixtral,deepseek,gptoss}.py --tiny.
-    for ([_][]const u8{ "mixtral_tiny", "deepseek_tiny", "gptoss_tiny", "qwen2moe_tiny" }) |stem|
+    // TASK-39's three families, from tools/ref/ref_{mixtral,deepseek,gptoss}.py --tiny, and TASK-46's
+    // tiny models from llama.cpp's converter (tools/ref/ref_hf.py --tiny).
+    for ([_][]const u8{ "mixtral_tiny", "deepseek_tiny", "gptoss_tiny", "qwen2moe_tiny", "olmoe_conv", "qwen2_moe_conv", "qwen3_moe_conv", "mixtral_conv", "deepseek_v3_conv", "gpt_oss_conv", "qwen3_5_moe_conv", "qwen4_exp_conv", "glm5_next_conv" }) |stem|
     {
         for ([_][]const u8{ ".gguf", ".tfref" }) |ext|
         {

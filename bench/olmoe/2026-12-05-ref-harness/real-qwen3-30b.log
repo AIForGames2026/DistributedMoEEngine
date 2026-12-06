@@ -1,0 +1,6 @@
+prompt 0: 5 tokens; next token after the prompt: 12095
+prompt 1: 17 tokens; next token after the prompt: 75698
+prompt 2: 15 tokens; next token after the prompt: 429
+smallest gap between the k-th and (k+1)-th router choice: 2.18e-07
+wrote C:/Users/LUKEHI~1/AppData/Local/Temp/claude/s/445872033047/scratchpad/real/qwen3_harness.tfref (36877536 bytes, 436 tensors)
+real against the first: OK; worst hidden 1.34e-03, logits 1.54e-04, topk_w 1.24e-06

@@ -1,30 +1,56 @@
 #!/usr/bin/env python3
-"""TASK-58 reference for Hugging Face checkpoint folders: runs transformers' own model class
-(float32, eager attention, CPU) on the folder's safetensors and writes the same golden values
-as ref_olmoe.py. Quantized weights (FP8 with block scales, ModelOpt NVFP4, gpt-oss's MXFP4) are dequantized to
-float32 exactly, so the comparison tests the engine and not a second rounding; to fit in memory,
-each expert's projections dequantize from the memory-mapped shards when a token picks them.
+"""Reference harness (TASK-58, TASK-46): runs transformers' own model class (float32, eager
+attention, CPU) on a model's weights and writes the same golden values as ref_olmoe.py.
 Testing only.
+
+Two sources of weights:
+  - a Hugging Face checkpoint folder (TASK-58). Quantized weights (FP8 with block scales,
+    ModelOpt NVFP4, gpt-oss's MXFP4) are dequantized to float32 exactly.
+  - a GGUF file (TASK-46). The model is built from its config on the meta device and filled
+    from the GGUF: names map back through gguf-py's tensor_mapping (llama.cpp, MIT), and the
+    converter's changes are undone by the family's rules in FAMILIES.
+Either way the experts dequantize when a token picks them, so large models fit in memory.
+
+--tiny FAMILY makes a tiny model from the family's real config (tools/ref/configs/): the
+config is shrunk, a seeded random model is saved, llama.cpp's convert_hf_to_gguf.py converts
+it, and the golden comes from loading that GGUF here. The loader is checked first: an f32
+conversion must load back to the saved weights.
+
+The GGUF paths need a llama.cpp checkout's gguf-py (PYTHONPATH=LLAMA_CPP/gguf-py), whose
+tensor_mapping knows the newer architectures. The converter itself wants the transformers that
+llama.cpp pins (4.57): with transformers 5 it reads some configs differently, so a 5.23 family's
+tiny model passes --convert-python with a 4.57 environment's Python.
 
 Usage:
   python3 tools/ref/ref_hf.py --model DIR --out golden.tfref [--generate 32] [--threads N]
+  python3 tools/ref/ref_hf.py --gguf MODEL.gguf [MORE.gguf] --config config.json \\
+      (--tokenizer tokenizer.json | --prompts-from GOLDEN.tfref) --out golden.tfref [--generate 32]
+  python3 tools/ref/ref_hf.py --tiny FAMILY --llama-cpp DIR [--convert-python PY] [--out-dir tests/golden] [--check]
 """
 import argparse
 import glob
+import inspect
 import json
 import os
+import re
+import subprocess
 import sys
+import tempfile
 
+import numpy as np
 import torch
 from safetensors import safe_open
 from tokenizers import Tokenizer
+import transformers
 from transformers import AutoConfig, AutoModelForCausalLM
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from ref_moe import serialize  # noqa: E402
+from ref_moe import parse, serialize  # noqa: E402
 from ref_olmoe import PROMPTS, record  # noqa: E402
 from ref_gptoss import LazyExperts  # noqa: E402
 
+HERE = os.path.dirname(os.path.abspath(__file__))
+GOLDEN_DIR = os.path.join(HERE, "..", "..", "tests", "golden")
 E2M1 = torch.tensor([0.0, 0.5, 1.0, 1.5, 2.0, 3.0, 4.0, 6.0, -0.0, -0.5, -1.0, -1.5, -2.0, -3.0, -4.0, -6.0])
 
 
@@ -144,39 +170,700 @@ def build(folder):
     return model.eval(), cfg
 
 
+class Gguf:
+    """The tensors and keys of one GGUF model (all its parts), dequantized to float32 on request."""
+
+    def __init__(self, paths):
+        import gguf
+
+        self.gguf = gguf
+        self.readers = [gguf.GGUFReader(p) for p in paths]
+        self.t = {t.name: t for r in self.readers for t in r.tensors}
+        self.arch = self.field("general.architecture")
+        arch = {v: k for k, v in gguf.MODEL_ARCH_NAMES.items()}[self.arch]
+        self.map = gguf.get_tensor_name_map(arch, int(self.field(f"{self.arch}.block_count")))
+
+    def field(self, key):
+        f = self.readers[0].fields[key]
+        if f.types and f.types[0] == self.gguf.GGUFValueType.STRING:
+            return bytes(f.parts[f.data[0]]).decode()
+        vals = [f.parts[i].tolist() for i in f.data]
+        vals = [v[0] if len(v) == 1 else v for v in vals]
+        return vals if f.types[0] == self.gguf.GGUFValueType.ARRAY else vals[0]
+
+    def name(self, hf):
+        """The GGUF tensor that tensor_mapping gives for a Hugging Face name, if the file has it."""
+        hf = hf.replace("model.language_model.", "model.")
+        base = self.map.get_name(hf, try_suffixes=(".weight", ".bias"))
+        if base is None:
+            return None
+        suffix = next((s for s in (".weight", ".bias") if hf.endswith(s)), "")
+        for cand in (base + suffix, base, base + ".weight", base + ".bias"):
+            if cand in self.t:
+                return cand
+        return None
+
+    def _dequant(self, t, data, shape):
+        q = self.gguf.GGMLQuantizationType
+        if t.tensor_type in (q.F32, q.F16):
+            x = np.asarray(data, dtype=np.float32)
+        else:
+            x = self.gguf.quants.dequantize(np.asarray(data), t.tensor_type).astype(np.float32)
+        return torch.from_numpy(np.array(x.reshape(shape)))
+
+    def __contains__(self, name):
+        return name in self.t
+
+    def __call__(self, name):
+        """The whole tensor, dims outermost first (Hugging Face's order)."""
+        t = self.t[name]
+        return self._dequant(t, t.data, tuple(int(d) for d in reversed(t.shape)))
+
+    def expert(self, name, e):
+        """Expert `e`'s slice of a stacked expert tensor."""
+        t = self.t[name]
+        return self._dequant(t, t.data[e], tuple(int(d) for d in reversed(t.shape))[1:])
+
+
+class LazyExpertLinear(torch.nn.Module):
+    """One expert's projection in a list of expert modules, dequantized from the GGUF on use."""
+
+    def __init__(self, get, rows):
+        super().__init__()
+        self.get, self.rows = get, rows
+
+    def forward(self, x):
+        if x.shape[0] == 0:  # transformers calls every expert, even ones no token chose
+            return x.new_zeros((0, self.rows))
+        return torch.nn.functional.linear(x, self.get())
+
+
+class LazyStack:
+    """Stands in for a stacked expert parameter: indexing by expert dequantizes only that expert."""
+
+    def __init__(self, n, get):
+        self.n, self.get = n, get
+
+    def __getitem__(self, e):
+        return self.get(int(e))
+
+    def __len__(self):
+        return self.n
+
+
+def layer_of(name):
+    m = re.search(r"layers\.(\d+)\.", name)
+    return int(m.group(1)) if m else None
+
+
+def tiled_to_grouped(x, dim, k_heads, v_per_k, head_dim):
+    """Undoes llama.cpp's linear-attention value-head reorder along `dim` (a [v_heads * head_dim] axis)."""
+    shape = list(x.shape)
+    x = x.reshape(shape[:dim] + [v_per_k, k_heads, head_dim] + shape[dim + 1:])
+    return x.transpose(dim, dim + 1).contiguous().reshape(shape)
+
+
+def unpermute(w, heads):
+    """Undoes llama.cpp's LlamaModel.permute of query or key rows."""
+    return w.reshape(heads, w.shape[0] // heads // 2, 2, *w.shape[1:]).swapaxes(1, 2).reshape(w.shape)
+
+
+def join_kv_b(k_b, v_b):
+    """kv_b_proj from the converter's per-head k_b (transposed) and v_b."""
+    return torch.cat([k_b.transpose(1, 2), v_b], dim=1).reshape(-1, k_b.shape[1])
+
+
+def undo_llama(g, cfg, name, x):
+    if name.endswith("q_proj.weight"):
+        return unpermute(x, cfg.num_attention_heads)
+    if name.endswith("k_proj.weight"):
+        return unpermute(x, cfg.num_key_value_heads)
+    return x
+
+
+def undo_deepseek(g, cfg, name, x):
+    if name.endswith("kv_b_proj.weight"):
+        l = layer_of(name)
+        return join_kv_b(g(f"blk.{l}.attn_k_b.weight"), g(f"blk.{l}.attn_v_b.weight"))
+    if x is None and name.endswith("e_score_correction_bias"):
+        return torch.zeros(cfg.n_routed_experts)  # older GGUFs of models without the bias
+    return x
+
+
+def offset_norm(name):
+    """Qwen3.5-style RMSNorms that scale by (1 + w): the converter stored w + 1."""
+    return re.search(r"norm(_\w+)?\.weight$", name) and not name.endswith("linear_attn.norm.weight")
+
+
+def undo_linear_attn(g, cfg, name, x, merged=False):
+    """Gated DeltaNet weights (Qwen3.5, Qwen3.8): value heads back in grouped order."""
+    l = layer_of(name)
+    kh, vh = cfg.linear_num_key_heads, cfg.linear_num_value_heads
+    hv, key_dim = cfg.linear_value_head_dim, cfg.linear_key_head_dim * cfg.linear_num_key_heads
+    untile = lambda t, dim, hd: tiled_to_grouped(t, dim, kh, vh // kh, hd)  # noqa: E731
+    pre, conv_dim = f"blk.{l}.", 2 * key_dim + vh * hv
+    if merged:
+        qkvz = g(pre + "attn_qkv_gate.weight") if "in_proj_qkv" in name or "in_proj_z" in name else None
+        ba = g(pre + "ssm_beta_alpha.weight") if "in_proj_b" in name or "in_proj_a" in name else None
+    tail = name.split("linear_attn.")[1]
+    if tail == "in_proj_qkv.weight":
+        qkv = qkvz[:conv_dim] if merged else x
+        return torch.cat([qkv[:2 * key_dim], untile(qkv[2 * key_dim:], 0, hv)])
+    if tail == "in_proj_z.weight":
+        return untile(qkvz[conv_dim:] if merged else x, 0, hv)
+    if tail == "in_proj_b.weight":
+        return untile(ba[:vh] if merged else x, 0, 1)
+    if tail == "in_proj_a.weight":
+        return untile(ba[vh:] if merged else x, 0, 1)
+    if tail == "A_log":
+        return torch.log(-untile(x, 0, 1))
+    if tail == "dt_bias":
+        return untile(g(pre + "ssm_dt.bias"), 0, 1)
+    if tail == "conv1d.weight":
+        conv = x.reshape(x.shape[0], -1)
+        return torch.cat([conv[:2 * key_dim], untile(conv[2 * key_dim:], 0, hv)])
+    if tail == "out_proj.weight":
+        return untile(x, 1, hv)
+    return x
+
+
+def undo_qwen35(g, cfg, name, x):
+    if ".linear_attn." in name:
+        return undo_linear_attn(g, cfg, name, x)
+    return x - 1.0 if offset_norm(name) else x
+
+
+def undo_qwen38(g, cfg, name, x):
+    l = layer_of(name)
+    if ".linear_attn." in name:
+        return undo_linear_attn(g, cfg, name, x, merged=True)
+    m = re.search(r"(attn|mlp)_hyper_connection\.|hyper_connection_mixer\.", name)
+    if m:
+        gg = f"blk.{l}.hc_{'attn' if m.group(1) == 'attn' else 'ffn'}" if m.group(1) else "output_hc"
+        part = name[m.end():]
+        if part == "hc_norm.weight":
+            return g(gg + "_norm.weight") - 1.0
+        if part == "input_mix_weight_up.weight":
+            return g(gg + "_up.weight")
+        if not m.group(1):
+            return g(gg + "_down.weight")
+        di = g(gg + "_down_inject.weight")
+        return di[:cfg.hc_lowrank] if part == "input_mix_weight_down.weight" else di[cfg.hc_lowrank:]
+    if name.endswith("indexer.index_qk_proj.weight"):
+        return torch.cat([g(f"blk.{l}.indexer.q_proj.weight"), g(f"blk.{l}.indexer.k_proj.weight")])
+    if name.endswith("indexer.q_layernorm.weight"):
+        return g(f"blk.{l}.indexer.q_norm.weight") - 1.0
+    if name.endswith("indexer.k_layernorm.weight"):
+        return g(f"blk.{l}.indexer.k_norm.weight") - 1.0
+    m = re.search(r"\.ple\.(\w+)\.weight$", name)
+    if m:
+        part = m.group(1)
+        if part.startswith("norm_"):
+            return g(f"blk.{l}.ple_{part}.weight") - 1.0
+        return g(f"blk.{l}.ple_{part.replace('_proj', '')}.weight")
+    return x - 1.0 if x is not None and offset_norm(name) else x
+
+
+def patch_qwen38(g, cfg, model):
+    """The n-gram table stays quantized (only the rows a batch names dequantize), and its hash
+    constants come from the GGUF, checked against transformers' own on tiny vocabularies."""
+    from ref_qwen38 import LazyRows
+
+    table = g.t["per_layer_token_embd.weight"]
+    rows = lambda ids: g.gguf.quants.dequantize(np.asarray(table.data[ids]), table.tensor_type)  # noqa: E731
+    consts = [g.field(f"{g.arch}.ple.{k}") for k in ("layer_multipliers", "head_offsets", "head_vocab_sizes")]
+    for l, layer in enumerate(model.model.layers):
+        if layer.ple is None:
+            continue
+        emb = layer.ple.ple_embedding
+        want = type(emb)(cfg, cfg.ple_embed_dim, l, emb.ple_layer_index) if cfg.vocab_size < 4096 else None
+        mult, offs, sizes = (torch.tensor(np.ravel(x), dtype=torch.long) for x in consts)
+        if want is not None and not (torch.equal(want.layer_multipliers, mult) and torch.equal(want.ngram_heads_offsets, offs)
+                                     and torch.equal(want.ngram_heads_vocab_sizes, sizes)):
+            sys.exit("the GGUF's n-gram hash constants differ from transformers'")
+        emb.layer_multipliers, emb.ngram_heads_offsets, emb.ngram_heads_vocab_sizes = mult, offs, sizes
+        emb.ngram_embedding = LazyRows(rows)
+
+
+def undo_glm53(g, cfg, name, x):
+    l = layer_of(name)
+    pre = f"blk.{l}."
+    m = re.search(r"\.(attn|ffn)_hc\.(fn|base|scale)$", name)
+    if m:
+        return g(pre + f"hc_{m.group(1)}_{m.group(2)}.weight")
+    if name.endswith("self_attn.conv1d.weight"):
+        return torch.cat([g(pre + f"ssm_conv1d_{c}.weight") for c in "qkv"])
+    m = re.search(r"forget_gate\.(f_[ab])_proj\.weight$", name)
+    if m:
+        return g(pre + f"ssm_{m.group(1)}.weight")
+    if name.endswith("forget_gate.A_log"):
+        return torch.log(-g(pre + "ssm_a"))
+    if name.endswith("forget_gate.dt_bias"):
+        return g(pre + "ssm_dt.bias")
+    if name.endswith("kv_b_proj.weight"):
+        return join_kv_b(g(pre + "attn_k_b.weight"), g(pre + "attn_v_b.weight"))
+    ix = {"wq_b.weight": "indexer.attn_q_b.weight", "wk.weight": "indexer.attn_k.weight",
+          "k_norm.weight": "indexer.k_norm.weight", "k_norm.bias": "indexer.k_norm.bias",
+          "weights_proj.weight": "indexer.proj.weight", "index_kpool_compress_ape": "indexer_compressor_ape.weight",
+          "index_kpool_compress_gate": "indexer_compressor_gate.weight"}
+    if ".indexer." in name:
+        return g(pre + ix[name.split(".indexer.")[1]])
+    return x
+
+
+def experts_rows(g, cfg, l, part, e):
+    """A stacked expert parameter of one expert, as transformers 5 stores it: gate_up is [gate; up]."""
+    pre = f"blk.{l}.ffn_"
+    if part == "down_proj":
+        return g.expert(pre + "down_exps.weight", e)
+    if pre + "gate_up_exps.weight" in g:
+        return g.expert(pre + "gate_up_exps.weight", e)
+    return torch.cat([g.expert(pre + "gate_exps.weight", e), g.expert(pre + "up_exps.weight", e)])
+
+
+def experts_gptoss(g, cfg, l, part, e):
+    """gpt-oss keeps experts transposed, gate and up interleaved, with biases."""
+    pre = f"blk.{l}.ffn_"
+    if part == "down_proj":
+        return g.expert(pre + "down_exps.weight", e).T.contiguous()
+    if part == "down_proj_bias":
+        return g.expert(pre + "down_exps.bias", e)
+    kind = "bias" if part.endswith("_bias") else "weight"
+    gate, up = g.expert(pre + f"gate_exps.{kind}", e), g.expert(pre + f"up_exps.{kind}", e)
+    if kind == "weight":
+        gate, up = gate.T, up.T
+    out = torch.empty(gate.shape[:-1] + (2 * gate.shape[-1],))
+    out[..., ::2], out[..., 1::2] = gate, up
+    return out
+
+
+def text_cfg(cls):
+    def make(d):
+        cfg = getattr(transformers, cls)(**d.get("text_config", d))
+        cfg.dtype = torch.float32
+        return cfg
+    return make
+
+
+def glm_model(cfg):
+    """GLM-5.3's text model, built inside its multimodal class (whose names the GGUF follows) without the vision tower."""
+    full = transformers.Glm5NextConfig(text_config=cfg.to_dict(), vision_config={
+        "depth": 1, "hidden_size": 32, "num_heads": 2, "intermediate_size": 32, "out_hidden_size": 32})
+    full.text_config.dtype = torch.float32
+    full._attn_implementation = full.text_config._attn_implementation = "eager"
+    full._experts_implementation = full.text_config._experts_implementation = "eager"
+    model = transformers.Glm5NextForConditionalGeneration(full)
+    model.model.visual = None
+    return model
+
+
+class Family:
+    """What one model family needs beyond the generic loader. `undo(g, cfg, name, x)` turns the GGUF
+    tensor tensor_mapping found (x, or None) into the Hugging Face one; `experts(g, cfg, l, part, e)`
+    gives one expert of a stacked expert parameter; `tiny` overrides the shrunk real config."""
+
+    def __init__(self, transformers="4.57.1", config=None, model=None, undo=None, experts=experts_rows, patch=None,
+                 record=None, tiny=None, keep=None):
+        self.transformers, self.config, self.model, self.undo = transformers, config, model, undo
+        self.experts, self.patch, self.record, self.tiny, self.keep = experts, patch, record, tiny or {}, keep
+
+
+# Keyed by the Hugging Face model_type. `keep` picks the real layers a tiny model keeps, so its layer mix
+# matches the real one's; `tiny` holds the sizes the generic shrink does not cover.
+FAMILIES = {
+    "olmoe": Family(record="olmoe", keep=[0, 1]),
+    "qwen2_moe": Family(record="olmoe", keep=[0, 1]),
+    "qwen3_moe": Family(record="olmoe", keep=[0, 1], tiny=dict(head_dim=32)),
+    "mixtral": Family(undo=undo_llama, record="olmoe", keep=[0, 1]),
+    "deepseek_v3": Family(undo=undo_deepseek, record="deepseek", keep=[0, 1, 2],
+                          tiny=dict(num_key_value_heads=4, n_routed_experts=16, num_experts_per_tok=3, n_group=4, topk_group=2,
+                                    kv_lora_rank=32, qk_nope_head_dim=32, qk_rope_head_dim=8, v_head_dim=24)),
+    "gpt_oss": Family(experts=experts_gptoss, record="olmoe", keep=[0, 1, 2], tiny=dict(sliding_window=4)),
+    "qwen3_5_moe": Family("5.23.0", text_cfg("Qwen3_5MoeTextConfig"), lambda c: transformers.Qwen3_5MoeForCausalLM(c),
+                          undo_qwen35, record="olmoe", keep=[0, 1, 2, 3], tiny=dict(head_dim=32)),
+    "qwen4_exp": Family("5.23.0", text_cfg("Qwen4ExpTextConfig"), lambda c: transformers.Qwen4ExpForCausalLM(c),
+                        undo_qwen38, patch=patch_qwen38, record="qwen38", keep=[0, 1, 2, 3],
+                        tiny=dict(head_dim=32, hc_lowrank=16, ple_embed_dim=64, indexer_head_dim=32,
+                                  indexer_budget=8, ngram_vocab_size_base=1000, split_ngram_parts=4,
+                                  make_ngram_vocab_size_divisible_by=4, heads_per_ngram=2)),
+    "glm5_next": Family("5.23.0", lambda d: glm_text_cfg(d), glm_model, undo_glm53, record="glm53", keep=[0, 1, 2, 3, 4],
+                        tiny=dict(num_key_value_heads=4, index_head_dim=32, index_n_heads=4, index_topk=8,
+                                  qk_head_dim=32, qk_nope_head_dim=32, v_head_dim=32,
+                                  linear_attn_config=dict(num_heads=4, head_dim=16))),
+}
+
+
+def glm_text_cfg(d):
+    if d.get("model_type") == "glm5_next_text":
+        cfg = transformers.Glm5NextTextConfig(**d)
+    else:
+        cfg = transformers.Glm5NextConfig(**d).text_config
+    cfg.dtype = torch.float32
+    return cfg
+
+
+def family_config(d):
+    """The family and transformers config for a config.json's contents (a whole one or its text part)."""
+    kind = d.get("model_type", "").removesuffix("_text")
+    fam = FAMILIES.get(kind)
+    if fam is None:
+        fam = Family()
+    if fam.transformers != transformers.__version__:
+        print(f"warning: {kind}'s goldens use transformers {fam.transformers}; this is {transformers.__version__}")
+    if fam.config:
+        cfg = fam.config(d)
+    else:
+        d = {k: v for k, v in d.items() if k not in ("quantization_config", "auto_map")}
+        cfg = AutoConfig.for_model(**d)
+        cfg.torch_dtype = torch.float32
+    cfg._attn_implementation = "eager"
+    # transformers 5 runs experts through grouped matmuls unless told to loop over them.
+    cfg._experts_implementation = "eager"
+    if not hasattr(cfg, "num_experts"):
+        cfg.num_experts = getattr(cfg, "num_local_experts", None) or getattr(cfg, "n_routed_experts")
+    return fam, cfg
+
+
+def read_config(path):
+    with open(os.path.join(path, "config.json") if os.path.isdir(path) else path) as f:
+        return json.load(f)
+
+
+def make_model(fam, cfg):
+    return fam.model(cfg) if fam.model else AutoModelForCausalLM.from_config(cfg)
+
+
+def rebuild_meta_buffers(model, cfg):
+    """Buffers built on the meta device hold no values; rotary embeddings are rebuilt on the CPU."""
+    for path, mod in list(model.named_modules()):
+        if any(b.is_meta for b in mod.buffers(recurse=False)) and "Rotary" in type(mod).__name__:
+            parent, _, attr = path.rpartition(".")
+            setattr(model.get_submodule(parent) if parent else model, attr,
+                    type(mod)(config=getattr(mod, "config", None) or cfg))
+
+
+def build_gguf(paths, config):
+    """transformers' model for the config, filled from the GGUF; the experts stay quantized."""
+    fam, cfg = family_config(read_config(config))
+    g = Gguf(paths)
+    with torch.device("meta"):
+        model = make_model(fam, cfg)
+    containers = {n: m for n, m in model.named_modules() if n.endswith(".experts")}
+    state, unmapped = {}, []
+    for name, p in list(model.named_parameters()) + list(model.named_buffers()):
+        if any(name.startswith(c + ".") for c in containers) or "rotary" in name or name.startswith("model.visual"):
+            continue
+        gname = g.name(name)
+        x = g(gname) if gname else None
+        if fam.undo:
+            x = fam.undo(g, cfg, name, x)
+        if x is None and name == "lm_head.weight" and getattr(cfg, "tie_word_embeddings", False):
+            x = g("token_embd.weight")
+        if x is None:
+            unmapped.append(name)
+            continue
+        state[name] = x.reshape(p.shape).contiguous()
+    if fam.patch is None and unmapped:
+        sys.exit(f"weights not mapped: {unmapped[:8]}")
+    model.load_state_dict(state, strict=False, assign=True)
+    for path, box in containers.items():
+        l = layer_of(path + ".")
+        if isinstance(box, torch.nn.ModuleList):
+            for e, mlp in enumerate(box):
+                for proj, lin in list(mlp.named_children()):
+                    if not isinstance(lin, torch.nn.Linear):
+                        continue
+                    gname = g.name(f"{path}.{proj}.weight")
+                    get = lambda gname=gname, e=e: g.expert(gname, e)  # noqa: E731
+                    setattr(mlp, proj, LazyExpertLinear(get, lin.out_features))
+            continue
+        for part in list(box._parameters):
+            n = box._parameters[part].shape[0]
+            del box._parameters[part]
+            setattr(box, part, LazyStack(n, lambda e, part=part, l=l: fam.experts(g, cfg, l, part, e)))
+    if fam.patch:
+        fam.patch(g, cfg, model)
+    rebuild_meta_buffers(model, cfg)
+    meta = [n for n, x in list(model.named_parameters()) + list(model.named_buffers()) if x.is_meta]
+    if meta:
+        sys.exit(f"tensors left unfilled: {meta[:8]}")
+    return model.eval(), cfg, fam
+
+
+def record_with(fam, model, cfg, prompts, gen):
+    if fam.record == "deepseek":
+        from ref_deepseek import record as rec
+    elif fam.record == "qwen38":
+        from ref_qwen38 import record as rec
+    elif fam.record == "glm53":
+        from ref_glm53 import record as rec
+    elif fam.record == "olmoe" or "output_router_logits" in inspect.signature(model.forward).parameters:
+        rec = record
+    else:
+        # No router logits to report: a sigmoid router whose gate returns its choices, as DeepSeek's does.
+        from ref_deepseek import record as rec
+    return rec(model, cfg, prompts, gen)
+
+
+TINY_SEED = 20261205
+TINY_PROMPTS = [[3, 17, 200, 45, 9], [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20],
+                [250, 128, 64, 32, 16, 8, 4]]
+TINY_GENERATE = 16
+# Sizes for keys a real config may have; a key the real config lacks is not added.
+TINY_SIZES = dict(vocab_size=256, hidden_size=64, intermediate_size=96, moe_intermediate_size=32,
+                  shared_expert_intermediate_size=64, num_attention_heads=4, num_key_value_heads=2, head_dim=16,
+                  num_experts=8, num_local_experts=8, n_routed_experts=8, num_experts_per_tok=2, experts_per_token=2,
+                  max_position_embeddings=64, linear_num_key_heads=2, linear_num_value_heads=4,
+                  linear_key_head_dim=32, linear_value_head_dim=32, q_lora_rank=64, kv_lora_rank=32)
+# Special tokens moved inside the tiny vocabulary.
+TOKEN_IDS = dict(pad_token_id=0, bos_token_id=1, eos_token_id=2, image_token_id=252, video_token_id=253,
+                 vision_start_token_id=254, vision_end_token_id=255)
+
+
+def shrink(d, fam):
+    """The real config with tiny sizes, keeping `fam.keep` of its layers (or the first two) and so its layer mix."""
+    d = json.loads(json.dumps(d))
+    text = d.get("text_config", d)
+    n = text["num_hidden_layers"]
+    keep = fam.keep or list(range(n))[:2]
+    def layers(c):
+        for key, v in list(c.items()):
+            if isinstance(v, dict):
+                layers(v)
+            elif isinstance(v, list) and len(v) == n:
+                c[key] = [v[i] for i in keep]
+            elif isinstance(v, list) and key.endswith(("layers", "layer_ids")) and all(isinstance(i, int) for i in v):
+                c[key] = [keep.index(i) for i in v if i in keep]  # layer indices, renumbered
+            elif key in TINY_SIZES and v is not None:
+                c[key] = TINY_SIZES[key]
+
+    layers(text)
+    for key, v in fam.tiny.items():
+        if isinstance(v, dict) and isinstance(text.get(key), dict):
+            text[key].update(v)
+        else:
+            text[key] = v
+    text["num_hidden_layers"] = len(keep)
+    for c in (d, text):
+        for key, v in TOKEN_IDS.items():
+            if key in c:
+                c[key] = v
+        for key in ("mtp_num_hidden_layers", "num_nextn_predict_layers"):
+            if key in c:
+                c[key] = 0
+        c.pop("quantization_config", None)
+        c.pop("auto_map", None)
+    return d
+
+
+def tiny_init(model, seed):
+    """Seeded weights at scales that keep activations near one and router choices clear-cut."""
+    g = torch.Generator().manual_seed(seed)
+    with torch.no_grad():
+        for name, p in model.named_parameters():
+            r = torch.randn(p.shape, generator=g)
+            if p.dim() >= 2 and not name.endswith("conv1d.weight"):
+                router = re.search(r"(mlp\.gate|router)\.weight$", name)
+                p.copy_(r * ((4.0 if router else 1.0) / p.shape[-1] ** 0.5))
+            elif re.search(r"norm", name):
+                p.copy_(p + 0.1 * r)
+            elif name.endswith("bias"):
+                p.copy_(0.2 * r)
+            else:
+                p.copy_(p + 0.1 * r)
+
+
+SHIM = r'''
+import sys
+sys.path.insert(0, sys.argv[1])
+sys.path.insert(1, sys.argv[1] + "/gguf-py")
+import convert_hf_to_gguf as conv
+
+def tiny_vocab(self):
+    # A byte-level vocabulary of 256 tokens: tiny models take token ids, not text.
+    bs = list(range(ord("!"), ord("~") + 1)) + list(range(ord("\xa1"), ord("\xac") + 1)) + list(range(ord("\xae"), ord("\xff") + 1))
+    cs, n = bs[:], 0
+    for b in range(256):
+        if b not in bs:
+            bs.append(b)
+            cs.append(256 + n)
+            n += 1
+    toks = [chr(c) for _, c in sorted(zip(bs, cs))]
+    self.gguf_writer.add_tokenizer_model("gpt2")
+    self.gguf_writer.add_tokenizer_pre("default")
+    self.gguf_writer.add_token_list(toks)
+    self.gguf_writer.add_token_types([1] * 256)
+    self.gguf_writer.add_token_merges([])
+
+pick = conv.get_model_class
+
+def tiny_class(*args, **kwargs):
+    cls = pick(*args, **kwargs)
+    cls.set_vocab = tiny_vocab
+    cls.no_mtp = True  # tiny models have no multi-token prediction layers
+    return cls
+
+conv.get_model_class = tiny_class
+sys.argv = ["convert_hf_to_gguf.py"] + sys.argv[2:]
+conv.main()
+'''
+
+
+def convert(llama_cpp, hf_dir, out, outtype, python):
+    """llama.cpp's convert_hf_to_gguf.py, run as a tool in its own process, with a tiny vocabulary."""
+    with tempfile.NamedTemporaryFile("w", suffix=".py", delete=False) as f:
+        f.write(SHIM)
+    try:
+        r = subprocess.run([python, f.name, llama_cpp, hf_dir, "--outfile", out, "--outtype", outtype],
+                           capture_output=True, text=True)
+    finally:
+        os.unlink(f.name)
+    if r.returncode:
+        sys.exit(f"convert_hf_to_gguf.py failed:\n{r.stderr[-4000:]}")
+
+
+def make_tiny(kind, llama_cpp, out_dir, python):
+    """Writes OUT_DIR/{kind}_conv.{gguf,tfref}; returns the smallest router gap and the loader's worst error."""
+    fam = FAMILIES.get(kind) or Family()
+    d = shrink(read_config(os.path.join(HERE, "configs", f"{kind}.json")), fam)
+    _, cfg = family_config(d)
+    torch.manual_seed(TINY_SEED)
+    model = make_model(fam, cfg).float().eval()
+    tiny_init(model, TINY_SEED)
+    stem = os.path.join(out_dir, f"{kind}_conv")
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:  # Windows keeps mapped GGUFs
+        hf = os.path.join(tmp, "hf")
+        model.save_pretrained(hf)
+        with open(os.path.join(hf, "config.json"), "w") as f:
+            json.dump(d, f, indent=1)
+        # The loader first: an f32 conversion must load back to the saved weights.
+        convert(llama_cpp, hf, os.path.join(tmp, "f32.gguf"), "f32", python)
+        back, _, _ = build_gguf([os.path.join(tmp, "f32.gguf")], hf)
+        err = loader_error(model, back, fam, cfg)
+        convert(llama_cpp, hf, stem + ".gguf", "q8_0", python)
+        with open(stem + ".config.json", "w") as f:
+            json.dump(d, f, indent=1)
+            f.write("\n")
+    golden, cfg, fam = build_gguf([stem + ".gguf"], stem + ".config.json")
+    out, gap = record_with(fam, golden, cfg, TINY_PROMPTS, TINY_GENERATE)
+    with open(stem + ".tfref", "wb") as f:
+        f.write(serialize(out))
+    return gap, err
+
+
+def loader_error(want, got, fam, cfg):
+    """The largest difference between the saved model's weights and the ones loaded from the GGUF, experts included."""
+    worst = 0.0
+    have = dict(got.named_parameters())
+    have.update(got.named_buffers())
+    for name, p in want.named_parameters():
+        if name.startswith("model.visual"):
+            continue
+        path, _, part = name.rpartition(".")
+        box = got.get_submodule(path)
+        if type(box).__name__ == "LazyRows":
+            x = torch.from_numpy(np.array(box.rows(np.arange(p.shape[0])), dtype=np.float32))
+        elif name in have:
+            x = have[name]
+        else:
+            if isinstance(getattr(box, part, None), LazyStack):
+                x = torch.stack([getattr(box, part)[e] for e in range(p.shape[0])])
+            elif isinstance(box, LazyExpertLinear):
+                x = box.get()
+            else:
+                sys.exit(f"loader check: {name} was not loaded")
+        if x.shape != p.shape:
+            sys.exit(f"loader check: {name} has shape {tuple(x.shape)}, want {tuple(p.shape)}")
+        err = float((x.detach().float() - p.detach().float()).abs().max()) if p.numel() else 0.0
+        if err > 1e-5 * max(1.0, float(p.detach().abs().max())):
+            sys.exit(f"loader check: {name} differs from the saved weights by {err:.3e}")
+        worst = max(worst, err)
+    return worst
+
+
+def tiny_main(args):
+    import hashlib
+
+    if not args.llama_cpp:
+        sys.exit("--tiny needs --llama-cpp, a llama.cpp checkout (its convert_hf_to_gguf.py and gguf-py)")
+    names = [f"{args.tiny}_conv{ext}" for ext in (".gguf", ".tfref", ".config.json")]
+    digest = lambda p: hashlib.sha256(open(p, "rb").read()).hexdigest()  # noqa: E731
+    if not args.check:
+        gap, err = make_tiny(args.tiny, args.llama_cpp, args.out_dir, args.convert_python)
+        for n in names:
+            print(f"wrote {os.path.join(args.out_dir, n)} ({os.path.getsize(os.path.join(args.out_dir, n))} bytes)")
+        print(f"loader check: f32 conversion loads back within {err:.2e}")
+        print(f"smallest gap between the k-th and (k+1)-th router choice: {gap:.2e}")
+        return
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
+        make_tiny(args.tiny, args.llama_cpp, tmp, args.convert_python)
+        bad = [n for n in names if digest(os.path.join(tmp, n)) != digest(os.path.join(args.out_dir, n))]
+    if bad:
+        sys.exit(f"MISMATCH: {', '.join(bad)} differ from a fresh run")
+    print(f"OK: {', '.join(names)} match a fresh run")
+
+
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--model", required=True, help="the checkpoint folder")
-    ap.add_argument("--out", required=True)
+    ap.add_argument("--model", help="a checkpoint folder")
+    ap.add_argument("--gguf", nargs="+", help="a GGUF model (all its parts)")
+    ap.add_argument("--config", help="config.json, or its folder, for --gguf")
+    ap.add_argument("--tokenizer", help="tokenizer.json for --gguf")
+    ap.add_argument("--prompts-from", help="take the prompts' token ids from this golden")
+    ap.add_argument("--out")
     ap.add_argument("--generate", type=int, default=0, help="also record this many tokens of greedy generate()")
     ap.add_argument("--threads", type=int, default=0)
+    ap.add_argument("--tiny", help="make a tiny model of this family (a model_type in FAMILIES)")
+    ap.add_argument("--llama-cpp", help="llama.cpp checkout for --tiny")
+    ap.add_argument("--out-dir", default=GOLDEN_DIR)
+    # transformers 5 renames some config values (Qwen3.8's full_attention layers) that the converter reads.
+    ap.add_argument("--convert-python", default=sys.executable,
+                    help="Python for the converter, with the transformers llama.cpp pins (4.57)")
+    ap.add_argument("--check", action="store_true", help="with --tiny, compare a fresh run with OUT_DIR's files")
     args = ap.parse_args()
     if args.threads:
         torch.set_num_threads(args.threads)
     torch.manual_seed(0)
-    model, cfg = build(args.model)
-    if os.path.exists(os.path.join(args.model, "tokenizer.json")):
-        tok = Tokenizer.from_file(os.path.join(args.model, "tokenizer.json"))
-        prompts = [tok.encode(text, add_special_tokens=False).ids for text in PROMPTS]
+    if args.tiny:
+        return tiny_main(args)
+    if not args.out:
+        sys.exit("--out is needed")
+    tok = None
+    if args.gguf:
+        model, cfg, fam = build_gguf(args.gguf, args.config)
+        if args.prompts_from:
+            with open(args.prompts_from, "rb") as f:
+                ref = parse(f.read())
+            prompts = [ref[f"prompt{p}.tokens"].tolist() for p in range(int(ref["config"][0]))]
+        else:
+            tok = Tokenizer.from_file(args.tokenizer)
+            prompts = [tok.encode(text, add_special_tokens=False).ids for text in PROMPTS]
+        out, gap = record_with(fam, model, cfg, prompts, args.generate)
     else:
-        # Moonshot's tiktoken tokenizer loads only through its own code, as in ref_deepseek.py.
-        from transformers import AutoTokenizer
+        model, cfg = build(args.model)
+        if os.path.exists(os.path.join(args.model, "tokenizer.json")):
+            tok = Tokenizer.from_file(os.path.join(args.model, "tokenizer.json"))
+            prompts = [tok.encode(text, add_special_tokens=False).ids for text in PROMPTS]
+        else:
+            # Moonshot's tiktoken tokenizer loads only through its own code, as in ref_deepseek.py.
+            from transformers import AutoTokenizer
 
-        tok = AutoTokenizer.from_pretrained(args.model, trust_remote_code=True)
-        prompts = [tok.encode(text, add_special_tokens=False) for text in PROMPTS]
-    if cfg.model_type in ("deepseek_v3", "kimi_k2"):
-        # Dense leading layers and a sigmoid router with a choice bias: DeepSeek's own recording.
-        from ref_deepseek import record as record_mla
+            tok = AutoTokenizer.from_pretrained(args.model, trust_remote_code=True)
+            prompts = [tok.encode(text, add_special_tokens=False) for text in PROMPTS]
+        if cfg.model_type in ("deepseek_v3", "kimi_k2"):
+            # Dense leading layers and a sigmoid router with a choice bias: DeepSeek's own recording.
+            from ref_deepseek import record as record_mla
 
-        out, gap = record_mla(model, cfg, prompts, args.generate)
-    else:
-        out, gap = record(model, cfg, prompts, args.generate)
+            out, gap = record_mla(model, cfg, prompts, args.generate)
+        else:
+            out, gap = record(model, cfg, prompts, args.generate)
     for p, ids in enumerate(prompts):
         top1 = out[f"prompt{p}.logits"].argmax(-1).tolist()
-        print(f"prompt {p}: {len(ids)} tokens; next token after the prompt: {tok.decode([top1[-1]])!r}")
-        if args.generate:
+        shown = repr(tok.decode([top1[-1]])) if tok else top1[-1]
+        print(f"prompt {p}: {len(ids)} tokens; next token after the prompt: {shown}")
+        if args.generate and tok:
             print(f"  greedy: {tok.decode(ids + out[f'prompt{p}.gen_tokens'].tolist())!r}")
-    print(f"smallest gap between the k-th and (k+1)-th router probability: {gap:.2e}")
+    print(f"smallest gap between the k-th and (k+1)-th router choice: {gap:.2e}")
     with open(args.out, "wb") as f:
         f.write(serialize(out))
     print(f"wrote {args.out} ({os.path.getsize(args.out)} bytes, {len(out)} tensors)")

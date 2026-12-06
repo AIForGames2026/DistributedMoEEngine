@@ -1,0 +1,12 @@
+[transformers] `causal_conv1d_fn` is falling back to its reference PyTorch implementation because `causal_conv1d` is not installed. This is correct but much slower; install `causal_conv1d` for the optimized kernel.
+[transformers] `chunk_gated_delta_rule` is falling back to its reference PyTorch implementation because `flash-linear-attention` is not installed. This is correct but much slower; install `flash-linear-attention` for the optimized kernel.
+[transformers] `causal_conv1d_update` is falling back to its reference PyTorch implementation because `causal_conv1d` is not installed. This is correct but much slower; install `causal_conv1d` for the optimized kernel.
+[transformers] `fused_recurrent_gated_delta_rule` is falling back to its reference PyTorch implementation because `flash-linear-attention` is not installed. This is correct but much slower; install `flash-linear-attention` for the optimized kernel.
+prompt 0: 5 tokens; next token after the prompt: 11751
+prompt 1: 19 tokens; next token after the prompt: 73111
+prompt 2: 15 tokens; next token after the prompt: 279
+smallest gap between the k-th and (k+1)-th router choice: 5.23e-07
+wrote /home/admin/lukehinojosa/t46/real/qwen36.tfref (146679616 bytes, 370 tensors)
+406.39 s, 40306548 KB
+real against the first: OK; worst gen_logits 0.00e+00, hidden 0.00e+00, logits 0.00e+00, topk_w 0.00e+00
+  not recorded by the harness: ['prompt0.gen_gaps', 'prompt1.gen_gaps', 'prompt2.gen_gaps']

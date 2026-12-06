@@ -1,0 +1,7 @@
+prompt 0: 5 tokens; next token after the prompt: 17374
+prompt 1: 18 tokens; next token after the prompt: 21490
+prompt 2: 16 tokens; next token after the prompt: 473
+smallest gap between the k-th and (k+1)-th router choice: 6.76e-06
+wrote /home/admin/lukehinojosa/t46/real/moonlight.tfref (97163392 bytes, 253 tensors)
+450.68 s, 18030316 KB
+real against the first: OK; worst gen_gaps 0.00e+00, gen_logits 0.00e+00, hidden 0.00e+00, logits 0.00e+00, topk_w 0.00e+00

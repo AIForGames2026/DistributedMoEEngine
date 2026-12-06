@@ -2,12 +2,13 @@
 # TASK-32 on gx10-02: GLM-5.3-Flash split across the three Sparks over RDMA, every expert in memory.
 # window.sh runs it once the lab servers are stopped: run.sh SECTION (check golden chat long32 long128).
 # Each section stops by STOP_AT (local HH:MM) so the window can restore the servers in time.
-# RANKS=2 leaves gx10-03 out: gx10-01 holds the other half of the experts, logs go to two/.
+# RANKS=2 runs on two Sparks: PAIR=01 (default) or PAIR=03 holds the other half of the experts, logs go to two/ or two03/.
 out="$(cd "$(dirname "$0")" && pwd)"
 RANKS="${RANKS:-3}"
+PAIR="${PAIR:-01}"
 if [ "$RANKS" = 2 ]
 then
-    out="$out/two"
+    out="$out/two$( [ "$PAIR" = 03 ] && echo 03 )"
     mkdir -p "$out"
 fi
 source ~/lukehinojosa/env.sh
@@ -21,6 +22,12 @@ STOP_AT="${STOP_AT:-05:40}"
 # gx10-03 is rank 1 and gx10-01 rank 2; gx10-02's rocep1s0f0 reaches gx10-03 and rocep1s0f1 gx10-01.
 R1=192.168.197.13
 R2=192.168.177.11
+# The two-Spark partner: its address, its RDMA device, gx10-02's device toward it, and its log name.
+TWO=($R2 rocep1s0f0 rocep1s0f1 rank1-gx10-01)
+if [ "$PAIR" = 03 ]
+then
+    TWO=($R1 rocep1s0f1 rocep1s0f0 rank1-gx10-03)
+fi
 EX='cd ~/lukehinojosa && export LD_LIBRARY_PATH=$HOME/lukehinojosa/tools/lib'
 PEERS=""
 
@@ -41,9 +48,9 @@ experts()
     local name=$1 p=$(( 48100 + RANDOM % 200 ))
     if [ "$RANKS" = 2 ]
     then
-        ssh -n admin@$R2 "$EX && (nohup sh -c 'echo \$\$ > /tmp/lh_g32.pid; exec $EB rdma-expert $M --port $p --dev rocep1s0f0 --rank 1 --ranks 2 --gpu --max-step 2048' > /tmp/lh_g32_$name.log 2>&1 < /dev/null &)"
-        HOSTS="$R2"
-        PEERS="--peer rdma:$R2:$p@rocep1s0f1"
+        ssh -n admin@${TWO[0]} "$EX && (nohup sh -c 'echo \$\$ > /tmp/lh_g32.pid; exec $EB rdma-expert $M --port $p --dev ${TWO[1]} --rank 1 --ranks 2 --gpu --max-step 2048' > /tmp/lh_g32_$name.log 2>&1 < /dev/null &)"
+        HOSTS="${TWO[0]}"
+        PEERS="--peer rdma:${TWO[0]}:$p@${TWO[2]}"
     else
         ssh -n admin@$R1 "$EX && (nohup sh -c 'echo \$\$ > /tmp/lh_g32.pid; exec $EB rdma-expert $M --port $p --dev rocep1s0f1 --rank 1 --ranks 3 --gpu --max-step 2048' > /tmp/lh_g32_$name.log 2>&1 < /dev/null &)"
         ssh -n admin@$R2 "$EX && (nohup sh -c 'echo \$\$ > /tmp/lh_g32.pid; exec $EB rdma-expert $M --port $p --dev rocep1s0f0 --rank 2 --ranks 3 --gpu --max-step 2048' > /tmp/lh_g32_$name.log 2>&1 < /dev/null &)"
@@ -52,7 +59,7 @@ experts()
     fi
     for ip in $HOSTS
     do
-        for _ in $(seq 30)
+        for _ in $(seq 300)
         do
             if ssh -n admin@$ip "grep -q listening /tmp/lh_g32_$name.log"
             then
@@ -69,7 +76,7 @@ finish()
     local name=$1 pairs=("$R1 rank1-gx10-03" "$R2 rank2-gx10-01")
     if [ "$RANKS" = 2 ]
     then
-        pairs=("$R2 rank1-gx10-01")
+        pairs=("${TWO[0]} ${TWO[3]}")
     fi
     for pair in "${pairs[@]}"
     do
@@ -106,7 +113,7 @@ check()
         sha256sum $D/GLM-5.3-Flash-Q4_K-0000*-of-00002.gguf
         ls -l $G $D/repo.tokens
         free -g | head -2
-        for ip in $( [ "$RANKS" = 2 ] && echo $R2 || echo $R1 $R2 )
+        for ip in $( [ "$RANKS" = 2 ] && echo ${TWO[0]} || echo $R1 $R2 )
         do
             echo "== $ip"
             ssh -n admin@$ip "hostname; free -g | head -2; nvidia-smi --query-gpu=memory.used --format=csv,noheader; ls -ls ~/lukehinojosa/$M; md5sum ~/lukehinojosa/bin/olmoe-g32"
@@ -154,12 +161,12 @@ chat()
 
 long32()
 {
-    router 32k 1200 --tokens $D/repo.tokens --context 32640 --generate 128 --chunk 2048 --max-step 2048
+    router 32k 2400 --tokens $D/repo.tokens --context 32640 --generate 128 --chunk 2048 --max-step 2048
 }
 
 long128()
 {
-    router 128k 2400 --tokens $D/repo.tokens --context 131040 --generate 32 --chunk 2048 --max-step 2048
+    router 128k 7200 --tokens $D/repo.tokens --context 131040 --generate 32 --chunk 2048 --max-step 2048
 }
 
 for s in "$@"

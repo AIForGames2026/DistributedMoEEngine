@@ -16,6 +16,8 @@ Hooks on transformers' own modules record:
   layer{l}.ffn.w       their weights, where the model hands them to its experts
   layer{l}.ffn.routed  the routed experts' weighted sum alone
   layer{l}.ffn.shared  the shared experts' output, before any gate
+  layer{l}.par.x       Arctic's dense block beside the MoE block: its input (after its norm)
+  layer{l}.par.y       its output
 
 Usage (PYTHONPATH=LLAMA_CPP/gguf-py; qwen3_5_moe, qwen4_exp and glm5_next under transformers 5.23):
   python tools/ref/ref_parts.py olmoe qwen2_moe qwen3_moe mixtral deepseek_v3 gpt_oss qwen3_moe_gpu [--out-dir tests/golden]
@@ -36,6 +38,8 @@ TOKENS = 24
 
 
 def layers_of(model):
+    if hasattr(model, "transformer"):
+        return model.transformer.blocks  # DBRX
     inner = model.model
     if hasattr(inner, "language_model"):
         inner = inner.language_model
@@ -67,8 +71,10 @@ def record(kind, out_dir):
         out[name] = x.detach().float().reshape(TOKENS, -1).numpy().astype(np.float32) if x.dim() > 1 else x.detach().float().numpy()
 
     for l, layer in enumerate(layers):
-        attn = getattr(layer, "linear_attn", None) or getattr(layer, "self_attn", None) or layer.attention  # Ling 2's name
-        ffn = getattr(layer, "mlp", None) or getattr(layer, "block_sparse_moe")
+        attn = getattr(layer, "linear_attn", None) or getattr(layer, "self_attn", None) or getattr(layer, "attn", None)
+        if attn is None:
+            attn = layer.norm_attn_norm.attn if hasattr(layer, "norm_attn_norm") else layer.attention  # DBRX's, then Ling 2's
+        ffn = getattr(layer, "mlp", None) or getattr(layer, "block_sparse_moe", None) or getattr(layer, "moe_block", None) or layer.ffn
 
         def attn_hook(mod, args, kwargs, res, l=l):
             save(f"layer{l}.attn.x", first_tensor(args, kwargs, "hidden_states"))
@@ -84,25 +90,45 @@ def record(kind, out_dir):
         hooks.append(attn.register_forward_hook(attn_hook, with_kwargs=True))
         hooks.append(ffn.register_forward_pre_hook(ffn_pre, with_kwargs=True))
         hooks.append(ffn.register_forward_hook(ffn_hook, with_kwargs=True))
+        par = getattr(layer, "residual_mlp", None)
+        if par is not None and getattr(layer, "parallel_attn_mlp_res", False):
+            def par_hook(mod, args, res, l=l):
+                save(f"layer{l}.par.x", args[0])
+                save(f"layer{l}.par.y", res)
+            hooks.append(par.register_forward_hook(par_hook))
         experts = getattr(ffn, "experts", None)
+        router = getattr(ffn, "router", None)
+        if experts is None and hasattr(ffn, "input_linear"):
+            # Granite MoE sorts tokens by expert inside the block; its router's logits give the choice.
+            def granite(mod, args, res, l=l):
+                top, idx = res[4].float().topk(mod.top_k, dim=-1)
+                w = torch.softmax(top, dim=-1)
+                order = idx.argsort(-1)
+                out[f"layer{l}.ffn.idx"] = torch.gather(idx, 1, order).numpy().astype(np.int32)
+                out[f"layer{l}.ffn.w"] = torch.gather(w, 1, order).numpy().astype(np.float32)
+            hooks.append(router.register_forward_hook(granite))
+            continue
         if experts is None:
             out[f"layer{l}.ffn.dense"] = np.array([1], dtype=np.int32)
             continue
         if isinstance(experts, torch.nn.ModuleList):
-            # Each expert gets its tokens' rows, copied exactly, so the rows name the tokens.
+            # Each expert gets its tokens' rows, copied exactly, so the rows name the tokens. Arctic's
+            # MoE block reads the layer's input, where a repeated token gives the same row.
             picks = {}
             for e, mlp in enumerate(experts):
                 def pick(mod, args, res, l=l, e=e, picks=picks):
                     x = args[0].reshape(-1, args[0].shape[-1])
                     for r in x:
-                        t = int(((rows[l] == r).all(-1)).nonzero()[0, 0])
-                        picks.setdefault((l, t), []).append(e)
+                        for t in ((rows[l] == r).all(-1)).nonzero()[:, 0].tolist():
+                            picks.setdefault((l, t), set()).add(e)
                 hooks.append(mlp.register_forward_hook(pick))
             out[f"_picks{l}"] = picks
         else:
             def fused(mod, args, kwargs, res, l=l):
                 idx = args[1] if len(args) > 1 else kwargs.get("top_k_index", kwargs.get("router_indices"))
                 w = args[2] if len(args) > 2 else kwargs.get("top_k_weights", kwargs.get("routing_weights"))
+                if len(args) == 4:
+                    idx, w = args[3], args[2]  # DBRX: (x, every weight, top weights, top experts)
                 idx = idx.reshape(TOKENS, -1)
                 w = w.reshape(TOKENS, -1)
                 if w.shape[1] != idx.shape[1]:

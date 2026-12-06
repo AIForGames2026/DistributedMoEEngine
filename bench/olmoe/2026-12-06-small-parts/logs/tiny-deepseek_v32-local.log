@@ -1,0 +1,16 @@
+load: non-expert weights and 32 of 32 experts held, 0.00 GB in 0.00 s, expert CRC32C OK
+local: prompt 0 (5 tokens, 5 ms): logits max err 4.71e-6 (last 5 positions), top-1 5/5, hidden max err 8.11e-6, experts chosen 30/30 same (100.000%), DSA pools 0/0 same (100.000%) ok
+local: prompt 1 (20 tokens, 3 ms): logits max err 5.54e-6 (last 20 positions), top-1 20/20, hidden max err 9.24e-6, experts chosen 120/120 same (100.000%), DSA pools 0/0 same (100.000%) ok
+local: prompt 2 (7 tokens, 1 ms): logits max err 3.81e-6 (last 7 positions), top-1 7/7, hidden max err 7.27e-6, experts chosen 42/42 same (100.000%), DSA pools 0/0 same (100.000%) ok
+local: PASS: DeepSeek V3.2 logits within 1e-2 of the PyTorch reference (worst 5.54e-6), every top-1 token identical
+local: generate prompt 0: 16 tokens in 0.00 s (5365.4 tokens/s, prompt included)
+local:   tokens: 238 167 191 152 224 176 18 92 236 132 140 214 4 117 95 0
+local:   same as transformers' generate(): 16/16 tokens, logits max err 8.82e-6 at step 4 ok
+local: generate prompt 1: 16 tokens in 0.00 s (3652.7 tokens/s, prompt included)
+local:   tokens: 234 17 226 106 186 226 89 249 82 101 33 184 186 148 78 249
+local:   same as transformers' generate(): 16/16 tokens, logits max err 7.87e-6 at step 8 ok
+local: generate prompt 2: 16 tokens in 0.00 s (5453.0 tokens/s, prompt included)
+local:   tokens: 133 212 113 118 24 13 201 55 118 147 168 0 168 0 189 151
+local:   same as transformers' generate(): 16/16 tokens, logits max err 5.19e-6 at step 5 ok
+local: PASS: generated tokens match transformers' generate(), logits within 1e-2 where held to it
+local: heap: 282 allocations, 282 frees, peak 1.3 MB, 0 bytes still allocated at exit (balanced)

@@ -1,0 +1,32 @@
+INFO:hf-to-gguf:Loading model: grok1-vocab
+WARNING:hf-to-gguf:Failed to load model config from models/t49/tok/grok1-vocab: The repository models/t49/tok/grok1-vocab contains custom code which must be executed to correctly load the model. You can inspect the repository content at /home/admin/lukehinojosa/models/t49/tok/grok1-vocab .
+ You can inspect the repository content at https://hf.co/models/t49/tok/grok1-vocab.
+Please pass the argument `trust_remote_code=True` to allow custom code to be run.
+WARNING:hf-to-gguf:Trying to load config.json instead
+INFO:hf-to-gguf:Model architecture: Grok1ForCausalLM
+WARNING:hf-to-gguf:Failed to load model config from models/t49/tok/grok1-vocab: The repository models/t49/tok/grok1-vocab contains custom code which must be executed to correctly load the model. You can inspect the repository content at /home/admin/lukehinojosa/models/t49/tok/grok1-vocab .
+ You can inspect the repository content at https://hf.co/models/t49/tok/grok1-vocab.
+Please pass the argument `trust_remote_code=True` to allow custom code to be run.
+WARNING:hf-to-gguf:Trying to load config.json instead
+INFO:hf-to-gguf:heuristics unable to detect tensor dtype, defaulting to --outtype f16
+INFO:gguf.gguf_writer:gguf: This GGUF file is for Little Endian only
+INFO:hf-to-gguf:Exporting model vocab...
+INFO:hf-to-gguf:Set meta model
+INFO:hf-to-gguf:Set model parameters
+INFO:hf-to-gguf:gguf: context length = 8192
+INFO:hf-to-gguf:gguf: embedding length = 6144
+INFO:hf-to-gguf:gguf: feed forward length = 32768
+INFO:hf-to-gguf:gguf: head count = 48
+INFO:hf-to-gguf:gguf: key-value head count = 8
+INFO:hf-to-gguf:gguf: rms norm epsilon = 1e-05
+INFO:hf-to-gguf:gguf: expert count = 8
+INFO:hf-to-gguf:gguf: experts used count = 2
+INFO:hf-to-gguf:gguf: file type = 1
+INFO:hf-to-gguf:Set model quantization version
+INFO:hf-to-gguf:Set model tokenizer
+INFO:gguf.vocab:Setting special token type bos to 1
+INFO:gguf.vocab:Setting special token type eos to 2
+INFO:gguf.vocab:Setting special token type pad to 0
+INFO:gguf.gguf_writer:Writing the following files:
+INFO:gguf.gguf_writer:models/t49/tok/grok1-vocab/vocab.gguf: n_tensors = 0, total_size = negligible - metadata only
+INFO:hf-to-gguf:Model vocab successfully exported to models/t49/tok/grok1-vocab/vocab.gguf

@@ -1,0 +1,19 @@
+08:00:06 granite golden exit 0
+granite-local-gpu: local: PASS: Granite MoE logits within 1e-2 of the PyTorch reference (worst 6.96e-5), every top-1 token identical local: PASS: generated tokens match transformers' generate(), logits within 1e-2 where held to it 
+granite-local-cpu: local: PASS: Granite MoE logits within 1e-2 of the PyTorch reference (worst 7.77e-5), every top-1 token identical local: PASS: generated tokens match transformers' generate(), logits within 1e-2 where held to it 
+granite-shm3-gpu: shm: PASS: Granite MoE logits within 1e-2 of the PyTorch reference (worst 6.96e-5), every top-1 token identical shm: PASS: generated tokens match transformers' generate(), logits within 1e-2 where held to it 
+CHECK_DONE
+chat-granite exit 0
+08:06:38 v2lite golden exit 0
+v2lite-local-gpu: local: PASS: DeepSeek V2 logits within 1e-2 of the PyTorch reference (worst 1.70e-4), every top-1 token identical local: PASS: generated tokens match transformers' generate(), logits within 1e-2 where held to it 
+v2lite-local-cpu: local: PASS: DeepSeek V2 logits within 1e-2 of the PyTorch reference (worst 3.29e-4), every top-1 token identical local: PASS: generated tokens match transformers' generate(), logits within 1e-2 where held to it 
+v2lite-shm3-gpu: shm: PASS: DeepSeek V2 logits within 1e-2 of the PyTorch reference (worst 1.70e-4), every top-1 token identical shm: PASS: generated tokens match transformers' generate(), logits within 1e-2 where held to it 
+CHECK_DONE
+chat-v2lite exit 0
+08:41:19 phi golden exit 0
+phi-local-gpu: local: PASS: Phi-3.5-MoE logits within 1e-2 of the PyTorch reference (worst 8.77e-5), every top-1 token identical local: PASS: generated tokens match transformers' generate(), logits within 1e-2 where held to it 
+phi-local-cpu: local: PASS: Phi-3.5-MoE logits within 1e-2 of the PyTorch reference (worst 8.77e-5), every top-1 token identical local: PASS: generated tokens match transformers' generate(), logits within 1e-2 where held to it 
+phi-shm3-gpu: shm: PASS: Phi-3.5-MoE logits within 1e-2 of the PyTorch reference (worst 8.77e-5), every top-1 token identical shm: PASS: generated tokens match transformers' generate(), logits within 1e-2 where held to it 
+CHECK_DONE
+chat-phi exit 0
+08:42:54 REAL_DONE

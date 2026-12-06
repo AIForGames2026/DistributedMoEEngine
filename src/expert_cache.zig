@@ -239,6 +239,7 @@ pub const ExpertCache = struct {
         @memset(self.checked, false);
         olmoe.swiglu_limit = cfg.swiglu_limit;
         olmoe.swiglu_oai = cfg.swiglu_oai;
+        olmoe.expert_gelu = cfg.expert_gelu;
         var pinned: usize = 0;
         // Pinning starts at the first layer with experts (GLM-5.3-Flash's leading layers are dense).
         for (cfg.dense_layers..@min(cfg.dense_layers + pin_layers, cfg.layers)) |l|

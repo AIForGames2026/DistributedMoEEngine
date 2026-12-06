@@ -21,7 +21,7 @@ pub const tolerance = struct {
 };
 
 pub const max_layers = 8;
-pub const Part = enum { attention, dense, router, routed, shared, ffn };
+pub const Part = enum { attention, dense, router, routed, shared, ffn, parallel };
 pub const schedules = [_][]const u8{ "one step", "then decode", "chunks" };
 
 /// One schedule's outputs: each layer's parts over every token.
@@ -31,6 +31,8 @@ pub const Outputs = struct {
     mlp: [max_layers][]f32,
     router_w: [max_layers][]f32,
     idx: [max_layers][]u32,
+    /// Arctic's dense block beside the MoE block, where a layer has one.
+    par: [max_layers][]f32,
 };
 
 /// A converter tiny model, loaded, with its part fixture.
@@ -110,6 +112,7 @@ pub const Model = struct {
         {
             p.attn_x[l] = self.fixture("layer{d}.attn.x", l).?.f32s();
             p.ffn_x[l] = self.fixture("layer{d}.ffn.x", l).?.f32s();
+            p.par_x[l] = if (self.fixture("layer{d}.par.x", l)) |t| t.f32s() else &.{};
         }
         probe = &p;
         defer probe = null;
@@ -128,6 +131,7 @@ pub const Model = struct {
                 o.mlp[l] = try a.alloc(f32, T * d);
                 o.router_w[l] = try a.alloc(f32, T * k);
                 o.idx[l] = try a.alloc(u32, T * k);
+                o.par[l] = try a.alloc(f32, if (p.par_x[l].len > 0) T * d else 0);
             }
             p.out = o;
             var cache = try olmoe.KvCache.init(gpa, cfg, T);
@@ -159,6 +163,10 @@ pub const Model = struct {
             {
                 const want_attn = self.fixture("layer{d}.attn.y", l).?.f32s();
                 try self.check(label, sc, .attention, l, o.attn[l], want_attn, tolerance.attention * slack);
+                if (self.fixture("layer{d}.par.y", l)) |t|
+                {
+                    try self.check(label, sc, .parallel, l, o.par[l], t.f32s(), tolerance.ffn * slack);
+                }
                 const want_ffn = self.fixture("layer{d}.ffn.y", l).?.f32s();
                 if (self.fixture("layer{d}.ffn.dense", l) != null)
                 {
@@ -266,6 +274,7 @@ pub const Model = struct {
                     .{ .part = .routed, .a = ox.routed[l], .b = oy.routed[l] },
                     .{ .part = .router, .a = ox.router_w[l], .b = oy.router_w[l] },
                     .{ .part = .ffn, .a = ox.mlp[l], .b = oy.mlp[l] },
+                    .{ .part = .parallel, .a = ox.par[l], .b = oy.par[l] },
                 };
                 if (!std.mem.eql(u32, ox.idx[l], oy.idx[l]))
                 {
@@ -296,6 +305,7 @@ const Probe = struct {
     n: usize = 0,
     attn_x: [max_layers][]align(1) const f32 = undefined,
     ffn_x: [max_layers][]align(1) const f32 = undefined,
+    par_x: [max_layers][]align(1) const f32 = undefined,
     out: *Outputs = undefined,
 };
 
@@ -313,6 +323,14 @@ fn hook(name: []const u8, layer: usize, data: []f32) void
     else if (std.mem.eql(u8, name, "mlp_in"))
     {
         @memcpy(data[0..width], p.ffn_x[layer][rows..][0..width]);
+    }
+    else if (std.mem.eql(u8, name, "par_in"))
+    {
+        @memcpy(data[0..width], p.par_x[layer][rows..][0..width]);
+    }
+    else if (std.mem.eql(u8, name, "par_out"))
+    {
+        @memcpy(p.out.par[layer][rows..][0..width], data[0..width]);
     }
     else if (std.mem.eql(u8, name, "attn_out"))
     {
@@ -358,7 +376,7 @@ pub fn report() bool
 }
 
 /// The converter tiny model of every family; parts_gpu.zig adds the GPU-shaped ones.
-pub const stems = .{ "olmoe_conv", "qwen2_moe_conv", "qwen3_moe_conv", "mixtral_conv", "deepseek_v3_conv", "gpt_oss_conv", "qwen3_5_moe_conv", "qwen4_exp_conv", "glm5_next_conv", "dots1_conv", "glm4_moe_conv", "glm4_moe_47_conv", "qwen3_next_conv", "minimax_m2_conv", "hunyuan_v1_moe_conv", "ernie4_5_moe_conv", "mistral4_conv", "bailing_moe_v2_conv" };
+pub const stems = .{ "olmoe_conv", "qwen2_moe_conv", "qwen3_moe_conv", "mixtral_conv", "deepseek_v3_conv", "gpt_oss_conv", "qwen3_5_moe_conv", "qwen4_exp_conv", "glm5_next_conv", "dots1_conv", "glm4_moe_conv", "glm4_moe_47_conv", "qwen3_next_conv", "minimax_m2_conv", "hunyuan_v1_moe_conv", "ernie4_5_moe_conv", "mistral4_conv", "bailing_moe_v2_conv", "granitemoe_conv", "dbrx_conv", "phimoe_conv", "grok-1_conv", "arctic_conv", "deepseek_v2_conv", "deepseek_v32_conv" };
 
 test "each part of every family matches transformers' module on its own inputs (tools/ref/ref_parts.py)"
 {

@@ -313,6 +313,7 @@ def bailing_code():
     """The pinned Ling 2 modeling module, from the folder the BAILING_CODE environment variable names."""
     import hashlib
     import importlib
+    import importlib.machinery
     import types
 
     if "bailing_moe_v2" not in sys.modules:
@@ -545,14 +546,192 @@ def choice_ernie(logits, mlp):
     return torch.softmax(logits.float(), dim=-1) + mlp.gate.moe_statics.e_score_correction_bias.squeeze()
 
 
+# TASK-49: modeling code for families transformers lacks, read in full before it first ran. Each
+# runs only from the folder its environment variable names, and only when its files match these hashes.
+PINNED = {
+    "grok-1": ("GROK_CODE", "hpcai-tech/grok-1 at babfc31aa6cffb15aa89202aaa01ac47bd1925a2", "modeling_grok1",
+               {"configuration_grok1.py": "46a250d1a9afa212cc95d782d47571ff6929ef8e500ad9c24bf7efdf8e2ab99a",
+                "modeling_grok1.py": "299f7273bf38f0e4c5b1e94d53f934796fb10edf2da070b838ea2b80aeddc8a8",
+                "modeling_grok1_outputs.py": "ac186fb99a116ae92c716ad58026fb389febd2f09c6e4e84b3909a8bd3518383"}),
+    "arctic": ("ARCTIC_CODE", "Snowflake/snowflake-arctic-instruct at be318cae5aba5291208f27d30991a5150500887d", "modeling_arctic",
+               {"configuration_arctic.py": "08e22049a3ca8ae700906644d225dfc87b61ebb1f28090a931e8d5e5b49f6b3a",
+                "modeling_arctic.py": "d659a74ebdf84d58652129f1888adea98f74356e8f4671315112073edc8224bb"}),
+}
+
+
+def pinned_code(kind):
+    """The pinned modeling module of `kind` (a key of PINNED)."""
+    import hashlib
+    import importlib
+    import types
+
+    env, where, module, pins = PINNED[kind]
+    pkg_name = "pinned_" + kind.replace("-", "_")
+    if pkg_name not in sys.modules:
+        folder = os.environ.get(env)
+        if not folder:
+            sys.exit(f"{kind} needs {env}: a folder with {where}'s {', '.join(pins)}")
+        for name, want in pins.items():
+            with open(os.path.join(folder, name), "rb") as f:
+                if hashlib.sha256(f.read()).hexdigest() != want:
+                    sys.exit(f"{name} in {folder} is not the pinned file")
+        if kind == "arctic":
+            # Arctic's code imports deepspeed, and uses it only when transformers finds it installed.
+            stub = types.ModuleType("deepspeed")
+            stub.__spec__ = importlib.machinery.ModuleSpec("deepspeed", None)  # found, but with no package metadata
+            sys.modules.setdefault("deepspeed", stub)
+        pkg = types.ModuleType(pkg_name)
+        pkg.__path__ = [folder]
+        sys.modules[pkg_name] = pkg
+    return importlib.import_module(f"{pkg_name}.{module}")
+
+
+def pinned_cfg(kind, cls):
+    def make(d):
+        d = {k: v for k, v in d.items() if k not in ("auto_map", "architectures", "quantization_config")}
+        cfg = getattr(pinned_code(kind), cls)(**d)
+        cfg.dtype = cfg.torch_dtype = torch.float32
+        return cfg
+    return make
+
+
+def grok_rename(name):
+    """Grok-1's names in hpcai's port, as Grok-2's and Mixtral's that the converter knows."""
+    name = name.replace(".attn.", ".self_attn.").replace(".moe_block.gate.", ".block_sparse_moe.gate.")
+    for mine, theirs in (("linear_v", "w3"), ("linear_1", "w2"), ("linear", "w1")):
+        name = re.sub(rf"\.moe_block\.experts\.(\d+\.)?{mine}\.", rf".block_sparse_moe.experts.\g<1>{theirs}.", name)
+    return name[: -len(".scale")] + ".weight" if name.endswith(".scale") else name
+
+
+def save_renamed(rename, extra):
+    """A `save` hook: the model's tensors under the converter's names, and its config with `extra` keys."""
+    def save(model, folder, d):
+        from safetensors.torch import save_file
+
+        os.makedirs(folder, exist_ok=True)
+        tied = getattr(model.config, "tie_word_embeddings", False)
+        state = {rename(k): v.detach().contiguous() for k, v in model.state_dict().items()
+                 if not (tied and k == "lm_head.weight") and "rotary" not in k}
+        save_file(state, os.path.join(folder, "model.safetensors"), metadata={"format": "pt"})
+        with open(os.path.join(folder, "config.json"), "w") as f:
+            json.dump({**d, **extra(d)}, f, indent=1)
+    return save
+
+
+def grok_extra(d):
+    # The converter's names for Grok-1's class, expert count and score cap.
+    return dict(architectures=["Grok1ForCausalLM"], num_local_experts=d["num_experts"], attn_logit_softcapping=d["max_attn_value"])
+
+
+def undo_granite(g, cfg, name, x):
+    """Granite MoE's experts: the converter split each expert's [gate; up] in two."""
+    l = layer_of(name)
+    if name.endswith("block_sparse_moe.input_linear.weight"):
+        return torch.cat([g(f"blk.{l}.ffn_gate_exps.weight"), g(f"blk.{l}.ffn_up_exps.weight")], dim=1)
+    if name.endswith("block_sparse_moe.output_linear.weight"):
+        return g(f"blk.{l}.ffn_down_exps.weight")
+    return undo_llama(g, cfg, name, x)
+
+
+class LazyDbrxGlu(torch.nn.Module):
+    """DBRX's experts' weights ([experts x hidden, d_model] each, w2 transposed), dequantized per expert on use."""
+
+    def __init__(self, g, l, mlp):
+        super().__init__()
+        self.g, self.l = g, l
+        self.moe_num_experts, self.ffn_hidden_size, self.hidden_size = mlp.moe_num_experts, mlp.ffn_hidden_size, mlp.hidden_size
+        self.activation_fn = mlp.activation_fn
+
+    def expert(self, part, e):
+        name = {"w1": "gate", "v1": "up", "w2": "down"}[part]
+        x = self.g.expert(f"blk.{self.l}.ffn_{name}_exps.weight", e)
+        return x.T if part == "w2" else x
+
+    def full(self, part):
+        return torch.cat([self.expert(part, e) for e in range(self.moe_num_experts)])
+
+    def forward(self, x, e):
+        gate = self.activation_fn(x.matmul(self.expert("w1", e).t()))
+        return (gate * x.matmul(self.expert("v1", e).t())).matmul(self.expert("w2", e))
+
+
+def patch_dbrx(g, cfg, model):
+    """DBRX's experts slice one stacked weight per expert; the stand-in keeps them quantized."""
+    for l, block in enumerate(model.transformer.blocks):
+        box = block.ffn.experts
+        lazy = LazyDbrxGlu(g, l, box.mlp)
+        box.mlp = lazy
+
+        def forward(x, weights, top_weights, top_experts, box=box):
+            bsz, q_len, d = x.shape
+            x = x.view(-1, d)
+            out = torch.zeros_like(x)
+            mask = torch.nn.functional.one_hot(top_experts, num_classes=box.moe_num_experts).permute(2, 1, 0)
+            for e in range(box.moe_num_experts):
+                topk_idx, token_idx = torch.where(mask[e])
+                if token_idx.shape[0] == 0:
+                    continue
+                y = box.mlp(x[None, token_idx].reshape(-1, d), e) * top_weights[token_idx, topk_idx, None]
+                out.index_add_(0, token_idx, y)
+            return out.reshape(bsz, q_len, d)
+
+        box.forward = forward
+        ffn = block.ffn
+
+        def ffn_forward(x, ffn=ffn, inner=ffn.forward):
+            # DBRX's block reports its router's probabilities; the goldens take logits.
+            return inner(x)[0], ffn.router.layer(x.reshape(-1, x.shape[-1]))
+
+        ffn.forward = ffn_forward
+
+
+def choice_gate_bias(logits, mlp):
+    return torch.sigmoid(logits.float()) + mlp.gate.e_score_correction_bias
+
+
+def record_nocache(model, cfg, prompts, gen):
+    """record() for modeling code that generate() no longer drives (Grok-1's and Arctic's legacy caches):
+    the same goldens, with each greedy token from a whole forward pass."""
+    gates = [m for n, m in model.named_modules() if n.endswith(".gate") and isinstance(m, torch.nn.Linear)]
+
+    def with_router_logits(ids, output_router_logits=False, **kw):
+        # Neither returns its router's logits, so they come from hooks on each gate, in layer order.
+        seen = []
+        hooks = [g.register_forward_hook(lambda _m, _a, res: seen.append(res)) for g in gates]
+        try:
+            res = model(ids, **kw)
+        finally:
+            for h in hooks:
+                h.remove()
+        res.router_logits = tuple(seen)
+        return res
+
+    out, gap = record(with_router_logits, cfg, prompts, 0)
+    with torch.no_grad():
+        for p, ids in enumerate(prompts):
+            seq, toks, logits = list(ids), [], []
+            for _ in range(gen):
+                last = model(torch.tensor([seq]), use_cache=False).logits[0, -1].float()
+                toks.append(int(last.argmax()))
+                logits.append(last)
+                seq.append(toks[-1])
+            if gen:
+                out[f"prompt{p}.gen_tokens"] = torch.tensor(toks, dtype=torch.int32)
+                out[f"prompt{p}.gen_logits"] = torch.stack(logits).contiguous()
+    return out, gap
+
+
 class Family:
     """What one model family needs beyond the generic loader. `undo(g, cfg, name, x)` turns the GGUF
     tensor tensor_mapping found (x, or None) into the Hugging Face one; `experts(g, cfg, l, part, e)`
     gives one expert of a stacked expert parameter; `tiny` overrides the shrunk real config."""
 
     def __init__(self, transformers="4.57.1", config=None, model=None, undo=None, experts=experts_rows, patch=None,
-                 record=None, tiny=None, keep=None, tiny_bias=False):
+                 record=None, tiny=None, keep=None, tiny_bias=False, rename=None, save=None):
         self.transformers, self.config, self.model, self.undo = transformers, config, model, undo
+        # TASK-49: a model whose names the converter does not know is saved under names it does
+        # (`save`), and `rename` gives that name for each of the model's own.
+        self.rename, self.save = rename or (lambda name: name), save
         self.experts, self.patch, self.record, self.tiny, self.keep = experts, patch, record, tiny or {}, keep
         # Seed the router's choice bias when it is a buffer, which tiny_init leaves at zero (TASK-48).
         self.tiny_bias = tiny_bias
@@ -601,6 +780,33 @@ FAMILIES = {
                           record="deepseek", keep=[0, 1, 2], tiny_bias=True,
                           tiny=dict(num_experts=16, num_experts_per_tok=3, n_group=4, topk_group=2,
                                     moe_shared_expert_intermediate_size=32)),
+    # TASK-49: families from small new parts.
+    "granitemoe": Family(undo=undo_granite, record="olmoe"),
+    # DBRX's sizes live in its own keys; a tight QKV clip so the tiny model reaches it.
+    "dbrx": Family(record="olmoe", patch=patch_dbrx,
+                   tiny=dict(d_model=64, n_heads=4, n_layers=2, max_seq_len=64, attn_config=dict(kv_n_heads=2, clip_qkv=1.0),
+                             ffn_config=dict(ffn_hidden_size=32, moe_num_experts=8, moe_top_k=2))),
+    # Eight of LongRoPE's factors for the tiny head, the original context kept long so the short ones apply.
+    "phimoe": Family(record="olmoe", tiny=dict(rope_scaling=dict(
+        short_factor=[1.0, 1.05, 1.07, 1.16, 1.35, 1.91, 2.01, 2.79], long_factor=[1.02, 1.06, 1.37, 6.43, 18.84, 44.0, 63.94, 64.96]))),
+    # Grok-1 runs hpcai's port (pinned above); a low score cap so the tiny model reaches it.
+    "grok-1": Family(config=pinned_cfg("grok-1", "Grok1Config"), model=lambda c: pinned_code("grok-1").Grok1ModelForCausalLM(c),
+                     rename=grok_rename, save=save_renamed(grok_rename, grok_extra),
+                     record="nocache", tiny=dict(max_attn_value=1.0)),
+    # Arctic runs Snowflake's code (pinned above); the converter permutes its queries and keys as Llama's.
+    "arctic": Family(config=pinned_cfg("arctic", "ArcticConfig"), model=lambda c: pinned_code("arctic").ArcticForCausalLM(c),
+                     undo=undo_llama, record="nocache"),
+    # DeepSeek V2 runs transformers 5.23, whose attention has YaRN's scale (4.57's drops it).
+    "deepseek_v2": Family("5.23.0", undo=undo_deepseek, record=choice_softmax, keep=[0, 1, 2],
+                          tiny=dict(num_key_value_heads=4, n_routed_experts=16, num_experts_per_tok=3, n_group=4, topk_group=2,
+                                    topk_method="group_limited_greedy", routed_scaling_factor=1.5,
+                                    kv_lora_rank=32, qk_nope_head_dim=32, qk_rope_head_dim=8, v_head_dim=24)),
+    # DSA keeps 4 tokens, so most prompts choose. With few indexer heads a key often scores exactly 0
+    # on every one, a tie either choice fits, so the tiny model keeps 16.
+    "deepseek_v32": Family("5.23.0", undo=undo_deepseek, record=choice_gate_bias, keep=[0, 3, 4], tiny_bias=True,
+                           tiny=dict(num_key_value_heads=4, n_routed_experts=16, num_experts_per_tok=3, n_group=4, topk_group=2,
+                                     kv_lora_rank=32, qk_nope_head_dim=32, qk_rope_head_dim=8, v_head_dim=24,
+                                     index_n_heads=16, index_head_dim=16, index_topk=4, first_k_dense_replace=1)),
 }
 
 
@@ -630,8 +836,11 @@ def family_config(d):
     cfg._attn_implementation = "eager"
     # transformers 5 runs experts through grouped matmuls unless told to loop over them.
     cfg._experts_implementation = "eager"
+    ffn = getattr(cfg, "ffn_config", None)  # DBRX keeps its experts' sizes there
     if not hasattr(cfg, "num_experts"):
-        cfg.num_experts = getattr(cfg, "num_local_experts", None) or getattr(cfg, "n_routed_experts")
+        cfg.num_experts = getattr(cfg, "num_local_experts", None) or getattr(cfg, "n_routed_experts", None) or ffn.moe_num_experts
+    if ffn is not None and not hasattr(cfg, "num_experts_per_tok"):
+        cfg.num_experts_per_tok = ffn.moe_top_k
     return fam, cfg
 
 
@@ -649,8 +858,12 @@ def rebuild_meta_buffers(model, cfg):
     for path, mod in list(model.named_modules()):
         if any(b.is_meta for b in mod.buffers(recurse=False)) and "Rotary" in type(mod).__name__:
             parent, _, attr = path.rpartition(".")
-            setattr(model.get_submodule(parent) if parent else model, attr,
-                    type(mod)(config=getattr(mod, "config", None) or cfg))
+            if hasattr(mod, "base") and not hasattr(mod, "config"):
+                # Older modeling code (DBRX, Grok-1, Arctic) builds it from sizes.
+                new = type(mod)(mod.dim, max_position_embeddings=mod.max_position_embeddings, base=mod.base)
+            else:
+                new = type(mod)(config=getattr(mod, "config", None) or cfg)
+            setattr(model.get_submodule(parent) if parent else model, attr, new)
 
 
 def build_gguf(paths, config):
@@ -664,7 +877,7 @@ def build_gguf(paths, config):
     for name, p in list(model.named_parameters()) + list(model.named_buffers()):
         if any(name.startswith(c + ".") for c in containers) or "rotary" in name or name.startswith("model.visual"):
             continue
-        gname = g.name(name)
+        gname = g.name(fam.rename(name))
         x = g(gname) if gname else None
         if fam.undo:
             x = fam.undo(g, cfg, name, x)
@@ -688,7 +901,7 @@ def build_gguf(paths, config):
                 for proj, lin in list(mlp.named_children()):
                     if not isinstance(lin, torch.nn.Linear):
                         continue
-                    gname = g.name(f"{path}.{proj}.weight")
+                    gname = g.name(fam.rename(f"{path}.{proj}.weight"))
                     get = lambda gname=gname, e=e: g.expert(gname, e)  # noqa: E731
                     setattr(mlp, proj, LazyExpertLinear(get, lin.out_features))
             continue
@@ -779,6 +992,8 @@ def record_with(fam, model, cfg, prompts, gen):
         from ref_qwen38 import record as rec
     elif fam.record == "glm53":
         from ref_glm53 import record as rec
+    elif fam.record == "nocache":
+        rec = record_nocache
     elif fam.record == "olmoe" or "output_router_logits" in inspect.signature(model.forward).parameters:
         rec = record
     else:
@@ -815,7 +1030,8 @@ def shrink(d, fam, extra=None):
     """The real config with tiny sizes, keeping `fam.keep` of its layers (or the first two) and so its layer mix."""
     d = json.loads(json.dumps(d))
     text = d.get("text_config", d)
-    n = text["num_hidden_layers"]
+    count = "num_hidden_layers" if "num_hidden_layers" in text else "n_layers"  # DBRX's name
+    n = text[count]
     keep = fam.keep or list(range(n))[:2]
     def layers(c):
         for key, v in list(c.items()):
@@ -834,7 +1050,7 @@ def shrink(d, fam, extra=None):
             text[key].update(v)
         else:
             text[key] = v
-    text["num_hidden_layers"] = len(keep)
+    text[count] = len(keep)
     for c in (d, text):
         for key, v in TOKEN_IDS.items():
             if key in c:
@@ -940,9 +1156,12 @@ def make_tiny(kind, llama_cpp, out_dir, python, gpu=False):
     stem = os.path.join(out_dir, tiny_stem(kind, gpu))
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:  # Windows keeps mapped GGUFs
         hf = os.path.join(tmp, "hf")
-        model.save_pretrained(hf)
-        with open(os.path.join(hf, "config.json"), "w") as f:
-            json.dump(d, f, indent=1)
+        if fam.save:
+            fam.save(model, hf, d)
+        else:
+            model.save_pretrained(hf)
+            with open(os.path.join(hf, "config.json"), "w") as f:
+                json.dump(d, f, indent=1)
         # The loader first: an f32 conversion must load back to the saved weights.
         convert(llama_cpp, hf, os.path.join(tmp, "f32.gguf"), "f32", python)
         back, _, _ = build_gguf([os.path.join(tmp, "f32.gguf")], hf)
@@ -968,7 +1187,9 @@ def loader_error(want, got, fam, cfg):
             continue
         path, _, part = name.rpartition(".")
         box = got.get_submodule(path)
-        if type(box).__name__ == "LazyRows":
+        if hasattr(box, "full"):
+            x = box.full(part)
+        elif type(box).__name__ == "LazyRows":
             x = torch.from_numpy(np.array(box.rows(np.arange(p.shape[0])), dtype=np.float32))
         elif name in have:
             x = have[name]

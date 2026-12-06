@@ -1,0 +1,33 @@
+Fetching 15 files:   0%|          | 0/15 [00:00<?, ?it/s]Downloading 'model-00002-of-000004.safetensors' to 'models/t49/v2lite-src/.cache/huggingface/download/y9zqDaN0fHQaKFOtvP33BCl4bWM=.b0bd088feada0af954614da3a5b179c4d4d5d8bb2482ec83194d101f3fe91796.incomplete'
+Downloading '.gitattributes' to 'models/t49/v2lite-src/.cache/huggingface/download/wPaCkH-WbT7GsmxMKKrNZTV4nSM=.a6344aac8c09253b3b630fb776ae94478aa0275b.incomplete'
+Downloading 'configuration_deepseek.py' to 'models/t49/v2lite-src/.cache/huggingface/download/pIEVqpleN_hrQeKAX7nKEfagjWQ=.82e0f5d9d33620a66e328fdeae0b8dc12e2cff7c.incomplete'
+Downloading 'README.md' to 'models/t49/v2lite-src/.cache/huggingface/download/Xn7B-BWUGOee2Y6hCZtEhtFu4BE=.70003f900a116afa00e10e7b292e365a8934b90e.incomplete'
+Downloading 'generation_config.json' to 'models/t49/v2lite-src/.cache/huggingface/download/3EVKVggOldJcKSsGjSdoUCN1AyQ=.458e1d985ba3fbaaf62a4d1a9dd6ff795a451f7e.incomplete'
+Download complete. Moving file to models/t49/v2lite-src/.gitattributes
+Downloading 'LICENSE' to 'models/t49/v2lite-src/.cache/huggingface/download/DhCjcNQuMpl4FL346qr3tvNUCgY=.ac09290cb2947183ab7f19d7477511dad3600a7a.incomplete'
+Download complete. Moving file to models/t49/v2lite-src/configuration_deepseek.py
+Downloading 'config.json' to 'models/t49/v2lite-src/.cache/huggingface/download/8_PA_wEVGiVa2goH2H4KQOQpvVY=.a1aa8126bbf462cbec8fcc79e8c98d8d87f5c7ed.incomplete'
+Downloading 'model-00001-of-000004.safetensors' to 'models/t49/v2lite-src/.cache/huggingface/download/Tx4NS7Hlro84oRB-mnQoGEdsK2c=.a314b79a30810b1038f9db08345178e16fb5742aa266c4a3dc05054c59800082.incomplete'
+Download complete. Moving file to models/t49/v2lite-src/README.md
+Download complete. Moving file to models/t49/v2lite-src/generation_config.json
+Download complete. Moving file to models/t49/v2lite-src/LICENSE
+Download complete. Moving file to models/t49/v2lite-src/config.json
+Downloading 'model-00004-of-000004.safetensors' to 'models/t49/v2lite-src/.cache/huggingface/download/HnjJYkg1QNVT96zMedzirlfa6hg=.304499be0ea06bf8a3937d7a3cc515bc3738dbd288bdd0bbc1b2d3560fce4930.incomplete'
+Downloading 'model-00003-of-000004.safetensors' to 'models/t49/v2lite-src/.cache/huggingface/download/-vnMNSrYjdleg1_1xQLHx9ZH1FY=.d31b192e488f0b3a04e007d842c3c9ba5783d944cb1cc27402fe8b8bb837c490.incomplete'
+Downloading 'modeling_deepseek.py' to 'models/t49/v2lite-src/.cache/huggingface/download/kAYa7O70EaZr91jJorqOUT34NwE=.847a458bedcc8df352b1a89315b8e400b9bc6030.incomplete'
+Downloading 'model.safetensors.index.json' to 'models/t49/v2lite-src/.cache/huggingface/download/yVzAsSxRSINSz-tQbpx-TLpfkLU=.5a821356160292c668d01f8e7fdf9abba4a7b72d.incomplete'
+Downloading 'tokenizer.json' to 'models/t49/v2lite-src/.cache/huggingface/download/HgM_lKo9sdSCfRtVg7MMFS7EKqo=.8b284e5afe1730e31c97ed5c3bdf240adbd15c86.incomplete'
+Downloading 'tokenization_deepseek_fast.py' to 'models/t49/v2lite-src/.cache/huggingface/download/0Bs44-3ncAiCxB5lABN9Cn9kLyo=.d24377191dd00e80c44f22e31dc15272258a22de.incomplete'
+Download complete. Moving file to models/t49/v2lite-src/modeling_deepseek.py
+Download complete. Moving file to models/t49/v2lite-src/model.safetensors.index.json
+Fetching 15 files:  53%|█████▎    | 8/15 [00:00<00:00, 21.37it/s]Download complete. Moving file to models/t49/v2lite-src/tokenization_deepseek_fast.py
+Downloading 'tokenizer_config.json' to 'models/t49/v2lite-src/.cache/huggingface/download/vzaExXFZNBay89bvlQv-ZcI6BTg=.685b4b63ad1aedad8f98824ab21d2ff422d9e1b1.incomplete'
+Download complete. Moving file to models/t49/v2lite-src/tokenizer_config.json
+Download complete. Moving file to models/t49/v2lite-src/tokenizer.json
+Fetching 15 files:  73%|███████▎  | 11/15 [00:20<00:07,  1.82s/it]Download complete. Moving file to models/t49/v2lite-src/model-00004-of-000004.safetensors
+Fetching 15 files:  80%|████████  | 12/15 [02:09<00:32, 10.77s/it]Download complete. Moving file to models/t49/v2lite-src/model-00001-of-000004.safetensors
+Fetching 15 files:  87%|████████▋ | 13/15 [03:46<00:34, 17.45s/it]Download complete. Moving file to models/t49/v2lite-src/model-00003-of-000004.safetensors
+Fetching 15 files:  93%|█████████▎| 14/15 [04:24<00:18, 18.92s/it]Download complete. Moving file to models/t49/v2lite-src/model-00002-of-000004.safetensors
+Fetching 15 files: 100%|██████████| 15/15 [04:24<00:00, 17.66s/it]Fetching 15 files: 100%|██████████| 15/15 [04:24<00:00, 17.66s/it]
+/home/admin/lukehinojosa/models/t49/v2lite-src
+DL_EXIT=0

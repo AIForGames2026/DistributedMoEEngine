@@ -1,0 +1,7 @@
+load: non-expert weights and 1664 of 1664 experts held, 16.70 GB in 3.59 s, expert CRC32C OK
+gpu: NVIDIA GB10 (compute 12.1), weights used in place (shared memory) (16.70 GB in 0.43 s)
+local: OpenAI-compatible API at http://127.0.0.1:8094/v1 (model "DeepSeek-V2-Lite-Chat-Q8_0", prompts from the model's chat template, context 8192 tokens, reusing shared prompt prefixes)
+local: chat page with the live diagram at http://127.0.0.1:8094/
+local: request 1: 24 prompt tokens (0 reused), 79 generated in 3.47 s, first token 227 ms, 24.1 tokens/s decoding, finish stop
+local: request 2: 128 prompt tokens (24 reused), 102 generated in 4.71 s, first token 407 ms, 23.5 tokens/s decoding, finish stop
+local: request 3: 249 prompt tokens (128 reused), 30 generated in 1.68 s, first token 436 ms, 23.4 tokens/s decoding, finish stop

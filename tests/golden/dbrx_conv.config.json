@@ -1,0 +1,33 @@
+{
+ "architectures": [
+  "DbrxForCausalLM"
+ ],
+ "attn_config": {
+  "clip_qkv": 1.0,
+  "kv_n_heads": 2,
+  "rope_theta": 500000
+ },
+ "d_model": 64,
+ "emb_pdrop": 0.0,
+ "ffn_config": {
+  "ffn_hidden_size": 32,
+  "moe_jitter_eps": 0,
+  "moe_loss_weight": 0.05,
+  "moe_normalize_expert_weights": 1,
+  "moe_num_experts": 8,
+  "moe_top_k": 2
+ },
+ "initializer_range": 0.02,
+ "max_seq_len": 64,
+ "model_type": "dbrx",
+ "n_heads": 4,
+ "n_layers": 2,
+ "output_router_logits": false,
+ "resid_pdrop": 0.0,
+ "router_aux_loss_coef": 0.05,
+ "tie_word_embeddings": false,
+ "torch_dtype": "bfloat16",
+ "transformers_version": "4.38.0",
+ "use_cache": true,
+ "vocab_size": 256
+}

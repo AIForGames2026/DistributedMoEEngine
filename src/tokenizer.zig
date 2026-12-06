@@ -43,7 +43,9 @@ const regex = @import("regex.zig");
 pub const Pattern = enum { gpt2, qwen2, qwen35, glm4, deepseek_v3, gpt4o, kimi_k2, regex, none };
 
 /// When SentencePiece puts U+2581 in front of the text: never, only at its start, or before every piece between added tokens.
-pub const Prepend = enum { never, first, always };
+/// `every` is the older Llama normalizer's (Phi-3.5-MoE): before every piece, even one that starts with a space.
+/// `start` is LlamaTokenizer's with legacy off (Arctic): only at the start, even before a space.
+pub const Prepend = enum { never, first, always, every, start };
 
 /// One pre-tokenizer: its `tokenizer.ggml.pre` name, its regexes as Hugging Face applies them
 /// (in turn, each splitting the pieces the last made), the hand-written splitter that matches
@@ -78,6 +80,16 @@ const tekken_regex = "[^\\r\\n\\p{L}\\p{N}]?[\\p{Lu}\\p{Lt}\\p{Lm}\\p{Lo}\\p{M}]
     "[^\\r\\n\\p{L}\\p{N}]?[\\p{Lu}\\p{Lt}\\p{Lm}\\p{Lo}\\p{M}]+[\\p{Ll}\\p{Lm}\\p{Lo}\\p{M}]*|" ++
     "\\p{N}| ?[^\\s\\p{L}\\p{N}]+[\\r\\n/]*|\\s*[\\r\\n]+|\\s+(?!\\S)|\\s+";
 
+// TASK-49: DeepSeek V2's splits; its tokenizer.json takes digits one by one, where llama.cpp's row takes runs.
+const deepseek_llm_regexes = [_][]const u8{
+    "[\r\n]",
+    "\\s?[A-Za-zµÀ-ÖØ-öø-ƺƼ-ƿǄ-ʓʕ-ʯͰ-ͳͶͷͻ-ͽͿΆΈ-ΊΌΎ-ΡΣ-ϵϷ-ҁҊ-ԯԱ-ՖႠ-ჅᎠ-Ᏽᏸ-ᏽᲐ-ᲺᲽ-Ჿᴀ-ᴫᵫ-ᵷᵹ-ᶚḀ-ἕἘ-Ἕἠ-ὅὈ-Ὅὐ-ὗὙὛὝὟ-ώᾀ-ᾴᾶ-ᾼιῂ-ῄῆ-ῌῐ-ΐῖ-Ίῠ-Ῥῲ-ῴῶ-ῼℂℇℊ-ℓℕℙ-ℝℤΩℨK-ℭℯ-ℴℹℼ-ℿⅅ-ⅉⅎↃↄⰀ-ⱻⱾ-ⳤⳫ-ⳮⳲⳳꙀ-ꙭꚀ-ꚛꜢ-ꝯꝱ-ꞇꞋ-ꞎꭰ-ꮿﬀ-ﬆﬓ-ﬗＡ-Ｚａ-ｚ𐐀-𐑏𐒰-𐓓𐓘-𐓻𐲀-𐲲𐳀-𐳲𑢠-𑣟𞤀-𞥃]+",
+    "\\s?[!-/:-~！-／：-～‘-‟　-。]+",
+    "\\s+$",
+    "[一-龥ࠀ-一가-퟿]+",
+    "\\p{N}",
+};
+
 const pres = [_]Pre{
     .{ .name = "olmo", .regexes = &.{gpt2_regex}, .pattern = .gpt2, .nfc = true },
     .{ .name = "qwen2", .regexes = &.{qwen2_regex}, .pattern = .qwen2, .nfc = true },
@@ -90,6 +102,10 @@ const pres = [_]Pre{
     .{ .name = "hunyuan", .regexes = &.{qwen2_regex}, .pattern = .qwen2, .ignore_merges = true },
     .{ .name = "minimax-m2", .regexes = &.{gpt4o_regex}, .pattern = .gpt4o, .nfc = true },
     .{ .name = "tekken", .regexes = &.{tekken_regex}, .ignore_merges = true },
+    .{ .name = "refact", .regexes = &.{gpt2_regex}, .pattern = .gpt2 },
+    .{ .name = "deepseek-llm", .regexes = &deepseek_llm_regexes },
+    // DBRX's pattern is OpenAI's cl100k, the same as GLM-4's, but its merges are kept.
+    .{ .name = "dbrx", .regexes = &.{glm4_regex}, .pattern = .glm4 },
 };
 
 fn preOf(name: []const u8) ?*const Pre {
@@ -132,7 +148,8 @@ fn compileAll(a: std.mem.Allocator, srcs: []const []const u8) Error![]const rege
 
 pub const Error = error{ UnsupportedTokenizer, BadTokenizer, InvalidUtf8, OutOfMemory };
 
-const Added = struct { id: u32, text: []const u8, normalized: bool };
+/// `lstrip` and `rstrip` take the whitespace before or after the token with it (TASK-49, Phi-3.5-MoE).
+const Added = struct { id: u32, text: []const u8, normalized: bool, lstrip: bool = false, rstrip: bool = false };
 const Merge = struct { rank: u32, id: u32 };
 
 const qwen2_regex = "(?i:'s|'t|'re|'ve|'m|'ll|'d)|[^\\r\\n\\p{L}\\p{N}]?\\p{L}+|\\p{N}| ?[^\\s\\p{L}\\p{N}]+[\\r\\n]*|\\s*[\\r\\n]+|\\s+(?!\\S)|\\s+";
@@ -369,14 +386,28 @@ pub const Tokenizer = struct {
         }
 
         const scheme = h.getString("tokenizer.ggml.metaspace.prepend_scheme") orelse "first";
+        const arch = h.getString("general.architecture") orelse "";
         const prepend: Prepend = if (h.getBool("tokenizer.ggml.add_space_prefix") == false)
             .never
+        else if (std.mem.eql(u8, arch, "phimoe") or std.mem.eql(u8, arch, "grok"))
+            .every // a GGUF does not record which rule, so the family names it
+        else if (std.mem.eql(u8, arch, "arctic"))
+            .start
         else if (std.mem.eql(u8, scheme, "always"))
             .always
         else if (std.mem.eql(u8, scheme, "never"))
             .never
         else
             .first;
+        if (std.mem.eql(u8, arch, "phimoe"))
+        {
+            // Phi-3's control tokens take the whitespace after them; a GGUF does not record it, so this is llama.cpp's rule.
+            for (added.items) |*t|
+            {
+                const plain = std.mem.eql(u8, t.text, "<unk>") or std.mem.eql(u8, t.text, "<s>") or std.mem.eql(u8, t.text, "<|endoftext|>");
+                t.rstrip = !plain;
+            }
+        }
         const common = try Common.read(a, h);
         var tok: Tokenizer = .{
             .arena = arena,
@@ -407,11 +438,13 @@ pub const Tokenizer = struct {
         var nfc = false;
         if (root.get("normalizer")) |n|
         {
-            if (n != .null and !std.mem.eql(u8, typeOf(n) orelse "", "NFC"))
+            // An empty Sequence (DeepSeek V3.2's) is no normalizer.
+            const none = n == .null or (std.mem.eql(u8, typeOf(n) orelse "", "Sequence") and listLen(n, "normalizers") == 0);
+            if (!none and !std.mem.eql(u8, typeOf(n) orelse "", "NFC"))
             {
                 return error.UnsupportedTokenizer;
             }
-            nfc = n != .null;
+            nfc = !none;
         }
         const pre = try jsonPattern(gpa, root.get("pre_tokenizer") orelse return error.UnsupportedTokenizer) orelse return error.UnsupportedTokenizer;
         defer gpa.free(pre.regexes);
@@ -448,18 +481,17 @@ pub const Tokenizer = struct {
             };
             const normalized = asBool(o.get("normalized")) orelse false;
             const special = asBool(o.get("special")) orelse false;
-            for ([_][]const u8{ "lstrip", "rstrip", "single_word" }) |flag|
+            if (asBool(o.get("single_word")) orelse false)
             {
-                if (asBool(o.get(flag)) orelse false)
-                {
-                    return error.UnsupportedTokenizer;
-                }
+                return error.UnsupportedTokenizer;
             }
             if (id < b.vocab.items.len)
             {
                 b.vocab.items[id] = null;
             }
             try b.addAdded(id, try a.dupe(u8, text), normalized, special);
+            b.added.items[b.added.items.len - 1].lstrip = asBool(o.get("lstrip")) orelse false;
+            b.added.items[b.added.items.len - 1].rstrip = asBool(o.get("rstrip")) orelse false;
         }
 
         try b.indexVocab();
@@ -546,7 +578,7 @@ pub const Tokenizer = struct {
         while (pos < text.len)
         {
             const m = self.findAdded(text, pos, false);
-            const end = if (m) |x| x.start else text.len;
+            const end = if (m) |x| (if (x.lstrip) spaceBefore(text, pos, x.start) else x.start) else text.len;
             if (end > pos)
             {
                 norm.clearRetainingCapacity();
@@ -562,12 +594,12 @@ pub const Tokenizer = struct {
                 while (npos < norm.items.len)
                 {
                     const nm = self.findAdded(norm.items, npos, true);
-                    const nend = if (nm) |x| x.start else norm.items.len;
+                    const nend = if (nm) |x| (if (x.lstrip) spaceBefore(norm.items, npos, x.start) else x.start) else norm.items.len;
                     try self.encodePlain(gpa, norm.items[npos..nend], pos == 0 and npos == 0, &s, out);
                     if (nm) |x|
                     {
                         try out.append(gpa, x.id);
-                        npos = x.start + x.len;
+                        npos = if (x.rstrip) spaceAfter(norm.items, x.start + x.len) else x.start + x.len;
                     }
                     else
                     {
@@ -578,7 +610,7 @@ pub const Tokenizer = struct {
             if (m) |x|
             {
                 try out.append(gpa, x.id);
-                pos = x.start + x.len;
+                pos = if (x.rstrip) spaceAfter(text, x.start + x.len) else x.start + x.len;
             }
             else
             {
@@ -587,7 +619,7 @@ pub const Tokenizer = struct {
         }
     }
 
-    const Found = struct { start: usize, len: usize, id: u32 };
+    const Found = struct { start: usize, len: usize, id: u32, lstrip: bool = false, rstrip: bool = false };
 
     /// Leftmost-longest added token at or after `from` with the given flag.
     fn findAdded(self: *const Tokenizer, text: []const u8, from: usize, normalized: bool) ?Found {
@@ -602,7 +634,7 @@ pub const Tokenizer = struct {
                 }
                 if (std.mem.startsWith(u8, text[start..], t.text) and (best == null or t.text.len > best.?.len))
                 {
-                    best = .{ .start = start, .len = t.text.len, .id = t.id };
+                    best = .{ .start = start, .len = t.text.len, .id = t.id, .lstrip = t.lstrip, .rstrip = t.rstrip };
                 }
             }
             if (best != null)
@@ -642,7 +674,15 @@ pub const Tokenizer = struct {
         s.ids.clearRetainingCapacity();
         for (word) |byte|
         {
-            try s.ids.append(gpa, self.byte_ids[byte]);
+            // A byte the vocabulary lacks is dropped, as Hugging Face drops it with no unknown token.
+            if (self.byte_ids[byte] != std.math.maxInt(u32))
+            {
+                try s.ids.append(gpa, self.byte_ids[byte]);
+            }
+        }
+        if (s.ids.items.len == 0)
+        {
+            return;
         }
         try self.merge(gpa, s, out);
     }
@@ -653,7 +693,7 @@ pub const Tokenizer = struct {
         const space = "\u{2581}";
         s.word.clearRetainingCapacity();
         const lead = text[0] == ' ' or std.mem.startsWith(u8, text, space);
-        if (!lead and (self.prepend == .always or (self.prepend == .first and first)))
+        if (self.prepend == .every or (self.prepend == .start and first) or (!lead and (self.prepend == .always or (self.prepend == .first and first))))
         {
             try s.word.appendSlice(gpa, space);
         }
@@ -1487,9 +1527,8 @@ const Builder = struct {
         {
             var enc: [4]u8 = undefined;
             const len = std.unicode.utf8Encode(byte_chars[byte], &enc) catch unreachable;
-            // Bytes that never occur in UTF-8 may be missing; encode only takes valid UTF-8.
-            id.* = self.by_text.get(enc[0..len]) orelse
-                if (byte == 0xC0 or byte == 0xC1 or byte >= 0xF5) std.math.maxInt(u32) else return error.BadTokenizer;
+            // A byte may be missing: Granite's vocabulary lacks some lead bytes of rare characters.
+            id.* = self.by_text.get(enc[0..len]) orelse std.math.maxInt(u32);
         }
         var whole: std.StringHashMapUnmanaged(u32) = .empty;
         if (self.ignore_merges)
@@ -1659,6 +1698,49 @@ pub fn decode(gpa: std.mem.Allocator, tok: *const Tokenizer, ids: []const u32, o
 fn asObject(v: std.json.Value) ?std.json.ObjectMap {
     return switch (v) {
         .object => |o| o,
+        else => null,
+    };
+}
+
+/// The end of the whitespace that starts at `i`.
+fn spaceAfter(text: []const u8, i: usize) usize {
+    var j = i;
+    var view = std.unicode.Utf8View.initUnchecked(text[i..]).iterator();
+    while (view.nextCodepointSlice()) |c|
+    {
+        if (!unicode.isSpace(std.unicode.utf8Decode(c) catch break))
+        {
+            break;
+        }
+        j += c.len;
+    }
+    return j;
+}
+
+/// The start of the whitespace that ends at `i`, no earlier than `lo`.
+fn spaceBefore(text: []const u8, lo: usize, i: usize) usize {
+    var j = i;
+    while (j > lo)
+    {
+        var k = j - 1;
+        while (k > lo and (text[k] & 0xC0) == 0x80)
+        {
+            k -= 1;
+        }
+        if (!unicode.isSpace(std.unicode.utf8Decode(text[k..j]) catch break))
+        {
+            break;
+        }
+        j = k;
+    }
+    return j;
+}
+
+/// The length of the list under `key` in object `v`, or null if there is none.
+fn listLen(v: std.json.Value, key: []const u8) ?usize {
+    const o = asObject(v) orelse return null;
+    return switch (o.get(key) orelse return null) {
+        .array => |xs| xs.items.len,
         else => null,
     };
 }
@@ -2023,6 +2105,36 @@ test "BPE merges by rank, leftmost first, and splits out added tokens" {
     defer text.deinit(gpa);
     try decode(gpa, &tok, ids.items, &text);
     try std.testing.expectEqualStrings("aaab a<|end|>b  a", text.items);
+}
+
+test "added tokens with lstrip or rstrip take the whitespace beside them" {
+    const gpa = std.testing.allocator;
+    var json: std.ArrayList(u8) = .empty;
+    defer json.deinit(gpa);
+    try json.appendSlice(gpa,
+        \\{"normalizer": null,
+        \\ "pre_tokenizer": {"type": "ByteLevel", "add_prefix_space": false, "use_regex": true},
+        \\ "added_tokens": [{"id": 256, "content": "<|l|>", "lstrip": true, "normalized": false, "special": true},
+        \\                  {"id": 257, "content": "<|r|>", "rstrip": true, "normalized": false, "special": true}],
+        \\ "model": {"type": "BPE", "merges": [], "vocab": {"xx": 258
+    );
+    for (byte_chars, 0..) |cp, b|
+    {
+        var enc: [4]u8 = undefined;
+        const n = try std.unicode.utf8Encode(cp, &enc);
+        const esc = if (cp == '"' or cp == '\\') "\\" else "";
+        const line = try std.fmt.allocPrint(gpa, ", \"{s}{s}\": {d}", .{ esc, enc[0..n], b });
+        defer gpa.free(line);
+        try json.appendSlice(gpa, line);
+    }
+    try json.appendSlice(gpa, "}}}");
+
+    var tok = try Tokenizer.fromJson(gpa, json.items);
+    defer tok.deinit();
+    var ids: std.ArrayList(u32) = .empty;
+    defer ids.deinit(gpa);
+    try tok.encode(gpa, "a <|l|> \n<|r|>  \nb", &ids);
+    try std.testing.expectEqualSlices(u32, &.{ 'a', 256, ' ', '\n', 257, 'b' }, ids.items);
 }
 
 test "streaming decode holds back split characters" {

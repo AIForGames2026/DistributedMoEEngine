@@ -1,0 +1,48 @@
+INFO:hf-to-gguf:Loading model: arctic
+WARNING:hf-to-gguf:Failed to load model config from models/t49/tok/arctic: The repository models/t49/tok/arctic contains custom code which must be executed to correctly load the model. You can inspect the repository content at /home/admin/lukehinojosa/models/t49/tok/arctic .
+ You can inspect the repository content at https://hf.co/models/t49/tok/arctic.
+Please pass the argument `trust_remote_code=True` to allow custom code to be run.
+WARNING:hf-to-gguf:Trying to load config.json instead
+INFO:hf-to-gguf:Model architecture: ArcticForCausalLM
+WARNING:hf-to-gguf:Failed to load model config from models/t49/tok/arctic: The repository models/t49/tok/arctic contains custom code which must be executed to correctly load the model. You can inspect the repository content at /home/admin/lukehinojosa/models/t49/tok/arctic .
+ You can inspect the repository content at https://hf.co/models/t49/tok/arctic.
+Please pass the argument `trust_remote_code=True` to allow custom code to be run.
+WARNING:hf-to-gguf:Trying to load config.json instead
+INFO:hf-to-gguf:heuristics unable to detect tensor dtype, defaulting to --outtype f16
+INFO:gguf.gguf_writer:gguf: This GGUF file is for Little Endian only
+INFO:hf-to-gguf:Exporting model vocab...
+INFO:hf-to-gguf:Set meta model
+INFO:hf-to-gguf:Set model parameters
+INFO:hf-to-gguf:gguf: context length = 4096
+INFO:hf-to-gguf:gguf: embedding length = 7168
+INFO:hf-to-gguf:gguf: feed forward length = 4864
+INFO:hf-to-gguf:gguf: head count = 56
+INFO:hf-to-gguf:gguf: key-value head count = 8
+INFO:hf-to-gguf:gguf: rope theta = 10000
+INFO:hf-to-gguf:gguf: rms norm epsilon = 1e-05
+INFO:hf-to-gguf:gguf: expert count = 128
+INFO:hf-to-gguf:gguf: experts used count = 2
+INFO:hf-to-gguf:gguf: file type = 1
+INFO:hf-to-gguf:Set model quantization version
+INFO:hf-to-gguf:Set model tokenizer
+INFO:hf-to-gguf:Setting added token 0 to '<unk>' (type: 2, score: 0.00)
+INFO:hf-to-gguf:Setting added token 1 to '<s>' (type: 3, score: 0.00)
+INFO:hf-to-gguf:Setting added token 2 to '</s>' (type: 3, score: 0.00)
+INFO:hf-to-gguf:Setting added token 31998 to '<|im_start|>' (type: 3, score: 0.00)
+INFO:hf-to-gguf:Setting added token 31999 to '<|im_end|>' (type: 3, score: 0.00)
+WARNING:gguf.vocab:Unknown separator token '<s>' in TemplateProcessing<pair>
+INFO:gguf.vocab:Setting special token type bos to 31998
+INFO:gguf.vocab:Setting special token type eos to 31999
+INFO:gguf.vocab:Setting special token type unk to 0
+WARNING:gguf.vocab:No handler for special token type cls with id 1 - skipping
+INFO:gguf.vocab:Setting add_bos_token to True
+INFO:gguf.vocab:Setting add_sep_token to False
+INFO:gguf.vocab:Setting add_eos_token to False
+INFO:gguf.vocab:Setting chat_template to {% for message in messages %}{{'<|im_start|>' + message['role'] + '
+' + message['content'] + '<|im_end|>' + '
+'}}{% endfor %}{% if add_generation_prompt %}{{ '<|im_start|>assistant
+' }}{% endif %}
+INFO:gguf.vocab:Setting clean_spaces to False
+INFO:gguf.gguf_writer:Writing the following files:
+INFO:gguf.gguf_writer:models/t49/tok/arctic/vocab.gguf: n_tensors = 0, total_size = negligible - metadata only
+INFO:hf-to-gguf:Model vocab successfully exported to models/t49/tok/arctic/vocab.gguf

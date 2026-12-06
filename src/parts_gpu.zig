@@ -40,6 +40,13 @@ const models = .{
     .{ "ernie4_5_moe_conv", Need{} },
     .{ "mistral4_conv", Need{} },
     .{ "bailing_moe_v2_conv", Need{} },
+    .{ "granitemoe_conv", Need{} },
+    .{ "dbrx_conv", Need{} },
+    .{ "phimoe_conv", Need{} },
+    .{ "grok-1_conv", Need{ .experts = false } },
+    .{ "arctic_conv", Need{} },
+    .{ "deepseek_v2_conv", Need{} },
+    .{ "deepseek_v32_conv", Need{} },
 };
 
 const Hooks = struct {

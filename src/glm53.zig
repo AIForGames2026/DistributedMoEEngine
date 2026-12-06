@@ -39,7 +39,7 @@ fn sigmoid(x: f32) f32
     return 1.0 / (1.0 + @exp(-x));
 }
 
-fn tokenThreads(n: usize) usize
+pub fn tokenThreads(n: usize) usize
 {
     return if (n >= olmoe.parallel_tokens) olmoe.cpuThreads() else 1;
 }
@@ -1011,7 +1011,7 @@ const Norm = struct {
 };
 
 /// LayerNorm with weight and bias, as torch's (biased variance), in place.
-fn layerNorm(x: []f32, w: []const f32, bias: []const f32, eps: f32) void
+pub fn layerNorm(x: []f32, w: []const f32, bias: []const f32, eps: f32) void
 {
     var mean: f32 = 0;
     for (x) |v|
@@ -1123,7 +1123,7 @@ pub fn mla(b: *const Buffers, cfg: Config, w: Mla, cache: *olmoe.KvCache, ai: us
 }
 
 /// Room for one token's chosen positions: the best pools plus an unfinished one.
-fn choiceStride(cfg: Config) usize
+pub fn choiceStride(cfg: Config) usize
 {
     return (cfg.dsaTop() + 1) * cfg.dsa_pool;
 }
@@ -1141,7 +1141,7 @@ fn headGroup(heads: usize) usize
 
 /// DSA's choice of positions for tokens `first` to `end`: every position while the prompt is
 /// within the budget, else the best pools plus the unfinished tail.
-const Choose = struct {
+pub const Choose = struct {
     cfg: Config,
     iq: []const f32,
     iw: []const f32,
@@ -1151,7 +1151,7 @@ const Choose = struct {
     count: []u32,
     kept: []i32,
 
-    fn run(self: @This(), first: usize, end: usize) void
+    pub fn run(self: @This(), first: usize, end: usize) void
     {
         self.runOrFail(first, end) catch @panic("out of memory in DSA selection");
     }

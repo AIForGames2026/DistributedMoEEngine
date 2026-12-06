@@ -1,0 +1,7 @@
+error: UnsupportedTokenizer
+
+MISMATCH (golden) 'The capital of France is'
+  at token 0: engine []
+             hf     [422, 4073, 359, 5827, 391]
+  hf tokens ['▁The', '▁capital', '▁of', '▁France', '▁is']
+534/535 texts identical (5 tokens); decode round trip FAILED

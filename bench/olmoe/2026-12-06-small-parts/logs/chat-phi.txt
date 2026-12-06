@@ -1,0 +1,14 @@
+> In two or three sentences, what is a mixture-of-experts language model?
+A mixture-of-experts language model is an approach in natural language processing that combines the outputs of multiple specialized models, or "experts," each trained for specific tasks or domains, to improve overall performance and adaptability. This architecture allows the system to dynamically al
+  (200 tokens, first token 217 ms, 30.7 tokens/s, finish length)
+
+> Why does it matter which machine each expert lives on when the model is split across computers?
+When a mixture-of-experts language model is split across computers, assigning each expert to a specific machine matters for several reasons:
+
+1. **Resource optimization**: By distributing the experts across different machines, you can optimize the use of available computational resources. Each machi
+  (200 tokens, first token 483 ms, 29.9 tokens/s, finish length)
+
+> Give me a one-line summary of what we discussed.
+A mixture-of-experts language model is a specialized natural language processing approach that combines multiple experts, each trained for specific tasks or domains, to improve performance and adaptability, with the distribution of these experts across computers enhancing resource optimization, para
+  (107 tokens, first token 178 ms, 29.9 tokens/s, finish stop)
+

@@ -1,0 +1,29 @@
+Fetching 13 files:   0%|          | 0/13 [00:00<?, ?it/s]Downloading 'model-00002-of-00002.safetensors' to 'models/t49/granite-src/.cache/huggingface/download/Dr_lZJDwE1cnGAQMwA77jJEQIk8=.065160c51d07aa9614aad8e5f6e43ac5fdbfa0320dec47cf0a0c0f0a0d3cc17c.incomplete'
+Downloading 'added_tokens.json' to 'models/t49/granite-src/.cache/huggingface/download/SeqzFlf9ZNZ3or_wZAOIdsM3Yxw=.183eb810668f005a1ed0e0c8be060e5f47c23f2f.incomplete'
+Downloading 'model-00001-of-00002.safetensors' to 'models/t49/granite-src/.cache/huggingface/download/aoe4E07IMh7reFyUkVoVk040mQk=.c4467e3124323e483c31ef2ab8afed70d2734bdb2bb03a5b05da4d4a529735b1.incomplete'
+Downloading 'generation_config.json' to 'models/t49/granite-src/.cache/huggingface/download/3EVKVggOldJcKSsGjSdoUCN1AyQ=.0e7ca8f1a4cf587858c703b962bf0730b90ce699.incomplete'
+Download complete. Moving file to models/t49/granite-src/added_tokens.json
+Download complete. Moving file to models/t49/granite-src/generation_config.json
+Downloading 'merges.txt' to 'models/t49/granite-src/.cache/huggingface/download/PtHk0z_I45atnj23IIRhTExwT3w=.f8479fb696fe07332c55300a6accf8cc191acc6a.incomplete'
+Downloading '.gitattributes' to 'models/t49/granite-src/.cache/huggingface/download/wPaCkH-WbT7GsmxMKKrNZTV4nSM=.a6344aac8c09253b3b630fb776ae94478aa0275b.incomplete'
+Downloading 'README.md' to 'models/t49/granite-src/.cache/huggingface/download/Xn7B-BWUGOee2Y6hCZtEhtFu4BE=.331f7a6eaa868c84bee5d04cd02a5ef09d825e8a.incomplete'
+Download complete. Moving file to models/t49/granite-src/.gitattributes
+Downloading 'model.safetensors.index.json' to 'models/t49/granite-src/.cache/huggingface/download/yVzAsSxRSINSz-tQbpx-TLpfkLU=.57dbf1869f50e0b006438dd0cecefd282232a891.incomplete'
+Downloading 'config.json' to 'models/t49/granite-src/.cache/huggingface/download/8_PA_wEVGiVa2goH2H4KQOQpvVY=.7970ef3c4e0455ce78d2dfd75852b7b9049b09bf.incomplete'
+Downloading 'special_tokens_map.json' to 'models/t49/granite-src/.cache/huggingface/download/ahkChHUJFxEmOdq5GDFEmerRzCY=.386500a5040da66c6db3d8b9c44ccd1ee202c744.incomplete'
+Download complete. Moving file to models/t49/granite-src/README.md
+Download complete. Moving file to models/t49/granite-src/model.safetensors.index.json
+Download complete. Moving file to models/t49/granite-src/config.json
+Download complete. Moving file to models/t49/granite-src/special_tokens_map.json
+Download complete. Moving file to models/t49/granite-src/merges.txt
+Fetching 13 files:  62%|██████▏   | 8/13 [00:00<00:00, 24.60it/s]Downloading 'tokenizer.json' to 'models/t49/granite-src/.cache/huggingface/download/HgM_lKo9sdSCfRtVg7MMFS7EKqo=.11f3f2c66235d30bc9bf04ad7e1b4a19d80e84da.incomplete'
+Downloading 'tokenizer_config.json' to 'models/t49/granite-src/.cache/huggingface/download/vzaExXFZNBay89bvlQv-ZcI6BTg=.3e1e4c1b08817b77f3010e7aab1b87ad645e6a42.incomplete'
+Downloading 'vocab.json' to 'models/t49/granite-src/.cache/huggingface/download/j3m-Hy6QvBddw8RXA1uSWl1AJ0c=.0a11f2016e660fd490f7bf168e6d1f9c86a8f744.incomplete'
+Download complete. Moving file to models/t49/granite-src/tokenizer_config.json
+Download complete. Moving file to models/t49/granite-src/tokenizer.json
+Download complete. Moving file to models/t49/granite-src/vocab.json
+Fetching 13 files:  85%|████████▍ | 11/13 [00:20<00:03,  1.82s/it]Download complete. Moving file to models/t49/granite-src/model-00002-of-00002.safetensors
+Fetching 13 files:  92%|█████████▏| 12/13 [00:55<00:04,  4.59s/it]Download complete. Moving file to models/t49/granite-src/model-00001-of-00002.safetensors
+Fetching 13 files: 100%|██████████| 13/13 [00:56<00:00,  4.33s/it]Fetching 13 files: 100%|██████████| 13/13 [00:56<00:00,  4.33s/it]
+/home/admin/lukehinojosa/models/t49/granite-src
+DL_EXIT=0

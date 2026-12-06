@@ -6,7 +6,9 @@
 //! key and value projections folded in, as llama.cpp does. Routing scores experts
 //! by a sigmoid, chooses by score plus a bias among the best groups of experts, and
 //! scales the chosen scores; the leading layers are dense and the others add shared
-//! experts.
+//! experts. DeepSeek V2 (TASK-49) routes by a softmax, its groups ranked by their best
+//! probability, and DeepSeek V3.2 adds DSA: an indexer scores every earlier token and each
+//! query attends to the best ones (GLM-5.3-Flash's choice with one token per pool).
 const std = @import("std");
 const olmoe = @import("olmoe.zig");
 const glm53 = @import("glm53.zig");
@@ -95,7 +97,9 @@ pub fn config(h: gguf.Header) !Config
         .route_groups_used = g.opt("expert_group_used_count") orelse 1,
         .route_norm = h.getBool(g.key("expert_weights_norm")) orelse false,
     };
-    // llama.cpp's expert_gating_func: 2 for DeepSeek V3's sigmoids, else a softmax (Mistral Large 3).
+    // A multi-token prediction layer (DeepSeek V3.2's files keep it) is left out.
+    cfg.layers -= g.opt("nextn_predict_layers") orelse 0;
+    // llama.cpp's expert_gating_func: 2 for DeepSeek V3's sigmoids, else a softmax (Mistral Large 3, DeepSeek V2).
     cfg.router = if ((g.opt("expert_gating_func") orelse 1) == 2) .sigmoid else .softmax;
     cfg.attn_temp = try g.float("attention.temperature_scale", 0);
     if (cfg.attn_temp != 0)
@@ -117,8 +121,20 @@ pub fn config(h: gguf.Header) !Config
         const m = try g.float("rope.scaling.yarn_log_multiplier", 0) * @log(factor) + 1;
         cfg.attn_scale *= m * m;
     }
-    // A softmax router with group limits (DeepSeek V2's) ranks groups another way, which is not handled.
-    const ok = !(cfg.router == .softmax and cfg.route_groups_used < cfg.route_groups) and cfg.dense_layers < cfg.layers and cfg.shared_ff > 0 and
+    if (std.mem.eql(u8, h.getString("general.architecture").?, "deepseek32"))
+    {
+        // DSA's indexer: every token is a pool of one, and the router's other groups are left out.
+        cfg.dsa_heads = try g.int("attention.indexer.head_count");
+        cfg.dsa_dim = try g.int("attention.indexer.key_length");
+        cfg.dsa_budget = try g.int("attention.indexer.top_k");
+        cfg.dsa_pool = 1;
+        cfg.route_group_inf = true;
+        if (cfg.dsa_heads == 0 or cfg.dsa_heads > glm53.max_dsa_heads or rope > cfg.dsa_dim or cfg.dsa_budget == 0 or cfg.mla_q_rank == 0)
+        {
+            return error.Unsupported;
+        }
+    }
+    const ok = cfg.dense_layers < cfg.layers and cfg.shared_ff > 0 and
         cfg.experts <= max_experts and cfg.route_groups <= max_groups and
         cfg.route_groups > 0 and cfg.experts % cfg.route_groups == 0 and cfg.route_groups_used <= cfg.route_groups and
         cfg.experts / cfg.route_groups >= 2 and cfg.top_k <= 64 and
@@ -144,6 +160,18 @@ pub const Mla = struct {
     k_b: Mat,
     v_b: Mat,
     out: Mat,
+    /// DeepSeek V3.2's DSA indexer.
+    ix: ?Indexer = null,
+};
+
+/// DSA's indexer: query heads from the query latent, one key per token with a LayerNorm,
+/// and each head's weight from the input.
+pub const Indexer = struct {
+    q_b: Mat,
+    k: Mat,
+    k_norm: []f32,
+    k_bias: []f32,
+    w: Mat,
 };
 
 const Tensors = struct {
@@ -245,6 +273,16 @@ pub fn weights(gpa: std.mem.Allocator, h: gguf.Header, cfg: Config, plan: loader
             .up = try t.lmat(i, "ffn_up_shexp.weight", cfg.shared_ff, d),
             .down = try t.lmat(i, "ffn_down_shexp.weight", d, cfg.shared_ff),
         };
+        if (cfg.dsa_heads > 0)
+        {
+            parts.ix = .{
+                .q_b = try t.lmat(i, "indexer.attn_q_b.weight", cfg.dsa_heads * cfg.dsa_dim, cfg.mla_q_rank),
+                .k = try t.lmat(i, "indexer.attn_k.weight", cfg.dsa_dim, d),
+                .k_norm = try t.lflat(i, "indexer.k_norm.weight", cfg.dsa_dim),
+                .k_bias = try t.lflat(i, "indexer.k_norm.bias", cfg.dsa_dim),
+                .w = try t.lmat(i, "indexer.proj.weight", cfg.dsa_heads, d),
+            };
+        }
         if (cfg.mla_q_rank > 0)
         {
             parts.q_a = try t.lmat(i, "attn_q_a.weight", cfg.mla_q_rank, d);
@@ -282,9 +320,16 @@ pub const Buffers = struct {
     att: []f32,
     gather: []f32,
     gather_out: []f32,
+    /// DSA: the indexer's queries, keys and head weights, and each token's chosen positions.
+    iq: []f32,
+    ik: []f32,
+    iw: []f32,
+    pos: []u32,
+    count: []u32,
 
     pub fn init(a: std.mem.Allocator, cfg: Config, n: usize) !Buffers
     {
+        const dsa = cfg.dsa_heads > 0;
         const heads = cfg.heads;
         const kvr = cfg.mla_kv_rank;
         const nope = cfg.mla_k - cfg.rope_dim;
@@ -299,13 +344,18 @@ pub const Buffers = struct {
             .att = try a.alloc(f32, n * heads * cfg.mla_v),
             .gather = try a.alloc(f32, n * @max(nope, kvr)),
             .gather_out = try a.alloc(f32, n * @max(kvr, cfg.mla_v)),
+            .iq = try a.alloc(f32, if (dsa) n * cfg.dsa_heads * cfg.dsa_dim else 0),
+            .ik = try a.alloc(f32, if (dsa) n * cfg.dsa_dim else 0),
+            .iw = try a.alloc(f32, if (dsa) n * cfg.dsa_heads else 0),
+            .pos = try a.alloc(u32, if (dsa) n * glm53.choiceStride(cfg) else 0),
+            .count = try a.alloc(u32, if (dsa) n else 0),
         };
     }
 };
 
 /// One MLA layer on `n` normalized inputs `x` from position `pos0`; each position's
 /// latent and rotated key part go into the cache's layer `li`.
-pub fn mla(b: *const Buffers, cfg: Config, w: Mla, rope: *const olmoe.Rope, cs: []const f32, sn: []const f32, cache: *olmoe.KvCache, li: usize, x: []const f32, n: usize, pos0: usize, out: []f32, scratch: []f32) void
+pub fn mla(b: *const Buffers, cfg: Config, w: Mla, rope: *const olmoe.Rope, cs: []const f32, sn: []const f32, cache: *olmoe.KvCache, li: usize, x: []const f32, n: usize, pos0: usize, out: []f32, kept: []i32, scratch: []f32) void
 {
     const heads = cfg.heads;
     const kvr = cfg.mla_kv_rank;
@@ -364,11 +414,42 @@ pub fn mla(b: *const Buffers, cfg: Config, w: Mla, rope: *const olmoe.Rope, cs: 
             }
         }
     }
+    if (w.ix) |ix|
+    {
+        index(b, cfg, ix, rope, cs, sn, cache, li, x, n, pos0, kept, scratch);
+    }
     const groups = heads / headGroup(heads);
-    pool.parallelFor(olmoe.cpuThreads(), n * groups, Attend{ .cfg = cfg, .q = b.qfull, .rows = cache.keysF32(li), .pos0 = pos0, .lsum = b.lsum }, Attend.run);
+    pool.parallelFor(olmoe.cpuThreads(), n * groups, Attend{ .cfg = cfg, .q = b.qfull, .rows = cache.keysF32(li), .pos0 = pos0, .lsum = b.lsum, .pos = b.pos, .count = b.count }, Attend.run);
     // Each head's weighted latent through its value projection.
     glm53.perHead(w.v_b, heads, cfg.mla_v, b.lsum, n, b.att, b.gather, b.gather_out, scratch);
     w.out.matmul(b.att[0 .. n * heads * cfg.mla_v], n, out, scratch);
+}
+
+/// DeepSeek V3.2's indexer on `n` tokens: their keys go into the cache's layer `li`, and each
+/// token's chosen positions into `b.pos` and `b.count`. The indexer rotates the first rope
+/// dimensions of each head as two halves, where MLA rotates adjacent pairs.
+fn index(b: *const Buffers, cfg: Config, ix: Indexer, rope: *const olmoe.Rope, cs: []const f32, sn: []const f32, cache: *olmoe.KvCache, li: usize, x: []const f32, n: usize, pos0: usize, kept: []i32, scratch: []f32) void
+{
+    const dim = cfg.dsa_dim;
+    const ih = cfg.dsa_heads;
+    const half = rope.half;
+    var halves = rope.*;
+    halves.adjacent = false;
+    ix.q_b.matmul(b.qa[0 .. n * cfg.mla_q_rank], n, b.iq[0 .. n * ih * dim], scratch);
+    const ik = b.ik[0 .. n * dim];
+    ix.k.matmul(x, n, ik, scratch);
+    ix.w.matmul(x, n, b.iw[0 .. n * ih], scratch);
+    for (0..n) |t|
+    {
+        const kt = ik[t * dim ..][0..dim];
+        glm53.layerNorm(kt, ix.k_norm, ix.k_bias, 1e-6);
+        halves.applyAt(kt, 1, dim, cs[t * half ..][0..half], sn[t * half ..][0..half]);
+        halves.applyAt(b.iq[t * ih * dim ..][0 .. ih * dim], ih, dim, cs[t * half ..][0..half], sn[t * half ..][0..half]);
+    }
+    const keys = cache.dsaKeys(li);
+    @memcpy(keys[pos0 * dim ..][0 .. n * dim], ik);
+    // With pools of one token, the pools are the keys themselves.
+    pool.parallelFor(glm53.tokenThreads(n), n, glm53.Choose{ .cfg = cfg, .iq = b.iq, .iw = b.iw, .pools = keys, .pos0 = pos0, .pos = b.pos, .count = b.count, .kept = kept }, glm53.Choose.run);
 }
 
 /// Heads that attend together, reading each cached row once: up to 8.
@@ -390,6 +471,9 @@ const Attend = struct {
     rows: []const f32,
     pos0: usize,
     lsum: []f32,
+    /// With DSA, each token's chosen positions; empty for all of them.
+    pos: []const u32,
+    count: []const u32,
 
     fn run(self: @This(), first: usize, end: usize) void
     {
@@ -402,20 +486,24 @@ const Attend = struct {
         const most = self.pos0 + (end - 1) / groups + 1;
         const scores = std.heap.page_allocator.alloc(f32, gs * most) catch @panic("out of memory in MLA attention");
         defer std.heap.page_allocator.free(scores);
+        const sparse = self.count.len > 0;
+        const stride = if (sparse) glm53.choiceStride(c) else 0;
         for (first..end) |item|
         {
             const t = item / groups;
             const h0 = (item % groups) * gs;
-            const len = self.pos0 + t + 1;
+            const chosen: []const u32 = if (sparse) self.pos[t * stride ..][0..self.count[t]] else &.{};
+            const len = if (sparse) chosen.len else self.pos0 + t + 1;
             const q = self.q[(t * heads + h0) * row ..][0 .. gs * row];
             var mx: [8]f32 = @splat(-std.math.inf(f32));
-            for (0..len) |s|
+            for (0..len) |i|
             {
+                const s = if (sparse) chosen[i] else i;
                 const r = self.rows[s * row ..][0..row];
                 for (0..gs) |g|
                 {
                     const sc = olmoe.dot(q[g * row ..][0..row], r) * c.attn_scale;
-                    scores[g * most + s] = sc;
+                    scores[g * most + i] = sc;
                     mx[g] = @max(mx[g], sc);
                 }
             }
@@ -430,12 +518,13 @@ const Attend = struct {
             }
             const out = self.lsum[(t * heads + h0) * kvr ..][0 .. gs * kvr];
             @memset(out, 0);
-            for (0..len) |s|
+            for (0..len) |i|
             {
+                const s = if (sparse) chosen[i] else i;
                 const r = self.rows[s * row ..][0..kvr];
                 for (0..gs) |g|
                 {
-                    glm53.axpy(out[g * kvr ..][0..kvr], scores[g * most + s] / sum[g], r);
+                    glm53.axpy(out[g * kvr ..][0..kvr], scores[g * most + i] / sum[g], r);
                 }
             }
         }
@@ -473,12 +562,12 @@ pub fn route(cfg: Config, bias: []const f32, logits: []f32, n: usize, idx: []u32
                 gscore[gi] = top2v[0] + top2v[1];
             }
             olmoe.topK(gscore[0..cfg.route_groups], cfg.route_groups_used, gidx[0..cfg.route_groups_used], val[0..cfg.route_groups_used]);
-            // Experts outside the chosen groups score 0, not minus infinity, as in transformers.
+            // Experts outside the chosen groups score 0, as transformers 4.57 has it, or cannot be chosen (DeepSeek V3.2).
             for (0..cfg.route_groups) |gi|
             {
                 if (std.mem.indexOfScalar(u32, gidx[0..cfg.route_groups_used], @intCast(gi)) == null)
                 {
-                    @memset(choice[gi * per ..][0..per], 0);
+                    @memset(choice[gi * per ..][0..per], if (cfg.route_group_inf) -std.math.inf(f32) else 0);
                 }
             }
         }

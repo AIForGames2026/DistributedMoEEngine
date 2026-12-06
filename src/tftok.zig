@@ -167,7 +167,8 @@ pub fn main(init: std.process.Init) !void {
             // SentencePiece decodes U+2581 as a space and drops the first space.
             const spaced = try std.mem.replaceOwned(u8, gpa, text, "\u{2581}", " ");
             defer gpa.free(spaced);
-            const strip = tok.strip_space and spaced.len > 0 and spaced[0] == ' ';
+            // Where a space always goes in front (Phi, Arctic), that space is the one dropped.
+            const strip = tok.strip_space and tok.prepend != .every and tok.prepend != .start and spaced.len > 0 and spaced[0] == ' ';
             try want.appendSlice(gpa, spaced[@intFromBool(strip)..]);
         }
         else

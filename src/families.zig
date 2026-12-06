@@ -38,6 +38,13 @@ pub const all = [_]Family{
     .{ .gguf = "glm4moe", .config = glm45Config },
     .{ .gguf = "bailingmoe2", .config = ling2Config },
     .{ .gguf = "mistral4", .config = mistral4Config, .weights = deepseek.weights },
+    // TASK-49: families from small new parts.
+    .{ .gguf = "granitemoe", .config = graniteConfig },
+    .{ .gguf = "dbrx", .config = dbrxConfig },
+    .{ .gguf = "phimoe", .config = phimoeConfig },
+    .{ .gguf = "grok", .config = grokConfig },
+    .{ .gguf = "arctic", .config = arcticConfig },
+    .{ .gguf = "deepseek32", .config = deepseek32Config, .weights = deepseek.weights },
 };
 
 /// The entry for the GGUF's architecture.
@@ -252,12 +259,8 @@ fn deepseekConfig(h: gguf.Header) anyerror!Config
     cfg.name = "DeepSeek V3";
     if (cfg.router == .softmax)
     {
-        // A softmax router in "deepseek2" is Mistral Large 3's (TASK-48), which has the query scale, or DeepSeek V2's.
-        if (cfg.attn_temp == 0)
-        {
-            return error.Unsupported;
-        }
-        cfg.name = "Mistral Large 3";
+        // A softmax router in "deepseek2" is Mistral Large 3's (TASK-48), which has the query scale, or DeepSeek V2's (TASK-49).
+        cfg.name = if (cfg.attn_temp != 0) "Mistral Large 3" else "DeepSeek V2";
     }
     // DeepSeek's YaRN leaves cos and sin unscaled; its size is in `attn_scale`.
     cfg.yarn_mscale = false;
@@ -421,5 +424,109 @@ fn ling2Config(h: gguf.Header) anyerror!Config
     var cfg = try common(h, "Ling 2");
     try moeParts(h, &cfg);
     cfg.rope_dim = g.opt("rope.dimension_count") orelse 0;
+    return cfg;
+}
+
+/// Granite MoE (TASK-49): multipliers on the embeddings, attention scores, residual adds and
+/// logits, rope on adjacent pairs, and top-k probabilities renormalized.
+fn graniteConfig(h: gguf.Header) anyerror!Config
+{
+    var g: Keys = .init(h);
+    var cfg = try common(h, "Granite MoE");
+    try moeParts(h, &cfg);
+    cfg.qk_norm = .none;
+    cfg.rope_adjacent = true;
+    cfg.embed_scale = g.float("embedding_scale", 1);
+    cfg.residual_scale = g.float("residual_scale", 1);
+    cfg.attn_scale = g.float("attention.scale", 0);
+    // transformers divides the logits by this.
+    cfg.logit_scale = 1 / g.float("logit_scale", 1);
+    return cfg;
+}
+
+/// DBRX (TASK-49): LayerNorm without a bias, a fused QKV projection clamped, and top-k
+/// probabilities renormalized.
+fn dbrxConfig(h: gguf.Header) anyerror!Config
+{
+    var g: Keys = .init(h);
+    var cfg = try common(h, "DBRX");
+    cfg.qk_norm = .none;
+    cfg.norm = .layer;
+    cfg.eps = g.float("attention.layer_norm_epsilon", 1e-5);
+    cfg.qkv_clip = g.float("attention.clamp_kqv", 0);
+    cfg.ffn_norm_name = "attn_output_norm";
+    return cfg;
+}
+
+/// Phi-3.5-MoE (TASK-49): LayerNorm with biases, attention and head biases, LongRoPE, and the
+/// SparseMixer router.
+fn phimoeConfig(h: gguf.Header) anyerror!Config
+{
+    var g: Keys = .init(h);
+    var cfg = try common(h, "Phi-3.5-MoE");
+    cfg.qk_norm = .none;
+    cfg.norm = .layer;
+    cfg.attn_bias = true;
+    cfg.attn_out_bias = true;
+    cfg.rope_dim = g.opt("rope.dimension_count") orelse 0;
+    cfg.router = .sparsemixer;
+    // Phi-3.5-MoE's router_jitter_noise, which the file does not record.
+    cfg.mixer_eps = 0.01;
+    if (h.tensor("rope_factors_short.weight") != null)
+    {
+        cfg.rope_original = try g.int("rope.scaling.original_context_length");
+        // transformers scales cos and sin by the config's short_mscale (the same as its long_mscale),
+        // which the file does not record; llama.cpp's own factor there differs.
+        cfg.rope_mscale = 1.243163121016122;
+    }
+    if (cfg.top_k != 2)
+    {
+        return error.Unsupported;
+    }
+    return cfg;
+}
+
+/// Grok-1 (TASK-49): multipliers on the embeddings and logits, its own score scale capped by a
+/// tanh, norms after attention and the MoE block, and GELU experts weighed by top-k probabilities.
+fn grokConfig(h: gguf.Header) anyerror!Config
+{
+    var g: Keys = .init(h);
+    var cfg = try common(h, "Grok-1");
+    cfg.qk_norm = .none;
+    cfg.route_norm = false;
+    cfg.post_norms = true;
+    cfg.expert_gelu = true;
+    cfg.embed_scale = g.float("embedding_scale", 1);
+    cfg.logit_scale = g.float("logit_scale", 1);
+    cfg.attn_scale = g.float("attention.output_scale", 0);
+    cfg.attn_softcap = g.float("attn_logit_softcapping", 0);
+    // Grok-2's YaRN and dense blocks are not handled.
+    if (h.get(g.key("rope.scaling.type")) != null or h.tensor("blk.0.ffn_up.weight") != null)
+    {
+        return error.Unsupported;
+    }
+    return cfg;
+}
+
+/// Arctic (TASK-49): a dense block beside each MoE block, rope on adjacent pairs, and top-k
+/// probabilities renormalized.
+fn arcticConfig(h: gguf.Header) anyerror!Config
+{
+    var cfg = try common(h, "Arctic");
+    cfg.qk_norm = .none;
+    cfg.rope_adjacent = true;
+    cfg.parallel_dense = true;
+    cfg.ffn_norm_name = "ffn_norm_exps";
+    const t = h.tensor("blk.0.ffn_up.weight") orelse return error.MissingTensor;
+    cfg.dense_ff = @intCast(t.dims[1]);
+    return cfg;
+}
+
+/// DeepSeek V3.2 (TASK-49): DeepSeek V3 with DSA.
+fn deepseek32Config(h: gguf.Header) anyerror!Config
+{
+    var cfg = try deepseek.config(h);
+    cfg.name = "DeepSeek V3.2";
+    cfg.yarn_mscale = false;
     return cfg;
 }

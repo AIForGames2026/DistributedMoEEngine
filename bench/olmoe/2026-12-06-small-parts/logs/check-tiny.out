@@ -1,0 +1,15 @@
+tiny-granitemoe-local: error: FileNotFound 
+tiny-granitemoe-shm3-gpu: error: FileNotFound 
+tiny-dbrx-local: error: FileNotFound 
+tiny-dbrx-shm3-gpu: error: FileNotFound 
+tiny-phimoe-local: error: FileNotFound 
+tiny-phimoe-shm3-gpu: error: FileNotFound 
+tiny-grok-1-local: error: FileNotFound 
+tiny-grok-1-shm3-gpu: error: FileNotFound 
+tiny-arctic-local: error: FileNotFound 
+tiny-arctic-shm3-gpu: error: FileNotFound 
+tiny-deepseek_v2-local: error: FileNotFound 
+tiny-deepseek_v2-shm3-gpu: error: FileNotFound 
+tiny-deepseek_v32-local: error: FileNotFound 
+tiny-deepseek_v32-shm3-gpu: error: FileNotFound 
+CHECK_DONE

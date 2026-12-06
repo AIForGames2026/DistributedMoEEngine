@@ -49,7 +49,8 @@ const families = @import("families.zig");
 pub const KvFormat = kv_format.KvFormat;
 
 pub const QkNorm = enum { none, whole, per_head };
-pub const Router = enum { softmax, sigmoid };
+pub const Router = enum { softmax, sigmoid, sparsemixer };
+pub const NormKind = enum { rms, layer };
 
 pub const Config = struct {
     /// The family's name, for messages, and its name with YaRN turned on, if it differs.
@@ -166,6 +167,31 @@ pub const Config = struct {
     attn_scale: f32 = 0,
     /// gpt-oss (TASK-39): every other layer, from the first, attends over this many positions; 0 for none.
     sliding_window: usize = 0,
+    /// TASK-49: the layer norms are RMSNorm, or LayerNorm with a bias where the file has one (DBRX, Phi-3.5-MoE).
+    norm: NormKind = .rms,
+    /// Multipliers on the embeddings, on each block's output before its residual add, and on the
+    /// logits (Granite MoE, Grok-1); 1 for none.
+    embed_scale: f32 = 1,
+    residual_scale: f32 = 1,
+    logit_scale: f32 = 1,
+    /// Attention scores capped at plus or minus this by a tanh (Grok-1), 0 for none.
+    attn_softcap: f32 = 0,
+    /// The query, key and value projections clamped to plus or minus this (DBRX), 0 for none.
+    qkv_clip: f32 = 0,
+    /// Norms after attention and after the MoE block, before each residual add (Grok-1).
+    post_norms: bool = false,
+    /// A dense block beside the MoE block (Arctic): it reads the residual after attention, the
+    /// MoE block reads the residual from before it, and both add into it.
+    parallel_dense: bool = false,
+    /// Routed experts gate by GELU rather than SiLU (Grok-1).
+    expert_gelu: bool = false,
+    /// LongRoPE (Phi-3.5-MoE): cos and sin scaled by this, 0 for none; its factors are in `Weights`.
+    rope_mscale: f32 = 0,
+    /// Experts outside the chosen groups cannot be chosen, rather than scoring 0 (DeepSeek V3.2).
+    route_group_inf: bool = false,
+    /// SparseMixer's threshold (Phi-3.5-MoE's router): experts further below the best than twice
+    /// this, relative to their size, leave its softmax.
+    mixer_eps: f32 = 0,
 
     pub fn qDim(self: Config) usize
     {
@@ -655,6 +681,83 @@ pub fn rmsnorm(x: []const f32, w: []const f32, eps: f32, out: []f32) void {
     for (out[0..x.len], x, w) |*o, v, g| o.* = v * inv * g;
 }
 
+/// LayerNorm of `x` into `out`, with a bias unless `b` is empty (TASK-49).
+pub fn layerNorm(x: []const f32, w: []const f32, b: []const f32, eps: f32, out: []f32) void
+{
+    var mean: f32 = 0;
+    for (x) |v|
+    {
+        mean += v;
+    }
+    mean /= @floatFromInt(x.len);
+    var variance: f32 = 0;
+    for (x) |v|
+    {
+        variance += (v - mean) * (v - mean);
+    }
+    variance /= @floatFromInt(x.len);
+    const inv = 1.0 / @sqrt(variance + eps);
+    for (out[0..x.len], x, w, 0..) |*o, v, g, i|
+    {
+        o.* = (v - mean) * inv * g + if (b.len > 0) b[i] else 0;
+    }
+}
+
+/// A layer norm of the kind the model uses.
+pub fn normRow(kind: NormKind, x: []const f32, w: []const f32, b: []const f32, eps: f32, out: []f32) void
+{
+    switch (kind)
+    {
+        .rms => rmsnorm(x, w, eps, out),
+        .layer => layerNorm(x, w, b, eps, out),
+    }
+}
+
+/// GELU with the exact error function, as torch's default (Grok-1's experts).
+pub fn gelu(x: f32) f32
+{
+    const v: f64 = x;
+    return @floatCast(0.5 * v * (2 - erfc(v / std.math.sqrt2)));
+}
+
+/// The complementary error function, to about 1e-7 relative (Numerical Recipes' Chebyshev fit).
+fn erfc(x: f64) f64
+{
+    const z = @abs(x);
+    const t = 2 / (2 + z);
+    const ty = 4 * t - 2;
+    const cof = [_]f64{
+        -1.3026537197817094,   6.4196979235649026e-1, 1.9476473204185836e-2,  -9.561514786808631e-3, -9.46595344482036e-4,
+        3.66839497852761e-4,   4.2523324806907e-5,    -2.0278578112534e-5,    -1.624290004647e-6,    1.303655835580e-6,
+        1.5626441722e-8,       -8.5238095915e-8,      6.529054439e-9,         5.059343495e-9,        -9.91364156e-10,
+        -2.27365122e-10,       9.6467911e-11,         2.394038e-12,           -6.886027e-12,         8.94487e-13,
+        3.13092e-13,           -1.12708e-13,          3.81e-16,               7.106e-15,             -1.523e-15,
+        -9.4e-17,              1.21e-16,              -2.8e-17,
+    };
+    var d: f64 = 0;
+    var dd: f64 = 0;
+    var j: usize = cof.len - 1;
+    while (j > 0) : (j -= 1)
+    {
+        const tmp = d;
+        d = ty * d - dd + cof[j];
+        dd = tmp;
+    }
+    const r = t * @exp(-z * z + 0.5 * (cof[0] + ty * d) - dd);
+    return if (x >= 0) r else 2 - r;
+}
+
+test "erfc and the exact GELU match known values" {
+    const cases = [_][2]f64{ .{ 0, 1 }, .{ 0.5, 0.4795001221869535 }, .{ 1, 0.15729920705028513 }, .{ 2, 0.004677734981047266 }, .{ -1, 1.8427007929497148 }, .{ 4, 1.541725790028002e-8 } };
+    for (cases) |c|
+    {
+        try std.testing.expectApproxEqRel(c[1], erfc(c[0]), 1e-14);
+    }
+    try std.testing.expectApproxEqRel(@as(f32, 0.8413447460685429), gelu(1), 1e-7);
+    try std.testing.expectApproxEqRel(@as(f32, -0.00404969409489028), gelu(-3), 1e-6);
+    try std.testing.expectEqual(@as(f32, 0), gelu(0));
+}
+
 /// QK norm in place on one token's projection `v`: over all of it (OLMoE)
 /// or over each head (Qwen3).
 fn qkNorm(cfg: Config, v: []f32, w: []const f32) void
@@ -1051,6 +1154,17 @@ pub const Rope = struct {
         return r;
     }
 
+    /// LongRoPE (Phi-3.5-MoE, TASK-49): each pair's frequency divided by its factor, cos and sin scaled.
+    pub fn longRope(self: *Rope, cfg: Config, factors: []const f32) void
+    {
+        const fdim: f32 = @floatFromInt(cfg.rotaryDim());
+        for (0..self.half) |i|
+        {
+            self.inv_freq[i] = 1.0 / (factors[i] * std.math.pow(f32, cfg.rope_theta, @as(f32, @floatFromInt(2 * i)) / fdim));
+        }
+        self.scale = cfg.rope_mscale;
+    }
+
     /// Rotates each `head_dim` slice of `x` (one token, all heads) in place:
     /// pairs are (i, i + half), as in rotate_half, over the first 2 half dimensions.
     pub fn apply(self: *const Rope, x: []f32, heads: usize, head_dim: usize, pos: usize) void
@@ -1139,6 +1253,13 @@ pub const Expert = struct {
                     a.* = gptoss.swiglu(a.*, b, swiglu_limit);
                 }
             }
+            else if (expert_gelu)
+            {
+                for (gr, ur) |*a, b|
+                {
+                    a.* = gelu(a.*) * b;
+                }
+            }
             else
             {
                 for (gr, ur) |*a, b|
@@ -1169,7 +1290,7 @@ pub const Expert = struct {
     /// Whether the GPU's expert kernels can run it: no biases or gpt-oss activation.
     pub fn plain(self: Expert) bool
     {
-        return self.gate_b.len == 0 and self.down_b.len == 0 and !swiglu_oai;
+        return self.gate_b.len == 0 and self.down_b.len == 0 and !swiglu_oai and !expert_gelu;
     }
 
     /// `scratch` needs 3 * d_ff + max(d_model, d_ff) values.
@@ -1207,6 +1328,9 @@ pub var swiglu_limit: f32 = 0;
 
 /// Routed experts use gpt-oss's SwiGLU (TASK-39), set with `swiglu_limit`.
 pub var swiglu_oai: bool = false;
+
+/// Routed experts gate by GELU (Grok-1, TASK-49), which runs on the CPU.
+pub var expert_gelu: bool = false;
 
 /// How the MoE block reaches its experts.
 pub const Moe = struct {
@@ -1517,6 +1641,15 @@ pub const Layer = struct {
     route_bias: []f32 = &.{},
     /// Attention and router biases, sinks and a window (gpt-oss's, TASK-39; Qwen2-MoE's query, key and value biases).
     extras: ?gptoss.Parts = null,
+    /// TASK-49: LayerNorm biases (Phi-3.5-MoE), empty for none.
+    attn_norm_b: []f32 = &.{},
+    ffn_norm_b: []f32 = &.{},
+    /// Norms on attention's and the MoE block's outputs (Grok-1), empty for none.
+    post_attn_norm: []f32 = &.{},
+    post_ffn_norm: []f32 = &.{},
+    /// The dense block beside the MoE block, and its norm (Arctic).
+    par: ?Expert = null,
+    par_norm: []f32 = &.{},
 };
 
 /// A hyper-connection (TASK-31): an RMSNorm over each stream (`norm`, streams x d_model),
@@ -1585,6 +1718,12 @@ pub const Weights = struct {
     head: Mat,
     out_hc: ?Hyper = null,
     ple: ?Ple = null,
+    /// TASK-49: the output norm's bias and the head's (Phi-3.5-MoE), empty for none.
+    out_norm_b: []f32 = &.{},
+    head_b: []f32 = &.{},
+    /// LongRoPE's factor per rotated pair, for contexts up to the original length and past it (Phi-3.5-MoE).
+    rope_short: []f32 = &.{},
+    rope_long: []f32 = &.{},
     arena: std.heap.ArenaAllocator,
 
     pub fn deinit(self: *Weights) void {
@@ -1687,6 +1826,20 @@ pub const Weights = struct {
         {
             self.out_norm = try g.vec("output_norm.weight", d);
         }
+        if (h.tensor("output_norm.bias") != null)
+        {
+            self.out_norm_b = try g.vec("output_norm.bias", d);
+        }
+        if (h.tensor("output.bias") != null)
+        {
+            self.head_b = try g.flat("output.bias", cfg.vocab);
+        }
+        if (cfg.rope_mscale != 0)
+        {
+            const half = cfg.rotaryDim() / 2;
+            self.rope_short = try g.flat("rope_factors_short.weight", half);
+            self.rope_long = try g.flat("rope_factors_long.weight", half);
+        }
         if (cfg.ple_layer != null)
         {
             const t = try g.info("per_layer_token_embd.weight");
@@ -1728,6 +1881,36 @@ pub const Weights = struct {
                 .ffn_norm = if (hyper) &.{} else try g.vec(n(&buf, i, cfg.ffn_norm_name), d),
                 .router = if (i < cfg.dense_layers) Mat.empty else try g.mat(n(&buf, i, "ffn_gate_inp"), cfg.experts, d),
             };
+            if (cfg.norm == .layer)
+            {
+                var b2: [64]u8 = undefined;
+                const ab = std.fmt.bufPrint(&b2, "blk.{d}.attn_norm.bias", .{i}) catch unreachable;
+                if (h.tensor(ab) != null)
+                {
+                    l.attn_norm_b = try g.vec(ab, d);
+                }
+                const fb = std.fmt.bufPrint(&b2, "blk.{d}.{s}.bias", .{ i, cfg.ffn_norm_name }) catch unreachable;
+                if (h.tensor(fb) != null)
+                {
+                    l.ffn_norm_b = try g.vec(fb, d);
+                }
+            }
+            if (cfg.post_norms)
+            {
+                // Grok-1's converter names the norm after the MoE block either way.
+                l.post_attn_norm = try g.vec(n(&buf, i, "attn_output_norm"), d);
+                const post = if (h.tensor(n(&buf, i, "layer_output_norm")) != null) "layer_output_norm" else "post_ffw_norm";
+                l.post_ffn_norm = try g.vec(n(&buf, i, post), d);
+            }
+            if (cfg.parallel_dense)
+            {
+                l.par_norm = try g.vec(n(&buf, i, "ffn_norm"), d);
+                l.par = .{
+                    .gate = try g.mat(n(&buf, i, "ffn_gate"), cfg.dense_ff, d),
+                    .up = try g.mat(n(&buf, i, "ffn_up"), cfg.dense_ff, d),
+                    .down = try g.mat(n(&buf, i, "ffn_down"), d, cfg.dense_ff),
+                };
+            }
             if (i < cfg.dense_layers)
             {
                 // Leading dense layers (dots.llm1, GLM-4.5, ERNIE 4.5, Ling 2; TASK-48).
@@ -2352,7 +2535,12 @@ pub fn step(gpa: std.mem.Allocator, w: *const Weights, moe: Moe, cache: *KvCache
     defer arena.deinit();
     const a = arena.allocator();
     const qd = if (has.gqa) cfg.qDim() else 0;
-    const rope: Rope = if (has.gqa or has.mla_rope) .init(cfg) else .{ .inv_freq = undefined, .half = 0, .scale = 1 };
+    var rope: Rope = if (has.gqa or has.mla_rope) .init(cfg) else .{ .inv_freq = undefined, .half = 0, .scale = 1 };
+    if (w.rope_short.len > 0)
+    {
+        // The long factors serve a cache longer than the original context, as llama.cpp chooses them.
+        rope.longRope(cfg, if (cache.cap > cfg.rope_original) w.rope_long else w.rope_short);
+    }
     // With hyper-connections, each token's residual is several streams, and `inj` weighs a block's output per stream.
     const R = cfg.residual();
     var h = try a.alloc(f32, n * R);
@@ -2398,6 +2586,8 @@ pub fn step(gpa: std.mem.Allocator, w: *const Weights, moe: Moe, cache: *KvCache
     const mlp_g = try a.alloc(f32, if (has.mlp) n * big else 0);
     const mlp_u = try a.alloc(f32, mlp_g.len);
     const mlp_y = try a.alloc(f32, if (has.mlp) n * d else 0);
+    // Arctic: the residual from before attention, which its MoE block reads.
+    const h_pre = try a.alloc(f32, if (has.par) n * d else 0);
     const glm_bufs: ?glm53.Buffers = if (has.kda or has.mla_dsa) try glm53.Buffers.init(a, cfg, n) else null;
     const ds_bufs: ?deepseek.Buffers = if (has.mla_rope) try deepseek.Buffers.init(a, cfg, n) else null;
     const attn: Attention = if (has.gqa) try .init(a, cfg, n, pos0) else undefined;
@@ -2410,6 +2600,13 @@ pub fn step(gpa: std.mem.Allocator, w: *const Weights, moe: Moe, cache: *KvCache
         }
         const ht = h[t * R ..][0..R];
         w.embed.row(tok, ht[0..d]);
+        if (cfg.embed_scale != 1)
+        {
+            for (ht[0..d]) |*v|
+            {
+                v.* *= cfg.embed_scale;
+            }
+        }
         for (1..cfg.streams) |s|
         {
             @memcpy(ht[s * d ..][0..d], ht[0..d]);
@@ -2456,11 +2653,16 @@ pub fn step(gpa: std.mem.Allocator, w: *const Weights, moe: Moe, cache: *KvCache
         }
         else
         {
-            pool.parallelFor(threads, n, TokenLoops.Norm{ .h = h, .x = x, .w = l.attn_norm, .eps = cfg.eps, .d = d }, TokenLoops.Norm.run);
+            pool.parallelFor(threads, n, TokenLoops.Norm{ .h = h, .x = x, .w = l.attn_norm, .b = l.attn_norm_b, .kind = cfg.norm, .eps = cfg.eps, .d = d }, TokenLoops.Norm.run);
         }
         if (dump) |f|
         {
             f("attn_in", li, x[0 .. n * d]);
+        }
+        if (l.par != null)
+        {
+            // Arctic's MoE block reads the residual from before attention.
+            @memcpy(h_pre, h[0 .. n * d]);
         }
         if (l.lin) |lin|
         {
@@ -2483,7 +2685,10 @@ pub fn step(gpa: std.mem.Allocator, w: *const Weights, moe: Moe, cache: *KvCache
         }
         else if (l.mla_rope) |mw|
         {
-            deepseek.mla(&ds_bufs.?, cfg, mw, &rope, rope_cs, rope_sn, cache, cfg.attnIndex(li), x, n, pos0, tmp, scratch);
+            const ai = cfg.attnIndex(li);
+            const top = if (cfg.dsa_heads > 0) cfg.dsaTop() else 0;
+            const kept: []i32 = if (trace) |tr| (if (tr.qsa.len > 0 and top > 0) tr.qsa[ai * n * top ..][0 .. n * top] else &.{}) else &.{};
+            deepseek.mla(&ds_bufs.?, cfg, mw, &rope, rope_cs, rope_sn, cache, ai, x, n, pos0, tmp, kept, scratch);
             Profile.lap(&profile.attention, &pt);
         }
         else
@@ -2493,6 +2698,10 @@ pub fn step(gpa: std.mem.Allocator, w: *const Weights, moe: Moe, cache: *KvCache
         if (dump) |f|
         {
             f("attn_out", li, tmp[0 .. n * d]);
+        }
+        if (l.post_attn_norm.len > 0)
+        {
+            pool.parallelFor(threads, n, TokenLoops.Norm{ .h = tmp, .x = tmp, .w = l.post_attn_norm, .eps = cfg.eps, .d = d }, TokenLoops.Norm.run);
         }
         const attn_max = if (nanTrace()) maxAbs(tmp[0 .. n * d]) else 0;
         if (l.hc_attn != null)
@@ -2505,6 +2714,23 @@ pub fn step(gpa: std.mem.Allocator, w: *const Weights, moe: Moe, cache: *KvCache
         }
         else
         {
+            pool.parallelFor(threads, n, TokenLoops.Add{ .h = h, .y = tmp, .d = d, .scale = cfg.residual_scale }, TokenLoops.Add.run);
+        }
+
+        if (l.par) |e|
+        {
+            // Arctic's dense block on the residual after attention, added before the MoE block's output.
+            pool.parallelFor(threads, n, TokenLoops.Norm{ .h = h, .x = x, .w = l.par_norm, .eps = cfg.eps, .d = d }, TokenLoops.Norm.run);
+            if (dump) |f|
+            {
+                f("par_in", li, x[0 .. n * d]);
+            }
+            @memset(tmp[0 .. n * d], 0);
+            glm53.mlp(e, 0, x, n, mlp_g, mlp_u, mlp_y, tmp, scratch);
+            if (dump) |f|
+            {
+                f("par_out", li, tmp[0 .. n * d]);
+            }
             pool.parallelFor(threads, n, TokenLoops.Add{ .h = h, .y = tmp, .d = d }, TokenLoops.Add.run);
         }
 
@@ -2528,7 +2754,8 @@ pub fn step(gpa: std.mem.Allocator, w: *const Weights, moe: Moe, cache: *KvCache
         }
         else
         {
-            pool.parallelFor(threads, n, TokenLoops.Norm{ .h = h, .x = x, .w = l.ffn_norm, .eps = cfg.eps, .d = d }, TokenLoops.Norm.run);
+            const src = if (l.par != null) h_pre else h;
+            pool.parallelFor(threads, n, TokenLoops.Norm{ .h = src, .x = x, .w = l.ffn_norm, .b = l.ffn_norm_b, .kind = cfg.norm, .eps = cfg.eps, .d = d }, TokenLoops.Norm.run);
         }
         if (dump) |f|
         {
@@ -2557,6 +2784,7 @@ pub fn step(gpa: std.mem.Allocator, w: *const Weights, moe: Moe, cache: *KvCache
             switch (cfg.router)
             {
                 .softmax => pool.parallelFor(threads, n, TokenLoops.Route{ .cfg = cfg, .probs = probs, .bias = l.route_bias, .idx = idx, .wts = wts }, TokenLoops.Route.run),
+                .sparsemixer => pool.parallelFor(threads, n, TokenLoops.SparseMixer{ .cfg = cfg, .logits = probs, .idx = idx, .wts = wts }, TokenLoops.SparseMixer.run),
                 .sigmoid =>
                 {
                     const gaps: []f32 = if (trace) |tr| (if (tr.gaps.len > 0) tr.gaps[li * n ..][0..n] else &.{}) else &.{};
@@ -2595,6 +2823,10 @@ pub fn step(gpa: std.mem.Allocator, w: *const Weights, moe: Moe, cache: *KvCache
                 f("mlp_out", li, out);
             }
         }
+        if (l.post_ffn_norm.len > 0)
+        {
+            pool.parallelFor(threads, n, TokenLoops.Norm{ .h = out, .x = out, .w = l.post_ffn_norm, .eps = cfg.eps, .d = d }, TokenLoops.Norm.run);
+        }
         if (nanTrace())
         {
             std.debug.print("trace: layer {d} at {d}+{d}: input {e:.3}, attention out {e:.3}, experts out {e:.3}, residual {e:.3}\n", .{ li, pos0, n, maxAbs(x[0 .. n * d]), attn_max, maxAbs(out), maxAbs(h) });
@@ -2609,7 +2841,7 @@ pub fn step(gpa: std.mem.Allocator, w: *const Weights, moe: Moe, cache: *KvCache
         }
         else
         {
-            pool.parallelFor(threads, n, TokenLoops.Add{ .h = h, .y = tmp, .d = d }, TokenLoops.Add.run);
+            pool.parallelFor(threads, n, TokenLoops.Add{ .h = h, .y = tmp, .d = d, .scale = cfg.residual_scale }, TokenLoops.Add.run);
         }
         if (la) |p|
         {
@@ -2667,13 +2899,15 @@ pub fn step(gpa: std.mem.Allocator, w: *const Weights, moe: Moe, cache: *KvCache
     }
     else if (all_logits)
     {
-        pool.parallelFor(threads, n, TokenLoops.Norm{ .h = h, .x = x, .w = w.out_norm, .eps = cfg.eps, .d = d }, TokenLoops.Norm.run);
+        pool.parallelFor(threads, n, TokenLoops.Norm{ .h = h, .x = x, .w = w.out_norm, .b = w.out_norm_b, .kind = cfg.norm, .eps = cfg.eps, .d = d }, TokenLoops.Norm.run);
         w.head.matmul(x, n, logits, scratch);
+        headExtras(cfg, w, logits[0 .. n * cfg.vocab]);
     }
     else
     {
-        rmsnorm(h[(n - 1) * d ..][0..d], w.out_norm, cfg.eps, x[0..d]);
+        normRow(cfg.norm, h[(n - 1) * d ..][0..d], w.out_norm, w.out_norm_b, cfg.eps, x[0..d]);
         w.head.matmul(x, 1, logits, scratch);
+        headExtras(cfg, w, logits[0..cfg.vocab]);
     }
     if (after_step) |f|
     {
@@ -2682,6 +2916,19 @@ pub fn step(gpa: std.mem.Allocator, w: *const Weights, moe: Moe, cache: *KvCache
     if (moe.mark) |m|
     {
         m(moe.ctx, false, n);
+    }
+}
+
+/// The head's bias, then the logits' multiplier (TASK-49).
+fn headExtras(cfg: Config, w: *const Weights, logits: []f32) void
+{
+    gptoss.addRows(logits, w.head_b);
+    if (cfg.logit_scale != 1)
+    {
+        for (logits) |*v|
+        {
+            v.* *= cfg.logit_scale;
+        }
     }
 }
 
@@ -2695,6 +2942,7 @@ const Has = struct {
     hc: bool = false,
     mhc: bool = false,
     mlp: bool = false,
+    par: bool = false,
     gated_shared: bool = false,
 
     fn of(w: *const Weights) Has
@@ -2709,7 +2957,8 @@ const Has = struct {
             s.gqa = s.gqa or (l.lin == null and l.kda == null and l.mla_dsa == null and l.mla_rope == null);
             s.hc = s.hc or l.hc_attn != null;
             s.mhc = s.mhc or l.mhc_attn != null;
-            s.mlp = s.mlp or l.mlp != null;
+            s.mlp = s.mlp or l.mlp != null or l.par != null;
+            s.par = s.par or l.par != null;
             s.gated_shared = s.gated_shared or l.shared != null;
         }
         return s;
@@ -2773,7 +3022,8 @@ const Attention = struct {
         const tiles_v = self.tiles_v;
         const kh = self.kh;
         const vh = self.vh;
-        const scale = 1.0 / @sqrt(@as(f32, @floatFromInt(cfg.head_dim)));
+        // Granite MoE and Grok-1 (TASK-49) give their own score scale.
+        const scale = if (cfg.attn_scale != 0) cfg.attn_scale else 1.0 / @sqrt(@as(f32, @floatFromInt(cfg.head_dim)));
         const qp = if (cfg.attn_gate) qg else q;
         const fused = if (gpu_matmuls) |f| f(&.{ l.q, l.k, l.v }, x[0 .. n * d], n, &.{ qp[0 .. n * l.q.rows], kn[0 .. n * kvd], vn[0 .. n * kvd] }) else false;
         if (!fused)
@@ -2787,6 +3037,17 @@ const Attention = struct {
             gptoss.addRows(qp[0 .. n * qd], ex.q_b);
             gptoss.addRows(kn[0 .. n * kvd], ex.k_b);
             gptoss.addRows(vn[0 .. n * kvd], ex.v_b);
+        }
+        if (cfg.qkv_clip != 0)
+        {
+            // DBRX clamps its fused projection's output.
+            for ([_][]f32{ q[0 .. n * qd], kn[0 .. n * kvd], vn[0 .. n * kvd] }) |part|
+            {
+                for (part) |*v|
+                {
+                    v.* = std.math.clamp(v.*, -cfg.qkv_clip, cfg.qkv_clip);
+                }
+            }
         }
         if (cfg.attn_gate)
         {
@@ -2806,8 +3067,8 @@ const Attention = struct {
             @memset(kept, -1);
         }
         Profile.lap(&profile.qk_rope, pt);
-        // Sinks and windows run on the CPU only.
-        const plain_softmax = if (l.extras) |ex| ex.sinks.len == 0 and ex.window == 0 else true;
+        // Sinks, windows and capped scores run on the CPU only.
+        const plain_softmax = cfg.attn_softcap == 0 and if (l.extras) |ex| ex.sinks.len == 0 and ex.window == 0 else true;
         var on_gpu = false;
         if (sparse)
         {
@@ -2917,6 +3178,11 @@ const Attention = struct {
                         break :blk kh;
                     };
                     scores[s] = dot(qh, ks) * scale;
+                    if (cfg.attn_softcap != 0)
+                    {
+                        // Grok-1 caps each score by a tanh.
+                        scores[s] = cfg.attn_softcap * std.math.tanh(scores[s] / cfg.attn_softcap);
+                    }
                     mx = @max(mx, scores[s]);
                 }
                 var sum: f32 = if (sink) |sv| @exp(sv - mx) else 0;
@@ -2985,13 +3251,15 @@ const TokenLoops = struct {
         h: []const f32,
         x: []f32,
         w: []const f32,
+        b: []const f32 = &.{},
+        kind: NormKind = .rms,
         eps: f32,
         d: usize,
         fn run(self: @This(), first: usize, end: usize) void
         {
             for (first..end) |t|
             {
-                rmsnorm(self.h[t * self.d ..][0..self.d], self.w, self.eps, self.x[t * self.d ..][0..self.d]);
+                normRow(self.kind, self.h[t * self.d ..][0..self.d], self.w, self.b, self.eps, self.x[t * self.d ..][0..self.d]);
             }
         }
     };
@@ -3072,8 +3340,18 @@ const TokenLoops = struct {
         h: []f32,
         y: []const f32,
         d: usize,
+        /// Granite MoE's residual multiplier (TASK-49).
+        scale: f32 = 1,
         fn run(self: @This(), first: usize, end: usize) void
         {
+            if (self.scale != 1)
+            {
+                for (self.h[first * self.d .. end * self.d], self.y[first * self.d .. end * self.d]) |*hh, o|
+                {
+                    hh.* += o * self.scale;
+                }
+                return;
+            }
             for (self.h[first * self.d .. end * self.d], self.y[first * self.d .. end * self.d]) |*hh, o|
             {
                 hh.* += o;
@@ -3113,12 +3391,17 @@ const TokenLoops = struct {
                 }
                 const it = self.idx[t * k ..][0..k];
                 const wt = self.wts[t * k ..][0..k];
-                if (self.bias.len > 0)
+                const grouped = cfg.route_groups_used < cfg.route_groups;
+                if (self.bias.len > 0 or grouped)
                 {
                     const choice = choice_buf[0..cfg.experts];
-                    for (choice, p, self.bias) |*c, pv, b|
+                    for (choice, p, 0..) |*c, pv, e|
                     {
-                        c.* = pv + b;
+                        c.* = pv + if (self.bias.len > 0) self.bias[e] else 0;
+                    }
+                    if (grouped)
+                    {
+                        maskGroups(cfg, p, choice);
                     }
                     topK(choice, k, it, wt);
                     for (it, wt) |e, *w|
@@ -3143,7 +3426,97 @@ const TokenLoops = struct {
                         v.* /= s;
                     }
                 }
+                if (cfg.route_scale != 0 and cfg.route_scale != 1)
+                {
+                    for (wt) |*v|
+                    {
+                        v.* *= cfg.route_scale;
+                    }
+                }
             }
+        }
+
+        /// DeepSeek V2's group limit (TASK-49): each group ranked by its best probability, and the
+        /// experts outside the best groups score 0 in `choice`, as in transformers.
+        fn maskGroups(cfg: Config, p: []const f32, choice: []f32) void
+        {
+            const per = cfg.experts / cfg.route_groups;
+            var gscore: [deepseek.max_groups]f32 = undefined;
+            var gidx: [deepseek.max_groups]u32 = undefined;
+            var gval: [deepseek.max_groups]f32 = undefined;
+            for (0..cfg.route_groups) |gi|
+            {
+                var best: f32 = -std.math.inf(f32);
+                for (p[gi * per ..][0..per]) |v|
+                {
+                    best = @max(best, v);
+                }
+                gscore[gi] = best;
+            }
+            const used = cfg.route_groups_used;
+            topK(gscore[0..cfg.route_groups], used, gidx[0..used], gval[0..used]);
+            for (0..cfg.route_groups) |gi|
+            {
+                if (std.mem.indexOfScalar(u32, gidx[0..used], @intCast(gi)) == null)
+                {
+                    @memset(choice[gi * per ..][0..per], 0);
+                }
+            }
+        }
+    };
+
+    /// Phi-3.5-MoE's SparseMixer router at inference (TASK-49), two experts: the best by logit,
+    /// weighed by a softmax over the logits near it, then the next best likewise without the first.
+    const SparseMixer = struct {
+        cfg: Config,
+        logits: []const f32,
+        idx: []u32,
+        wts: []f32,
+        fn run(self: @This(), first: usize, end: usize) void
+        {
+            const e = self.cfg.experts;
+            for (first..end) |t|
+            {
+                const s = self.logits[t * e ..][0..e];
+                const none = std.math.maxInt(usize);
+                const first_e = best(s, none);
+                const second_e = best(s, first_e);
+                self.idx[t * 2] = @intCast(first_e);
+                self.idx[t * 2 + 1] = @intCast(second_e);
+                self.wts[t * 2] = self.gate(s, first_e, none);
+                self.wts[t * 2 + 1] = self.gate(s, second_e, first_e);
+            }
+        }
+
+        /// The largest logit's expert, the first of any tie, leaving out `skip`.
+        fn best(s: []const f32, skip: usize) usize
+        {
+            var at: usize = if (skip == 0) 1 else 0;
+            for (s, 0..) |v, i|
+            {
+                if (i != skip and v > s[at])
+                {
+                    at = i;
+                }
+            }
+            return at;
+        }
+
+        /// Expert `chosen`'s share of a softmax over the logits within the threshold of its own.
+        fn gate(self: @This(), s: []const f32, chosen: usize, skip: usize) f32
+        {
+            const top = s[chosen];
+            const limit = 2 * self.cfg.mixer_eps;
+            var sum: f32 = 0;
+            for (s, 0..) |v, i|
+            {
+                if (i == skip or (top - v) / @max(@abs(v), top) > limit)
+                {
+                    continue;
+                }
+                sum += @exp(v - top);
+            }
+            return 1 / sum;
         }
     };
 };
@@ -3192,7 +3565,7 @@ const Guesser = struct {
         {
             for (0..n) |t|
             {
-                rmsnorm(h[t * d ..][0..d], tl.ffn_norm, cfg.eps, x[t * d ..][0..d]);
+                normRow(cfg.norm, h[t * d ..][0..d], tl.ffn_norm, tl.ffn_norm_b, cfg.eps, x[t * d ..][0..d]);
             }
         }
         tl.router.matmul(x, n, logits, scratch);
@@ -3453,6 +3826,7 @@ pub const LocalExperts = struct {
     pub fn init(a: std.mem.Allocator, cfg: Config, m: loader.Model, owned: []const bool, plan: loader.Plan, region: []const u8) !LocalExperts {
         swiglu_limit = cfg.swiglu_limit;
         swiglu_oai = cfg.swiglu_oai;
+        expert_gelu = cfg.expert_gelu;
         const ex = try a.alloc(?Expert, cfg.layers * cfg.experts);
         @memset(ex, null);
         var self: LocalExperts = .{
@@ -4876,6 +5250,14 @@ test "tiny models of every family from llama.cpp's converter match transformers 
         .{ "ernie4_5_moe_conv", "ERNIE 4.5" },
         .{ "mistral4_conv", "Mistral Large 3" },
         .{ "bailing_moe_v2_conv", "Ling 2" },
+        // TASK-49: families from small new parts.
+        .{ "granitemoe_conv", "Granite MoE" },
+        .{ "dbrx_conv", "DBRX" },
+        .{ "phimoe_conv", "Phi-3.5-MoE" },
+        .{ "grok-1_conv", "Grok-1" },
+        .{ "arctic_conv", "Arctic" },
+        .{ "deepseek_v2_conv", "DeepSeek V2" },
+        .{ "deepseek_v32_conv", "DeepSeek V3.2" },
     };
     inline for (cases) |c|
     {

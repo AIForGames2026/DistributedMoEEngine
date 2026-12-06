@@ -2,7 +2,7 @@
 //! Oniguruma does for the constructs those patterns use, and refuses anything else by name.
 //!
 //! Supported: literals, `.`, alternation, groups (`(...)`, `(?:...)`, `(?i:...)` over literals and case-folded classes),
-//! lookahead (`(?=...)`, `(?!...)`), greedy `?`, `*`, `+` and `{m,n}`, possessive `?+`, `*+` and `++`, classes with ranges,
+//! `$` (end of line), lookahead (`(?=...)`, `(?!...)`), greedy `?`, `*`, `+` and `{m,n}`, possessive `?+`, `*+` and `++`, classes with ranges,
 //! negation, nested classes and `&&`, and the escapes \r \n \t \f \v \s \S \xHH \uHHHH and
 //! \p{...} or \P{...} for L, Lu, Ll, Lt, Lm, Lo, M, N, P, S and Han.
 const std = @import("std");
@@ -74,6 +74,8 @@ const Op = union(enum) {
     /// A class under `(?i:...)` whose members are all case-folded: tested with the code point's fold.
     fold_class: u32,
     any,
+    /// `$`: the end of the text or just before a newline, matching nothing.
+    eol,
     jmp: u32,
     /// Tries the first target, then the second if that path fails.
     split: [2]u32,
@@ -90,6 +92,7 @@ const Node = union(enum) {
     class: u32,
     fold_class: u32,
     any,
+    eol,
     cat: []const u32,
     alt: []const u32,
     repeat: struct { sub: u32, min: u32, max: ?u32 },
@@ -146,6 +149,14 @@ pub const Regex = struct {
                 .class => |ci| pos < cps.len and self.inClass(ci, cps[pos]),
                 .fold_class => |ci| pos < cps.len and self.inClass(ci, unicode.fold(cps[pos])),
                 .any => pos < cps.len and cps[pos] != '\n',
+                .eol => blk: {
+                    if (pos == cps.len or cps[pos] == '\n')
+                    {
+                        pc += 1;
+                        continue;
+                    }
+                    break :blk false;
+                },
                 .jmp => |t| {
                     pc = t;
                     continue;
@@ -416,7 +427,11 @@ const Parser = struct {
             },
             '\\' => return self.parseEscape(),
             '*', '+', '?', '{' => return self.fail("a repeat with nothing before it"),
-            '^', '$' => return self.fail("an anchor"),
+            '$' => {
+                self.i += 1;
+                return self.add(.eol);
+            },
+            '^' => return self.fail("an anchor"),
             else => {},
         }
         self.i += 1;
@@ -708,6 +723,7 @@ const Parser = struct {
     {
         return switch (self.nodes.items[n]) {
             .char, .fold, .class, .fold_class, .any => false,
+            .eol => true,
             .cat => |xs| for (xs) |x|
             {
                 if (!self.nullable(x))
@@ -737,6 +753,7 @@ const Parser = struct {
             .class => |c| _ = try self.op(.{ .class = c }),
             .fold_class => |c| _ = try self.op(.{ .fold_class = c }),
             .any => _ = try self.op(.any),
+            .eol => _ = try self.op(.eol),
             .cat => |xs| for (xs) |x|
             {
                 try self.emit(x);
@@ -860,6 +877,11 @@ test "regex classes take ranges, properties, nesting and &&" {
     try expectMatch("[!\"#$%&'()*+,\\-./:;<=>?@\\[\\\\\\]^_`{|}~][A-Za-z]+", "\\abc", 0, 4);
     try expectMatch("[\u{4e00}-\u{9fa5}]+", "\u{4E2D}\u{6587}x", 0, 2);
     try expectMatch("[\\p{Lu}\\p{Lt}]+", "A\u{1C5}a", 0, 2);
+    // `$` as Oniguruma's: the end of the text or just before a newline (DeepSeek V2).
+    try expectMatch("\\s+$", "ab  ", 2, 4);
+    try expectMatch("\\s+$", "a  b", 1, null);
+    try expectMatch("b$", "ab\ncd", 1, 2);
+    try expectMatch("[$]", "$", 0, 1);
 }
 
 test "regex refuses what it does not support, by name" {

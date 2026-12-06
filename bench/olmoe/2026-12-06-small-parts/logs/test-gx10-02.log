@@ -1,0 +1,21 @@
+abi_test: ok
+test
++- run test w
+swarm: an item from liar failed its check; trying another source
+udp loopback: 70 MB/s
+udp loopback, 2% dropped: 57 MB/s
+node: the dashboard refused the link: Too many wrong passphrases lately; try again in a few minutes.
+expert: rank 1 serving, resident memory 78 MB
+expert: rank 2 serving, resident memory 78 MB
+expert: rank 1 ran 41 expert FFNs for rank 0, 67 us each on average (max 70 us), 0.00 s in all; resident memory 79 MB
+expert: rank 2 ran 28 expert FFNs for rank 0, 67 us each on average (max 73 us), 0.00 s in all; resident memory 79 MB
+failed command: ./.zig-cache/o/433d08ac3511d4986ea891f74a552985/test --cache-dir=./.zig-cache --seed=0xc87887b9 --listen=-
+
+Build Summary: 5/5 steps succeeded; 201/201 tests passed
+test success
++- run test 201 pass (201 total) 15s MaxRSS:78M
+|  +- compile test debug native success 11s MaxRSS:1G
++- run exe abi_test success 592us
+   +- compile exe abi_test debug native cached 15ms MaxRSS:36M
+
+TEST_EXIT=0

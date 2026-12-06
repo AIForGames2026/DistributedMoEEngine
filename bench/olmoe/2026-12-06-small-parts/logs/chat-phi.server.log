@@ -1,0 +1,7 @@
+load: non-expert weights and 512 of 512 experts held, 25.35 GB in 5.50 s, expert CRC32C OK
+gpu: NVIDIA GB10 (compute 12.1), weights used in place (shared memory) (25.35 GB in 0.65 s)
+local: OpenAI-compatible API at http://127.0.0.1:8094/v1 (model "Phi-3.5-MoE-instruct-Q4_K_M", prompts from the model's chat template, context 8192 tokens, reusing shared prompt prefixes)
+local: chat page with the live diagram at http://127.0.0.1:8094/
+local: request 1: 22 prompt tokens (0 reused), 200 generated in 6.70 s, first token 217 ms, 30.7 tokens/s decoding, finish length
+local: request 2: 242 prompt tokens (130 reused), 200 generated in 7.15 s, first token 483 ms, 29.9 tokens/s decoding, finish length
+local: request 3: 458 prompt tokens (441 reused), 107 generated in 3.73 s, first token 178 ms, 29.9 tokens/s decoding, finish stop

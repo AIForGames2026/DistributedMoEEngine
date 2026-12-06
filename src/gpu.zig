@@ -101,10 +101,14 @@ fn qsa(job: olmoe.QsaJob) bool
         qsa_failed = true;
         return false;
     }
+    ran.qsa += 1;
     return true;
 }
 
 var qsa_failed = false;
+
+/// Calls each kernel ran to the end, so a test can tell the GPU ran a part rather than the CPU (TASK-47).
+pub var ran: struct { matmul: u64 = 0, matmuls: u64 = 0, experts: u64 = 0, attention: u64 = 0, delta_rule: u64 = 0, qsa: u64 = 0 } = .{};
 
 fn deltaRule(job: olmoe.DeltaJob) bool
 {
@@ -124,6 +128,7 @@ fn deltaRule(job: olmoe.DeltaJob) bool
         delta_failed = true;
         return false;
     }
+    ran.delta_rule += 1;
     return true;
 }
 
@@ -163,7 +168,8 @@ fn adopt(buf: []u8) bool
 
 fn attention(job: olmoe.AttentionJob) bool
 {
-    if (attention_failed)
+    // The kernels take 128- and 256-wide heads; other widths stay on the CPU without failing.
+    if (attention_failed or (job.hd != 128 and job.hd != 256))
     {
         return false;
     }
@@ -174,6 +180,7 @@ fn attention(job: olmoe.AttentionJob) bool
         attention_failed = true;
         return false;
     }
+    ran.attention += 1;
     return true;
 }
 
@@ -419,6 +426,7 @@ fn experts(job: olmoe.ExpertJob) bool
         failed = true;
         return false;
     }
+    ran.experts += 1;
     return true;
 }
 
@@ -484,6 +492,7 @@ fn matmul(m: olmoe.Mat, x: []const f32, n: usize, y: []f32) bool
     {
         verify(m, x, n, y);
     }
+    ran.matmul += 1;
     return true;
 }
 
@@ -516,6 +525,7 @@ fn matmuls(mats: []const olmoe.Mat, x: []const f32, n: usize, ys: []const []f32)
         failed = true;
         return false;
     }
+    ran.matmuls += 1;
     return true;
 }
 

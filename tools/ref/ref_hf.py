@@ -25,7 +25,7 @@ Usage:
   python3 tools/ref/ref_hf.py --model DIR --out golden.tfref [--generate 32] [--threads N]
   python3 tools/ref/ref_hf.py --gguf MODEL.gguf [MORE.gguf] --config config.json \\
       (--tokenizer tokenizer.json | --prompts-from GOLDEN.tfref) --out golden.tfref [--generate 32]
-  python3 tools/ref/ref_hf.py --tiny FAMILY --llama-cpp DIR [--convert-python PY] [--out-dir tests/golden] [--check]
+  python3 tools/ref/ref_hf.py --tiny FAMILY --llama-cpp DIR [--convert-python PY] [--out-dir tests/golden] [--check] [--gpu]
 """
 import argparse
 import glob
@@ -620,7 +620,15 @@ TOKEN_IDS = dict(pad_token_id=0, bos_token_id=1, eos_token_id=2, image_token_id=
                  vision_start_token_id=254, vision_end_token_id=255)
 
 
-def shrink(d, fam):
+# TASK-47: --tiny --gpu gives the families with GPU kernels the head sizes those kernels take.
+GPU_SIZES = {
+    "qwen3_moe": dict(head_dim=128),
+    "qwen3_5_moe": dict(head_dim=256, linear_key_head_dim=128, linear_value_head_dim=128),
+    "qwen4_exp": dict(head_dim=256, linear_key_head_dim=128, linear_value_head_dim=128, indexer_head_dim=64),
+}
+
+
+def shrink(d, fam, extra=None):
     """The real config with tiny sizes, keeping `fam.keep` of its layers (or the first two) and so its layer mix."""
     d = json.loads(json.dumps(d))
     text = d.get("text_config", d)
@@ -638,7 +646,7 @@ def shrink(d, fam):
                 c[key] = TINY_SIZES[key]
 
     layers(text)
-    for key, v in fam.tiny.items():
+    for key, v in list(fam.tiny.items()) + list((extra or {}).items()):
         if isinstance(v, dict) and isinstance(text.get(key), dict):
             text[key].update(v)
         else:
@@ -722,15 +730,21 @@ def convert(llama_cpp, hf_dir, out, outtype, python):
         sys.exit(f"convert_hf_to_gguf.py failed:\n{r.stderr[-4000:]}")
 
 
-def make_tiny(kind, llama_cpp, out_dir, python):
-    """Writes OUT_DIR/{kind}_conv.{gguf,tfref}; returns the smallest router gap and the loader's worst error."""
+def tiny_stem(kind, gpu):
+    return f"{kind}_gpu" if gpu else f"{kind}_conv"
+
+
+def make_tiny(kind, llama_cpp, out_dir, python, gpu=False):
+    """Writes OUT_DIR/{kind}_conv.{gguf,tfref} ({kind}_gpu with `gpu`); returns the smallest router gap and the loader's worst error."""
     fam = FAMILIES.get(kind) or Family()
-    d = shrink(read_config(os.path.join(HERE, "configs", f"{kind}.json")), fam)
+    if gpu and kind not in GPU_SIZES:
+        sys.exit(f"--gpu: no GPU sizes for {kind} (only {', '.join(GPU_SIZES)})")
+    d = shrink(read_config(os.path.join(HERE, "configs", f"{kind}.json")), fam, GPU_SIZES[kind] if gpu else None)
     _, cfg = family_config(d)
     torch.manual_seed(TINY_SEED)
     model = make_model(fam, cfg).float().eval()
     tiny_init(model, TINY_SEED)
-    stem = os.path.join(out_dir, f"{kind}_conv")
+    stem = os.path.join(out_dir, tiny_stem(kind, gpu))
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:  # Windows keeps mapped GGUFs
         hf = os.path.join(tmp, "hf")
         model.save_pretrained(hf)
@@ -786,17 +800,17 @@ def tiny_main(args):
 
     if not args.llama_cpp:
         sys.exit("--tiny needs --llama-cpp, a llama.cpp checkout (its convert_hf_to_gguf.py and gguf-py)")
-    names = [f"{args.tiny}_conv{ext}" for ext in (".gguf", ".tfref", ".config.json")]
+    names = [f"{tiny_stem(args.tiny, args.gpu)}{ext}" for ext in (".gguf", ".tfref", ".config.json")]
     digest = lambda p: hashlib.sha256(open(p, "rb").read()).hexdigest()  # noqa: E731
     if not args.check:
-        gap, err = make_tiny(args.tiny, args.llama_cpp, args.out_dir, args.convert_python)
+        gap, err = make_tiny(args.tiny, args.llama_cpp, args.out_dir, args.convert_python, args.gpu)
         for n in names:
             print(f"wrote {os.path.join(args.out_dir, n)} ({os.path.getsize(os.path.join(args.out_dir, n))} bytes)")
         print(f"loader check: f32 conversion loads back within {err:.2e}")
         print(f"smallest gap between the k-th and (k+1)-th router choice: {gap:.2e}")
         return
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
-        make_tiny(args.tiny, args.llama_cpp, tmp, args.convert_python)
+        make_tiny(args.tiny, args.llama_cpp, tmp, args.convert_python, args.gpu)
         bad = [n for n in names if digest(os.path.join(tmp, n)) != digest(os.path.join(args.out_dir, n))]
     if bad:
         sys.exit(f"MISMATCH: {', '.join(bad)} differ from a fresh run")
@@ -820,6 +834,7 @@ def main():
     ap.add_argument("--convert-python", default=sys.executable,
                     help="Python for the converter, with the transformers llama.cpp pins (4.57)")
     ap.add_argument("--check", action="store_true", help="with --tiny, compare a fresh run with OUT_DIR's files")
+    ap.add_argument("--gpu", action="store_true", help="with --tiny, the GPU kernels' head sizes (TASK-47), as KIND_gpu")
     args = ap.parse_args()
     if args.threads:
         torch.set_num_threads(args.threads)

@@ -283,8 +283,9 @@ pub var gpu_adopt: ?*const fn (buf: []u8) bool = null;
 /// Set with a GPU (TASK-12): runs a group of experts there in one call, each
 /// on its own rows of `x`, and returns true, or false to use the CPU path.
 pub var gpu_experts: ?*const fn (job: ExpertJob) bool = null;
-/// Diagnosis only: called with a layer's intermediate values by name (TF_DUMP_LAYER in olmoe_run).
-pub var dump: ?*const fn (name: []const u8, layer: usize, data: []const f32) void = null;
+/// Diagnosis and tests: called with a layer's intermediate values by name (TF_DUMP_LAYER in olmoe_run).
+/// A test may overwrite a part's input (`attn_in`, `mlp_in`) to run that part alone (TASK-47).
+pub var dump: ?*const fn (name: []const u8, layer: usize, data: []f32) void = null;
 
 /// Set with a GPU (TASK-29): the gated delta rule of one Gated DeltaNet layer
 /// there, updating the state in place, or false to run it on the CPU.
@@ -2457,6 +2458,10 @@ pub fn step(gpa: std.mem.Allocator, w: *const Weights, moe: Moe, cache: *KvCache
         {
             glm53.mlp(l.mlp.?, cfg.swiglu_limit, x, n, mlp_g, mlp_u, mlp_y, out, scratch);
             Profile.lap(&profile.experts, &pt);
+            if (dump) |f|
+            {
+                f("mlp_out", li, out);
+            }
         }
         else
         {
@@ -2483,6 +2488,10 @@ pub fn step(gpa: std.mem.Allocator, w: *const Weights, moe: Moe, cache: *KvCache
                 cap.apply(li, idx, wts, n * k, cap_count, cap_list);
             }
             Profile.lap(&profile.router, &pt);
+            if (dump) |f|
+            {
+                f("router_w", li, wts[0 .. n * k]);
+            }
             try moe.run(moe.ctx, li, x, n, idx, wts, out);
             if (dump) |f|
             {

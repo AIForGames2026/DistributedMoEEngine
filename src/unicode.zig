@@ -48,6 +48,35 @@ pub fn isHan(cp: u21) bool {
     return inRanges(&tables.han, cp);
 }
 
+/// Category Lt alone, for the regex engine (TASK-47).
+pub fn isTitle(cp: u21) bool {
+    return inRanges(&tables.title, cp);
+}
+
+/// Category Lm alone, for the regex engine (TASK-47).
+pub fn isModifier(cp: u21) bool {
+    return inRanges(&tables.modifier, cp);
+}
+
+/// The code point's case fold when that is one code point, else itself (as `(?i)` compares).
+pub fn fold(cp: u21) u21 {
+    var lo: usize = 0;
+    var hi: usize = tables.folds.len;
+    while (lo < hi)
+    {
+        const mid = (lo + hi) / 2;
+        if (tables.folds[mid][0] < cp)
+        {
+            lo = mid + 1;
+        }
+        else
+        {
+            hi = mid;
+        }
+    }
+    return if (lo < tables.folds.len and tables.folds[lo][0] == cp) tables.folds[lo][1] else cp;
+}
+
 /// The White_Space property, which `\s` matches in the tokenizers' regexes.
 pub fn isSpace(cp: u21) bool {
     return switch (cp) {

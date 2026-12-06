@@ -1,0 +1,53 @@
+gpu: NVIDIA GeForce RTX 5070 Ti (compute 12.0), weights copied to device memory (0.00 GB in 0.00 s)
+parts-gpu: qwen3_moe_gpu: kernels ran 24 matmuls, 12 fused, 12 expert groups, 12 attention, 0 QSA, 0 delta rule
+parts-gpu: qwen3_moe_gpu: against the CPU 9.54e-7, two GPU runs 0.00e0
+gpu: NVIDIA GeForce RTX 5070 Ti (compute 12.0), weights copied to device memory (0.00 GB in 0.00 s)
+parts-gpu: qwen3_5_moe_gpu: kernels ran 66 matmuls, 48 fused, 24 expert groups, 6 attention, 0 QSA, 18 delta rule
+parts-gpu: qwen3_5_moe_gpu: against the CPU 6.23e-7, two GPU runs 0.00e0
+gpu: NVIDIA GeForce RTX 5070 Ti (compute 12.0), weights copied to device memory (0.00 GB in 0.00 s)
+[default] (warn): gpu: a f16 weight (256x16) runs on the CPU: no GPU kernel reads its format or width
+parts-gpu: qwen4_exp_gpu: kernels ran 144 matmuls, 48 fused, 24 expert groups, 1 attention, 5 QSA, 18 delta rule
+parts-gpu: qwen4_exp_gpu: against the CPU 2.98e-7, two GPU runs 0.00e0
+gpu: 108 calls on f16 weights ran on the CPU (no_kernel)
+gpu: NVIDIA GeForce RTX 5070 Ti (compute 12.0), weights copied to device memory (0.00 GB in 0.00 s)
+parts-gpu: olmoe_conv: kernels ran 24 matmuls, 12 fused, 12 expert groups, 0 attention, 0 QSA, 0 delta rule
+parts-gpu: olmoe_conv: against the CPU 5.96e-7, two GPU runs 0.00e0
+gpu: 108 calls on f16 weights ran on the CPU (no_kernel)
+gpu: NVIDIA GeForce RTX 5070 Ti (compute 12.0), weights copied to device memory (0.00 GB in 0.00 s)
+parts-gpu: qwen2_moe_conv: kernels ran 36 matmuls, 24 fused, 12 expert groups, 0 attention, 0 QSA, 0 delta rule
+parts-gpu: qwen2_moe_conv: against the CPU 5.33e-7, two GPU runs 0.00e0
+gpu: 108 calls on f16 weights ran on the CPU (no_kernel)
+gpu: NVIDIA GeForce RTX 5070 Ti (compute 12.0), weights copied to device memory (0.00 GB in 0.00 s)
+parts-gpu: qwen3_moe_conv: kernels ran 24 matmuls, 12 fused, 12 expert groups, 0 attention, 0 QSA, 0 delta rule
+parts-gpu: qwen3_moe_conv: against the CPU 1.44e-6, two GPU runs 0.00e0
+gpu: 108 calls on f16 weights ran on the CPU (no_kernel)
+gpu: NVIDIA GeForce RTX 5070 Ti (compute 12.0), weights copied to device memory (0.00 GB in 0.00 s)
+parts-gpu: mixtral_conv: kernels ran 24 matmuls, 12 fused, 12 expert groups, 0 attention, 0 QSA, 0 delta rule
+parts-gpu: mixtral_conv: against the CPU 3.48e-7, two GPU runs 0.00e0
+gpu: 108 calls on f16 weights ran on the CPU (no_kernel)
+gpu: NVIDIA GeForce RTX 5070 Ti (compute 12.0), weights copied to device memory (0.00 GB in 0.00 s)
+parts-gpu: deepseek_v3_conv: kernels ran 228 matmuls, 18 fused, 12 expert groups, 0 attention, 0 QSA, 0 delta rule
+parts-gpu: deepseek_v3_conv: against the CPU 4.31e-7, two GPU runs 0.00e0
+gpu: 108 calls on f16 weights ran on the CPU (no_kernel)
+gpu: NVIDIA GeForce RTX 5070 Ti (compute 12.0), weights copied to device memory (0.00 GB in 0.00 s)
+[default] (warn): gpu: a q8_0 weight (96x64) runs on the CPU: the GPU's expert kernels add no biases and use no 
+gpt-oss SwiGLU
+parts-gpu: gpt_oss_conv: kernels ran 336 matmuls, 18 fused, 0 expert groups, 0 attention, 0 QSA, 0 delta rule
+parts-gpu: gpt_oss_conv: against the CPU 6.72e-7, two GPU runs 0.00e0
+gpu: 108 calls on f16 weights ran on the CPU (no_kernel)
+gpu: 36 calls on q8_0 weights ran on the CPU (biased)
+gpu: NVIDIA GeForce RTX 5070 Ti (compute 12.0), weights copied to device memory (0.00 GB in 0.00 s)
+parts-gpu: qwen3_5_moe_conv: kernels ran 66 matmuls, 48 fused, 24 expert groups, 0 attention, 0 QSA, 0 delta rule
+parts-gpu: qwen3_5_moe_conv: against the CPU 9.54e-7, two GPU runs 0.00e0
+gpu: 108 calls on f16 weights ran on the CPU (no_kernel)
+gpu: 36 calls on q8_0 weights ran on the CPU (biased)
+gpu: NVIDIA GeForce RTX 5070 Ti (compute 12.0), weights copied to device memory (0.00 GB in 0.00 s)
+parts-gpu: qwen4_exp_conv: kernels ran 144 matmuls, 48 fused, 24 expert groups, 0 attention, 0 QSA, 0 delta rule
+parts-gpu: qwen4_exp_conv: against the CPU 6.77e-7, two GPU runs 0.00e0
+gpu: 216 calls on f16 weights ran on the CPU (no_kernel)
+gpu: 36 calls on q8_0 weights ran on the CPU (biased)
+gpu: NVIDIA GeForce RTX 5070 Ti (compute 12.0), weights copied to device memory (0.00 GB in 0.00 s)
+parts-gpu: glm5_next_conv: kernels ran 258 matmuls, 54 fused, 12 expert groups, 0 attention, 0 QSA, 0 delta rule
+parts-gpu: glm5_next_conv: against the CPU 5.53e-7, two GPU runs 0.00e0
+gpu: 312 calls on f16 weights ran on the CPU (no_kernel)
+gpu: 36 calls on q8_0 weights ran on the CPU (biased)

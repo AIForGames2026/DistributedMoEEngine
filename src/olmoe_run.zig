@@ -2411,7 +2411,7 @@ var dump_layer: ?usize = null;
 var dump_count: [8]usize = @splat(0);
 
 /// Writes layer TF_DUMP_LAYER's values to NAME.L.PASS.f32 in the working directory, one file per forward pass.
-fn dumpOne(name: []const u8, layer: usize, data: []const f32) void
+fn dumpOne(name: []const u8, layer: usize, data: []f32) void
 {
     if (dump_layer != layer)
     {

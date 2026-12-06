@@ -41,8 +41,13 @@ pub fn build(b: *std.Build) void {
     // tiny models from llama.cpp's converter (tools/ref/ref_hf.py --tiny).
     for ([_][]const u8{ "mixtral_tiny", "deepseek_tiny", "gptoss_tiny", "qwen2moe_tiny", "olmoe_conv", "qwen2_moe_conv", "qwen3_moe_conv", "mixtral_conv", "deepseek_v3_conv", "gpt_oss_conv", "qwen3_5_moe_conv", "qwen4_exp_conv", "glm5_next_conv" }) |stem|
     {
-        for ([_][]const u8{ ".gguf", ".tfref" }) |ext|
+        for ([_][]const u8{ ".gguf", ".tfref", ".parts.tfref" }) |ext|
         {
+            // Part fixtures (TASK-47, tools/ref/ref_parts.py) exist for the converter's models only.
+            if (std.mem.eql(u8, ext, ".parts.tfref") and !std.mem.endsWith(u8, stem, "_conv"))
+            {
+                continue;
+            }
             const name = b.fmt("{s}{s}", .{ stem, ext });
             engine.addAnonymousImport(name, .{ .root_source_file = b.path(b.fmt("tests/golden/{s}", .{name})) });
         }
@@ -334,6 +339,31 @@ fn addIo(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.builtin.
         linkCuda(b, bench_mod, cuda, on_windows);
         const bench = b.addExecutable(.{ .name = "attbench", .root_module = bench_mod });
         b.step("attbench", "Build the attention kernel benchmark (needs -Dgpu=true)").dependOn(&b.addInstallArtifact(bench, .{}).step);
+
+        // Part tests on the GPU (TASK-47): each part on the CPU and twice on the GPU, against transformers.
+        const parts_mod = b.createModule(.{
+            .root_source_file = b.path("src/parts_gpu.zig"),
+            .target = target,
+            .optimize = optimize,
+            .link_libc = true,
+        });
+        parts_mod.addIncludePath(b.path("include"));
+        parts_mod.addCSourceFiles(.{ .files = &c_sources, .flags = &c_flags });
+        parts_mod.addAnonymousImport("kernels.fatbin", .{ .root_source_file = fatbin_file.? });
+        parts_mod.addCSourceFile(.{ .file = b.path("csrc/tf_gpu.c"), .flags = &c_flags });
+        parts_mod.addIncludePath(.{ .cwd_relative = b.pathJoin(&.{ cuda, "include" }) });
+        linkCuda(b, parts_mod, cuda, on_windows);
+        for ([_][]const u8{ "olmoe_conv", "qwen2_moe_conv", "qwen3_moe_conv", "mixtral_conv", "deepseek_v3_conv", "gpt_oss_conv", "qwen3_5_moe_conv", "qwen4_exp_conv", "glm5_next_conv", "qwen3_moe_gpu", "qwen3_5_moe_gpu", "qwen4_exp_gpu" }) |stem|
+        {
+            for ([_][]const u8{ ".gguf", ".parts.tfref" }) |ext|
+            {
+                const name = b.fmt("{s}{s}", .{ stem, ext });
+                parts_mod.addAnonymousImport(name, .{ .root_source_file = b.path(b.fmt("tests/golden/{s}", .{name})) });
+            }
+        }
+        // Only this test: the files it imports have tests of their own that embed other fixtures.
+        const parts_test = b.addTest(.{ .root_module = parts_mod, .filters = &.{"every part runs on the GPU"} });
+        b.step("parts-gpu", "Run the part tests on the GPU (needs -Dgpu=true)").dependOn(&b.addRunArtifact(parts_test).step);
     }
 }
 

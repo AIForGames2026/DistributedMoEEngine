@@ -75,6 +75,7 @@ test {
     _ = @import("gguf.zig");
     _ = @import("hf_model.zig");
     _ = @import("unicode.zig");
+    _ = @import("regex.zig");
     _ = @import("tokenizer.zig");
     _ = @import("chat.zig");
     _ = @import("jinja.zig");
@@ -97,6 +98,7 @@ test {
     _ = @import("netaddr.zig");
     _ = @import("placement.zig");
     _ = @import("olmoe.zig");
+    _ = @import("parts.zig");
     _ = @import("kv_format.zig");
     _ = @import("expert_cache.zig");
     _ = @import("auth.zig");

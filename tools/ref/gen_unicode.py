@@ -56,6 +56,16 @@ def main():
     symbols = ranges(lambda cp: cat(cp).startswith("S"))
     han_re = regex.compile(r"\p{Han}")
     han = ranges(lambda cp: han_re.match(chr(cp)) is not None)
+    # TASK-47: Lt and Lm on their own for the regex engine, and single-code-point case folds.
+    title = ranges(lambda cp: cat(cp) == "Lt")
+    modifier = ranges(lambda cp: cat(cp) == "Lm")
+    folds = []
+    for cp in range(MAX):
+        if 0xD800 <= cp <= 0xDFFF:
+            continue
+        f = chr(cp).casefold()
+        if len(f) == 1 and ord(f) != cp:
+            folds.append((cp, ord(f)))
 
     ccc = []
     for cp in range(MAX):
@@ -108,6 +118,9 @@ def main():
     emit("punctuation", "[2]u21", punctuation, tup)
     emit("symbols", "[2]u21", symbols, tup)
     emit("han", "[2]u21", han, tup)
+    emit("title", "[2]u21", title, tup)
+    emit("modifier", "[2]u21", modifier, tup)
+    emit("folds", "[2]u21", folds, tup)
     emit("combining", "[3]u21", ccc, tup)
     emit("decomp_index", "[3]u21", decomp_index, tup)
     emit("decomp_data", "u21", decomp_data, lambda r: f"0x{r:X}")

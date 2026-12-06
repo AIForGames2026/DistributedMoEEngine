@@ -107,6 +107,8 @@ const pres = [_]Pre{
     .{ .name = "deepseek-llm", .regexes = &deepseek_llm_regexes },
     // DBRX's pattern is OpenAI's cl100k, the same as GLM-4's, but its merges are kept.
     .{ .name = "dbrx", .regexes = &.{glm4_regex}, .pattern = .glm4 },
+    // TASK-51: Llama 4's pattern is GPT-4o's.
+    .{ .name = "llama4", .regexes = &.{gpt4o_regex}, .pattern = .gpt4o, .ignore_merges = true },
 };
 
 fn preOf(name: []const u8) ?*const Pre {

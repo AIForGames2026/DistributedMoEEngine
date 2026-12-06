@@ -82,7 +82,8 @@ def record(kind, out_dir):
             attn = getattr(layer, "linear_attn", None) or getattr(layer, "self_attn", None) or getattr(layer, "attn", None) or getattr(layer, "mamba", None)
             if attn is None:
                 attn = layer.norm_attn_norm.attn if hasattr(layer, "norm_attn_norm") else layer.attention  # DBRX's, then Ling 2's
-            ffn = getattr(layer, "mlp", None) or getattr(layer, "block_sparse_moe", None) or getattr(layer, "moe_block", None) or layer.ffn
+            ffn = (getattr(layer, "mlp", None) or getattr(layer, "block_sparse_moe", None) or getattr(layer, "moe_block", None)
+                   or getattr(layer, "feed_forward", None) or layer.ffn)
 
         def attn_hook(mod, args, kwargs, res, l=l):
             save(f"layer{l}.attn.x", first_tensor(args, kwargs, "hidden_states"))
@@ -139,6 +140,14 @@ def record(kind, out_dir):
                             picks.setdefault((l, t), set()).add(e)
                 hooks.append(mlp.register_forward_hook(pick))
             out[f"_picks{l}"] = picks
+        elif type(getattr(ffn, "gate", None)).__name__ == "Llama4Gate":
+            # Llama 4 (TASK-51): ref_hf.py's gate gives the choices and the weights that scale their input.
+            def llama4(mod, args, res, l=l):
+                idx, w = res[2].reshape(TOKENS, -1), res[1].reshape(TOKENS, -1)
+                order = idx.argsort(-1)
+                out[f"layer{l}.ffn.idx"] = torch.gather(idx, 1, order).numpy().astype(np.int32)
+                out[f"layer{l}.ffn.w"] = torch.gather(w, 1, order).detach().float().numpy().astype(np.float32)
+            hooks.append(ffn.gate.register_forward_hook(llama4))
         else:
             def fused(mod, args, kwargs, res, l=l, block=ffn):
                 idx = args[1] if len(args) > 1 else kwargs.get("top_k_index", kwargs.get("router_indices"))

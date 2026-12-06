@@ -22,6 +22,7 @@ const models = .{
     .{ "qwen3_5_moe_gpu", Need{ .attention = true, .delta_rule = true } },
     .{ "qwen4_exp_gpu", Need{ .qsa = true, .delta_rule = true } },
     .{ "qwen3_next_gpu", Need{ .attention = true, .delta_rule = true } },
+    .{ "llama4_gpu", Need{ .attention = true } },
     .{ "olmoe_conv", Need{} },
     .{ "qwen2_moe_conv", Need{} },
     .{ "qwen3_moe_conv", Need{} },
@@ -51,6 +52,7 @@ const models = .{
     // Its experts' widths are not multiples of 32, which the GPU's kernels need.
     .{ "nemotron_h_puzzle_conv", Need{ .experts = false } },
     .{ "granitemoehybrid_conv", Need{} },
+    .{ "llama4_conv", Need{} },
 };
 
 const Hooks = struct {

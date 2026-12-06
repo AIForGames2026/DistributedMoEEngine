@@ -1,0 +1,10 @@
+[transformers] `rope_parameters`'s high_freq_factor field must be greater than low_freq_factor, got high_freq_factor=1.0 and low_freq_factor=1.0
+prompt 0: 5 tokens; next token after the prompt: ' Paris'
+  greedy: 'The capital of France is Paris. The capital of Germany is Berlin. The capital of Italy is Rome. The capital of Spain is Madrid. The capital of Portugal is Lisbon. The capital'
+prompt 1: 17 tokens; next token after the prompt: ' fibonacci'
+  greedy: 'def fibonacci(n):\n    if n < 2:\n        return n\n    return fibonacci(n-1) + fibonacci(n-2)\n\n# Example usage:\nprint(fibonacci(10))  # Output: 55\n```\n\n### Iterative'
+prompt 2: 15 tokens; next token after the prompt: ' that'
+  greedy: 'Mixture-of-experts models route each token to a few experts, so that each expert processes only a fraction of the input tokens. This reduces computation cost compared to processing all tokens with all experts. However, as the number of tokens'
+smallest gap between the k-th and (k+1)-th router choice: 7.93e-06
+wrote /home/admin/lukehinojosa/models/t51/scout_golden.tfref (143890752 bytes, 304 tensors)
+GOLDEN_EXIT=0

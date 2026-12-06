@@ -49,7 +49,7 @@ const families = @import("families.zig");
 const mamba = @import("mamba.zig");
 pub const KvFormat = kv_format.KvFormat;
 
-pub const QkNorm = enum { none, whole, per_head };
+pub const QkNorm = enum { none, whole, per_head, unit };
 pub const Router = enum { softmax, sigmoid, sparsemixer };
 pub const NormKind = enum { rms, layer };
 
@@ -57,7 +57,8 @@ pub const Config = struct {
     /// The family's name, for messages, and its name with YaRN turned on, if it differs.
     name: []const u8 = "OLMoE",
     name_yarn: []const u8 = "",
-    /// QK norm: none, over each token's whole projection (OLMoE), or over each head.
+    /// QK norm: none, over each token's whole projection (OLMoE), or over each head; `unit` is
+    /// Llama 4's, over each head with no weight, after rope and on layers with rope only.
     qk_norm: QkNorm = .per_head,
     /// QK norm comes after rope rather than before it (Hunyuan, TASK-48).
     qk_norm_after_rope: bool = false,
@@ -65,9 +66,11 @@ pub const Config = struct {
     /// TASK-48), rather than tiled as llama.cpp reorders them for Qwen3.5.
     ssm_grouped: bool = false,
     /// Llama 4's query scale by position (Mistral Large 3, TASK-48): 1 plus this times the log of
-    /// one plus the position over `attn_temp_len`; 0 for none.
+    /// one plus the position (plus `attn_temp_offset`) over `attn_temp_len`; 0 for none. With
+    /// grouped-query attention it scales the layers without rope only (Llama 4, TASK-51).
     attn_temp: f32 = 0,
     attn_temp_len: usize = 0,
+    attn_temp_offset: usize = 0,
     /// The GGUF name of each layer's norm before its feed-forward block.
     ffn_norm_name: []const u8 = "ffn_norm",
     /// The Gated DeltaNet's projections are merged as [qkv; z] and [beta; alpha] (llama.cpp's Qwen3.8).
@@ -219,6 +222,16 @@ pub const Config = struct {
     /// Layers with their own expert counts (Bolt): `experts` is then the largest, and each MoE
     /// layer's router has as many rows as it has experts.
     per_layer_experts: bool = false,
+    /// TASK-51 (Llama 4): layers whose attention has no rope, one bit each.
+    nope_layers: u256 = 0,
+    /// Layers with rope attend only within their own chunk of this many positions, 0 for none.
+    attn_chunk: usize = 0,
+    /// The router's weight scales each expert's input rather than its output (one expert per token).
+    route_input: bool = false,
+    /// Every this-many-th layer has an MoE block and the others a dense one (Maverick); 0 for all.
+    moe_step: usize = 0,
+    /// The file's `rope_freqs` divide each pair's frequency (Llama 3's rope scaling).
+    rope_freqs: bool = false,
 
     pub fn qDim(self: Config) usize
     {
@@ -297,7 +310,24 @@ pub const Config = struct {
         {
             return bit(self.layer_moe, layer);
         }
+        if (self.moe_step > 1)
+        {
+            return (layer + 1) % self.moe_step == 0;
+        }
         return layer >= self.dense_layers;
+    }
+
+    /// Llama 4's query scale at position `pos` (`attn_temp`).
+    pub fn queryScale(self: Config, pos: usize) f32
+    {
+        const p: f32 = @floatFromInt((pos + self.attn_temp_offset) / self.attn_temp_len);
+        return 1 + self.attn_temp * @log(1 + p);
+    }
+
+    /// Whether `layer`'s attention rotates its queries and keys.
+    pub fn ropeAt(self: Config, layer: usize) bool
+    {
+        return !self.nope and !bit(self.nope_layers, layer);
     }
 
     /// The size of the experts' input and output: the model's width, or LatentMoE's latent size.
@@ -864,6 +894,25 @@ test "erfc and the exact GELU match known values" {
 /// or over each head (Qwen3).
 fn qkNorm(cfg: Config, v: []f32, w: []const f32) void
 {
+    if (cfg.qk_norm == .unit)
+    {
+        var at: usize = 0;
+        while (at < v.len) : (at += cfg.head_dim)
+        {
+            const head = v[at..][0..cfg.head_dim];
+            var ss: f32 = 0;
+            for (head) |e|
+            {
+                ss += e * e;
+            }
+            const inv = 1.0 / @sqrt(ss / @as(f32, @floatFromInt(head.len)) + cfg.eps);
+            for (head) |*e|
+            {
+                e.* *= inv;
+            }
+        }
+        return;
+    }
     if (w.len == 0)
     {
         return;
@@ -1263,7 +1312,8 @@ pub const Rope = struct {
         return r;
     }
 
-    /// LongRoPE (Phi-3.5-MoE, TASK-49): each pair's frequency divided by its factor, cos and sin scaled.
+    /// LongRoPE (Phi-3.5-MoE, TASK-49) and Llama 3's factors: each pair's frequency divided by its
+    /// factor, cos and sin scaled by LongRoPE's `rope_mscale`.
     pub fn longRope(self: *Rope, cfg: Config, factors: []const f32) void
     {
         const fdim: f32 = @floatFromInt(cfg.rotaryDim());
@@ -1271,7 +1321,7 @@ pub const Rope = struct {
         {
             self.inv_freq[i] = 1.0 / (factors[i] * std.math.pow(f32, cfg.rope_theta, @as(f32, @floatFromInt(2 * i)) / fdim));
         }
-        self.scale = cfg.rope_mscale;
+        self.scale = if (cfg.rope_mscale != 0) cfg.rope_mscale else 1;
     }
 
     /// Rotates each `head_dim` slice of `x` (one token, all heads) in place:
@@ -1977,6 +2027,12 @@ pub const Weights = struct {
             self.rope_short = try g.flat("rope_factors_short.weight", half);
             self.rope_long = try g.flat("rope_factors_long.weight", half);
         }
+        else if (cfg.rope_freqs)
+        {
+            // Llama 3's rope scaling (Llama 4): one set of factors for every context length.
+            self.rope_short = try g.flat("rope_freqs.weight", cfg.rotaryDim() / 2);
+            self.rope_long = self.rope_short;
+        }
         if (cfg.ple_layer != null)
         {
             const t = try g.info("per_layer_token_embd.weight");
@@ -2191,7 +2247,7 @@ pub const Weights = struct {
                     l.v = try g.mat(n(&buf, i, "attn_v"), cfg.kvDim(), d);
                 }
                 l.o = try g.mat(n(&buf, i, "attn_output"), d, cfg.qDim());
-                if (cfg.qk_norm != .none)
+                if (cfg.qk_norm != .none and cfg.qk_norm != .unit)
                 {
                     l.q_norm = try g.vec(n(&buf, i, "attn_q_norm"), qn);
                     l.k_norm = try g.vec(n(&buf, i, "attn_k_norm"), kn);
@@ -2788,6 +2844,7 @@ pub fn step(gpa: std.mem.Allocator, w: *const Weights, moe: Moe, cache: *KvCache
     const probs = try a.alloc(f32, n * cfg.experts);
     const idx = try a.alloc(u32, n * k);
     const wts = try a.alloc(f32, n * k);
+    const routed_x = try a.alloc(f32, if (cfg.route_input) n * d else 0);
     // Lookahead guesses: per horizon and target layer, top_k + extra experts per token.
     const la = moe.ahead;
     const kx = if (la) |p| k + p.extra else 0;
@@ -2931,7 +2988,7 @@ pub fn step(gpa: std.mem.Allocator, w: *const Weights, moe: Moe, cache: *KvCache
             }
             else
             {
-                try attn.run(cfg, l, cache, cfg.attnIndex(li), &rope, rope_cs, rope_sn, x, n, pos0, threads, trace, tmp, scratch, &pt);
+                try attn.run(cfg, l, li, cache, cfg.attnIndex(li), &rope, rope_cs, rope_sn, x, n, pos0, threads, trace, tmp, scratch, &pt);
             }
             if (dump) |f|
             {
@@ -3057,6 +3114,19 @@ pub fn step(gpa: std.mem.Allocator, w: *const Weights, moe: Moe, cache: *KvCache
                     @memset(lat_y[0 .. n * lat], 0);
                     try moe.run(moe.ctx, li, lat_x[0 .. n * lat], n, idx, wts, lat_y[0 .. n * lat]);
                     l.latent_up.matmul(lat_y, n, out, scratch);
+                }
+                else if (cfg.route_input)
+                {
+                    // Llama 4 weighs each token's input to its one expert, whose output then counts in full.
+                    for (0..n) |t|
+                    {
+                        for (routed_x[t * d ..][0..d], x[t * d ..][0..d]) |*o, v|
+                        {
+                            o.* = v * wts[t];
+                        }
+                        wts[t] = 1;
+                    }
+                    try moe.run(moe.ctx, li, routed_x, n, idx, wts, out);
                 }
                 else
                 {
@@ -3262,7 +3332,7 @@ const Attention = struct {
     }
 
     /// Attention layer `ai` on `n` normalized inputs `x` from `pos0`, into `out` (n x d_model).
-    fn run(self: *const Attention, cfg: Config, l: *const Layer, cache: *KvCache, ai: usize, rope: *const Rope, rope_cs: []const f32, rope_sn: []const f32, x: []const f32, n: usize, pos0: usize, threads: usize, trace: ?Trace, out: []f32, scratch: []f32, pt: *u64) !void
+    fn run(self: *const Attention, cfg: Config, l: *const Layer, li: usize, cache: *KvCache, ai: usize, rope: *const Rope, rope_cs: []const f32, rope_sn: []const f32, x: []const f32, n: usize, pos0: usize, threads: usize, trace: ?Trace, out: []f32, scratch: []f32, pt: *u64) !void
     {
         const d = cfg.d_model;
         const qd = cfg.qDim();
@@ -3283,6 +3353,9 @@ const Attention = struct {
         // Granite MoE and Grok-1 (TASK-49) give their own score scale.
         const scale = if (cfg.attn_scale != 0) cfg.attn_scale else 1.0 / @sqrt(@as(f32, @floatFromInt(cfg.head_dim)));
         const qp = if (cfg.attn_gate) qg else q;
+        const use_rope = cfg.ropeAt(li);
+        // Llama 4's layers with rope attend within their chunk, from the chunk's first position.
+        const chunk = if (use_rope) cfg.attn_chunk else 0;
         const fused = if (gpu_matmuls) |f| f(&.{ l.q, l.k, l.v }, x[0 .. n * d], n, &.{ qp[0 .. n * l.q.rows], kn[0 .. n * kvd], vn[0 .. n * kvd] }) else false;
         if (!fused)
         {
@@ -3312,7 +3385,7 @@ const Attention = struct {
             pool.parallelFor(threads, n, TokenLoops.SplitGate{ .qg = qg, .q = q, .gate = gate, .heads = cfg.heads, .hd = cfg.head_dim }, TokenLoops.SplitGate.run);
         }
         Profile.lap(&profile.projections, pt);
-        pool.parallelFor(threads, n, TokenLoops.QkRope{ .cfg = cfg, .rope = rope, .q = q, .k = kn, .q_norm = l.q_norm, .k_norm = l.k_norm, .cs = rope_cs, .sn = rope_sn }, TokenLoops.QkRope.run);
+        pool.parallelFor(threads, n, TokenLoops.QkRope{ .cfg = cfg, .rope = rope, .q = q, .k = kn, .q_norm = l.q_norm, .k_norm = l.k_norm, .cs = rope_cs, .sn = rope_sn, .use_rope = use_rope, .pos0 = pos0 }, TokenLoops.QkRope.run);
         cache.store(ai, pos0, n, kn, vn);
         // QSA keeps only some blocks once there are more than its budget; until then attention is dense.
         const sparse = if (l.indexer) |ix| blk: {
@@ -3372,7 +3445,7 @@ const Attention = struct {
             on_gpu = true; // `att` is done, so the dense loops below are skipped
 
         }
-        else if (gpu_attention != null and plain_softmax and (cache.dev_k != 0 or cache.tier != null))
+        else if (gpu_attention != null and plain_softmax and chunk % AttentionJob.tile_positions == 0 and (cache.dev_k != 0 or cache.tier != null))
         {
             if (cache.tier) |tr|
             {
@@ -3382,22 +3455,33 @@ const Attention = struct {
             {
                 cache.tiles(ai, pos0 + n, tiles_k, tiles_v);
             }
-            const count = (pos0 + n + AttentionJob.tile_positions - 1) / AttentionJob.tile_positions;
-            on_gpu = gpu_attention.?(.{
-                .q = q,
-                .n = n,
-                .pos0 = pos0,
-                .heads = cfg.heads,
-                .kv_heads = cfg.kv_heads,
-                .kvd = kvd,
-                .scale = scale,
-                .tiles_k = tiles_k[0..count],
-                .tiles_v = tiles_v[0..count],
-                .splits = AttentionJob.splitsFor(n, cfg.heads, cfg.kv_heads, count),
-                .out = att,
-                .format = cache.format,
-                .hd = cfg.head_dim,
-            });
+            // The queries of each chunk run together, from the chunk's first tile (one run without chunks).
+            var t0: usize = 0;
+            on_gpu = true;
+            while (t0 < n and on_gpu)
+            {
+                const first = if (chunk > 0) (pos0 + t0) / chunk * chunk else 0;
+                const t1 = if (chunk > 0) @min(n, first + chunk - pos0) else n;
+                const ft = first / AttentionJob.tile_positions;
+                const count = (pos0 + t1 + AttentionJob.tile_positions - 1) / AttentionJob.tile_positions - ft;
+                const m = t1 - t0;
+                on_gpu = gpu_attention.?(.{
+                    .q = q[t0 * qd ..][0 .. m * qd],
+                    .n = m,
+                    .pos0 = pos0 + t0 - first,
+                    .heads = cfg.heads,
+                    .kv_heads = cfg.kv_heads,
+                    .kvd = kvd,
+                    .scale = scale,
+                    .tiles_k = tiles_k[ft..][0..count],
+                    .tiles_v = tiles_v[ft..][0..count],
+                    .splits = AttentionJob.splitsFor(m, cfg.heads, cfg.kv_heads, count),
+                    .out = att[t0 * qd ..][0 .. m * qd],
+                    .format = cache.format,
+                    .hd = cfg.head_dim,
+                });
+                t0 = t1;
+            }
         }
         if (!on_gpu and cache.tier != null)
         {
@@ -3416,7 +3500,7 @@ const Attention = struct {
             const last = pos0 + t;
             // gpt-oss: a sliding layer sees the last `sliding_window` positions, and a sink per head joins each softmax.
             const window = if (l.extras) |ex| ex.window else 0;
-            const from = if (window > 0 and last + 1 > window) last + 1 - window else 0;
+            const from = if (chunk > 0) last / chunk * chunk else if (window > 0 and last + 1 > window) last + 1 - window else 0;
             for (0..cfg.heads) |hd|
             {
                 const off = hd * cfg.head_dim;
@@ -3531,26 +3615,42 @@ const TokenLoops = struct {
         k_norm: []const f32,
         cs: []const f32,
         sn: []const f32,
+        /// Whether this layer rotates; Llama 4's layers without rope scale their queries by position.
+        use_rope: bool = true,
+        pos0: usize = 0,
         fn run(self: @This(), first: usize, end: usize) void
         {
             const cfg = self.cfg;
             const qd = cfg.qDim();
             const kvd = cfg.kvDim();
             const half = self.rope.half;
+            const norm_first = !cfg.qk_norm_after_rope and cfg.qk_norm != .unit;
+            const norm_after = !norm_first and (cfg.qk_norm != .unit or self.use_rope);
             for (first..end) |t|
             {
                 const qt = self.q[t * qd ..][0..qd];
                 const kt = self.k[t * kvd ..][0..kvd];
                 const cs = self.cs[t * half ..][0..half];
                 const sn = self.sn[t * half ..][0..half];
-                if (!cfg.qk_norm_after_rope)
+                if (norm_first)
                 {
                     qkNorm(cfg, qt, self.q_norm);
                     qkNorm(cfg, kt, self.k_norm);
                 }
-                self.rope.applyAt(qt, cfg.heads, cfg.head_dim, cs, sn);
-                self.rope.applyAt(kt, cfg.kv_heads, cfg.head_dim, cs, sn);
-                if (cfg.qk_norm_after_rope)
+                if (self.use_rope)
+                {
+                    self.rope.applyAt(qt, cfg.heads, cfg.head_dim, cs, sn);
+                    self.rope.applyAt(kt, cfg.kv_heads, cfg.head_dim, cs, sn);
+                }
+                else if (cfg.attn_temp != 0)
+                {
+                    const s = cfg.queryScale(self.pos0 + t);
+                    for (qt) |*e|
+                    {
+                        e.* *= s;
+                    }
+                }
+                if (norm_after)
                 {
                     qkNorm(cfg, qt, self.q_norm);
                     qkNorm(cfg, kt, self.k_norm);
@@ -3805,7 +3905,7 @@ const Guesser = struct {
         const d = cfg.d_model;
         const n = self.n;
         const tl = &self.w.layers[target];
-        if (target < cfg.dense_layers)
+        if (!cfg.moeAt(target))
         {
             return;
         }
@@ -5524,6 +5624,8 @@ test "tiny models of every family from llama.cpp's converter match transformers 
         .{ "nemotron_h_moe_conv", "Nemotron-H" },
         .{ "nemotron_h_puzzle_conv", "Nemotron-H" },
         .{ "granitemoehybrid_conv", "Granite 4" },
+        // TASK-51: Llama 4, with Maverick's dense layers between its MoE ones.
+        .{ "llama4_conv", "Llama 4" },
     };
     inline for (cases) |c|
     {

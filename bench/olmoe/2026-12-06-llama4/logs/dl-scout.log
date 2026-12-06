@@ -1,0 +1,11 @@
+revision 42675345da11ade9203a5187595da7b74d4ff2ac
+Fetching 2 files:   0%|          | 0/2 [00:00<?, ?it/s]Downloading 'Llama-4-Scout-17B-16E-Instruct-Q4_K_M-00001-of-00002.gguf' to 'models/t51/scout/.cache/huggingface/download/-wKvC3bE_6aEjuqipEVB-bta03c=.e1a3539e1b4c205d7038cb276d92dc01709babc5c2eb8225bce3753ba64bbed7.incomplete'
+Downloading 'Llama-4-Scout-17B-16E-Instruct-Q4_K_M-00002-of-00002.gguf' to 'models/t51/scout/.cache/huggingface/download/HOrsEFG8sZcp4FZ2n64kn6BNEqo=.53d9a61b90e38330daa4bb07afe56aa3e74a3d3aa31d344c053ebbdcfe5d59fe.incomplete'
+Download complete. Moving file to models/t51/scout/Llama-4-Scout-17B-16E-Instruct-Q4_K_M-00002-of-00002.gguf
+Fetching 2 files:  50%|█████     | 1/2 [04:23<04:23, 263.75s/it]Download complete. Moving file to models/t51/scout/Llama-4-Scout-17B-16E-Instruct-Q4_K_M-00001-of-00002.gguf
+Fetching 2 files: 100%|██████████| 2/2 [10:29<00:00, 314.53s/it]Fetching 2 files: 100%|██████████| 2/2 [10:29<00:00, 314.53s/it]
+/home/admin/lukehinojosa/models/t51/scout
+DL_EXIT=0
+Llama-4-Scout-17B-16E-Instruct-Q4_K_M-00001-of-00002.gguf: sha256 ok
+Llama-4-Scout-17B-16E-Instruct-Q4_K_M-00002-of-00002.gguf: sha256 ok
+DL_ALL_DONE

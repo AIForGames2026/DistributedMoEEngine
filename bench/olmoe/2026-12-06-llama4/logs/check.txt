@@ -1,0 +1,12 @@
+tiny-llama4_conv-local: local: PASS: Llama 4 logits within 1e-2 of the PyTorch reference (worst 4.17e-6), every top-1 token identical local: PASS: generated tokens match transformers' generate(), logits within 1e-2 where held to it 
+tiny-llama4_conv-gpu: local: PASS: Llama 4 logits within 1e-2 of the PyTorch reference (worst 4.29e-6), every top-1 token identical local: PASS: generated tokens match transformers' generate(), logits within 1e-2 where held to it 
+tiny-llama4_conv-ahead: local: PASS: Llama 4 logits within 1e-2 of the PyTorch reference (worst 4.29e-6), every top-1 token identical local: PASS: generated tokens match transformers' generate(), logits within 1e-2 where held to it 
+tiny-llama4_conv-shm3-gpu: shm: PASS: Llama 4 logits within 1e-2 of the PyTorch reference (worst 4.29e-6), every top-1 token identical shm: PASS: generated tokens match transformers' generate(), logits within 1e-2 where held to it 
+tiny-llama4_gpu-local: local: PASS: Llama 4 logits within 1e-2 of the PyTorch reference (worst 5.84e-6), every top-1 token identical local: PASS: generated tokens match transformers' generate(), logits within 1e-2 where held to it 
+tiny-llama4_gpu-gpu: local: PASS: Llama 4 logits within 1e-2 of the PyTorch reference (worst 6.59e-6), every top-1 token identical local: PASS: generated tokens match transformers' generate(), logits within 1e-2 where held to it 
+tiny-llama4_gpu-ahead: local: PASS: Llama 4 logits within 1e-2 of the PyTorch reference (worst 6.59e-6), every top-1 token identical local: PASS: generated tokens match transformers' generate(), logits within 1e-2 where held to it 
+tiny-llama4_gpu-shm3-gpu: shm: PASS: Llama 4 logits within 1e-2 of the PyTorch reference (worst 6.59e-6), every top-1 token identical shm: PASS: generated tokens match transformers' generate(), logits within 1e-2 where held to it 
+scout-local-gpu: local: PASS: Llama 4 logits within 1e-2 of the PyTorch reference (worst 1.98e-4), every top-1 token identical local: PASS: generated tokens match transformers' generate(), logits within 1e-2 where held to it 
+scout-local-cpu: local: PASS: Llama 4 logits within 1e-2 of the PyTorch reference (worst 2.28e-4), every top-1 token identical local: PASS: generated tokens match transformers' generate(), logits within 1e-2 where held to it 
+scout-shm3-gpu: shm: PASS: Llama 4 logits within 1e-2 of the PyTorch reference (worst 1.98e-4), every top-1 token identical shm: PASS: generated tokens match transformers' generate(), logits within 1e-2 where held to it 
+CHECK_DONE

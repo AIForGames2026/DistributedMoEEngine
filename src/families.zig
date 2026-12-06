@@ -48,6 +48,8 @@ pub const all = [_]Family{
     // TASK-50: Mamba-2 hybrids.
     .{ .gguf = "nemotron_h_moe", .config = nemotronConfig },
     .{ .gguf = "granitehybrid", .config = graniteHybridConfig },
+    // TASK-51: Llama 4, text only.
+    .{ .gguf = "llama4", .config = llama4Config },
 };
 
 /// The entry for the GGUF's architecture.
@@ -690,5 +692,51 @@ fn graniteHybridConfig(h: gguf.Header) anyerror!Config
     {
         return error.Unsupported;
     }
+    return cfg;
+}
+
+/// Llama 4, text only (TASK-51): chunked attention on the layers with rope, an unweighted QK norm after
+/// rope, every fourth layer without rope and its queries scaled by position, Llama 3's rope factors, one
+/// expert per token whose router weight scales its input, a shared expert, and Maverick's dense layers.
+fn llama4Config(h: gguf.Header) anyerror!Config
+{
+    var g: Keys = .init(h);
+    var cfg = try common(h, "Llama 4");
+    // llama.cpp's files record neither the chunk nor the query scale, so these are transformers' defaults,
+    // which Scout and Maverick use; a size of 0 is MobileLLM's, which has no experts.
+    const chunk = g.opt("attention.sliding_window") orelse 8192;
+    const step = g.opt("interleave_moe_layer_step") orelse 1;
+    if (chunk == 0 or step == 0 or cfg.layers > 256 or cfg.top_k != 1 or cfg.experts > deepseek.max_experts)
+    {
+        return error.Unsupported;
+    }
+    cfg.attn_chunk = chunk;
+    cfg.attn_temp = g.float("attention.temperature_scale", 0.1);
+    cfg.attn_temp_len = g.opt("attention.temperature_length") orelse 8192;
+    cfg.attn_temp_offset = 1;
+    // As llama.cpp has it: every fourth layer has no rope, and only Maverick (128 experts) has no QK norm.
+    for (0..cfg.layers) |l|
+    {
+        if ((l + 1) % 4 == 0)
+        {
+            cfg.nope_layers |= @as(u256, 1) << @intCast(l);
+        }
+    }
+    cfg.qk_norm = if (cfg.experts == 128) .none else .unit;
+    cfg.rope_adjacent = true;
+    cfg.rope_freqs = h.tensor("rope_freqs.weight") != null;
+    cfg.router = .sigmoid;
+    cfg.route_norm = false;
+    cfg.route_scale = 1;
+    cfg.route_input = true;
+    if (step > 1)
+    {
+        cfg.moe_step = step;
+        cfg.dense_ff = try g.int("feed_forward_length");
+    }
+    var buf: [64]u8 = undefined;
+    const name = std.fmt.bufPrint(&buf, "blk.{d}.ffn_up_shexp.weight", .{step - 1}) catch unreachable;
+    const shared = h.tensor(name) orelse return error.MissingTensor;
+    cfg.shared_ff = @intCast(shared.dims[1]);
     return cfg;
 }

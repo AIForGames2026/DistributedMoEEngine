@@ -513,6 +513,50 @@ def experts_gptoss(g, cfg, l, part, e):
     return out
 
 
+def experts_llama4(g, cfg, l, part, e):
+    """Llama 4 keeps experts transposed: gate_up is [hidden, gate | up], down is [inner, hidden]."""
+    pre = f"blk.{l}.ffn_"
+    if part == "down_proj":
+        return g.expert(pre + "down_exps.weight", e).T.contiguous()
+    return torch.cat([g.expert(pre + "gate_exps.weight", e), g.expert(pre + "up_exps.weight", e)]).T.contiguous()
+
+
+class Llama4Gate(torch.nn.Module):
+    """Llama 4's router as record_gate reads a gate: its logits, the chosen experts' sigmoids, and the choices."""
+
+    def __init__(self, router):
+        super().__init__()
+        self.router, self.top_k, self.num_experts = router, router.top_k, router.num_experts
+
+    def forward(self, x):
+        logits = torch.nn.functional.linear(x, self.router.weight)
+        top = torch.topk(logits, self.top_k, dim=-1)
+        return logits, torch.sigmoid(top.values.float()), top.indices
+
+
+def patch_llama4(g, cfg, model):
+    """Llama 4's MoE block runs every expert on every token, the unchosen ones on zeros; this runs only the
+    chosen ones (whose input the router weight scales, as transformers has it), so the GGUF's experts
+    dequantize only when picked. The shared expert reads the unscaled input."""
+    for layer in model.model.layers:
+        moe = layer.feed_forward
+        if not hasattr(moe, "router"):
+            continue
+        moe.gate = Llama4Gate(moe.router)
+
+        def forward(hidden, moe=moe):
+            x = hidden.reshape(-1, moe.hidden_dim)
+            logits, w, idx = moe.gate(x)
+            out = moe.shared_expert(x)
+            for e in idx.unique().tolist():
+                t, slot = (idx == e).nonzero(as_tuple=True)
+                gate, up = ((x[t] * w[t, slot].unsqueeze(-1)) @ moe.experts.gate_up_proj[e]).chunk(2, dim=-1)
+                out.index_add_(0, t, (up * moe.experts.act_fn(gate)) @ moe.experts.down_proj[e])
+            return out, logits
+
+        moe.forward = forward
+
+
 def text_cfg(cls):
     def make(d):
         cfg = getattr(transformers, cls)(**d.get("text_config", d))
@@ -534,6 +578,10 @@ def glm_model(cfg):
 
 
 # Router choice scores for record_gate, as each family's mlp.gate computes them.
+def choice_sigmoid(logits, mlp):
+    return torch.sigmoid(logits.float())
+
+
 def choice_softmax(logits, mlp):
     return torch.softmax(logits.float(), dim=-1)
 
@@ -923,6 +971,12 @@ FAMILIES = {
     "granitemoehybrid": Family(undo=undo_granite_hybrid, record="olmoe", keep=[0, 5, 6],
                                tiny=dict(mamba_n_heads=8, mamba_d_head=16, mamba_d_state=16, mamba_n_groups=1, mamba_chunk_size=4,
                                          shared_intermediate_size=64)),
+    # TASK-51: Llama 4, text only. Chunks of 8 positions and a query scale that steps every 4, so the prompts
+    # cross both; MoE in every other layer, as Maverick has it, so the dense block runs too.
+    "llama4": Family("5.23.0", text_cfg("Llama4TextConfig"), lambda c: transformers.Llama4ForCausalLM(c), experts=experts_llama4,
+                     patch=patch_llama4, record=choice_sigmoid, keep=[0, 1, 2, 3],
+                     tiny=dict(num_experts_per_tok=1, intermediate_size=32, intermediate_size_mlp=96, interleave_moe_layer_step=2,
+                               moe_layers=[1, 3], attention_chunk_size=8, floor_scale=4)),
 }
 
 
@@ -1038,8 +1092,8 @@ def build_gguf(paths, config):
 
 
 def ffn_of(layer):
-    """A layer's feed-forward block: its mlp, or Nemotron-H's mixer (TASK-50), which is one of four kinds."""
-    return getattr(layer, "mlp", None) or layer.mixer
+    """A layer's feed-forward block: its mlp, Llama 4's feed_forward, or Nemotron-H's mixer (TASK-50), which is one of four kinds."""
+    return getattr(layer, "mlp", None) or getattr(layer, "feed_forward", None) or layer.mixer
 
 
 def record_gate(model, cfg, prompts, gen, choice):
@@ -1150,6 +1204,8 @@ GPU_SIZES = {
     "qwen3_5_moe": dict(head_dim=256, linear_key_head_dim=128, linear_value_head_dim=128),
     "qwen4_exp": dict(head_dim=256, linear_key_head_dim=128, linear_value_head_dim=128, indexer_head_dim=64),
     "qwen3_next": dict(head_dim=256, linear_key_head_dim=128, linear_value_head_dim=128),
+    # Chunks of one GPU tile, which the generated tokens cross.
+    "llama4": dict(head_dim=128, attention_chunk_size=32),
 }
 
 
@@ -1256,7 +1312,18 @@ def tiny_class(*args, **kwargs):
         c.no_mtp = True  # tiny models have no multi-token prediction layers
     if "Puzzle" in cls.__name__:
         cls.modify_tensors = per_layer_experts(cls.modify_tensors)
+    if cls.__name__ == "Llama4Model":
+        cls.set_gguf_parameters = llama4_keys(cls.set_gguf_parameters)
     return cls
+
+def llama4_keys(inner):
+    # TASK-51: llama.cpp's Llama 4 files leave out the chunk and the query scale, which tiny models shrink.
+    def params(self):
+        inner(self)
+        self.gguf_writer.add_sliding_window(self.hparams["attention_chunk_size"])
+        self.gguf_writer.add_attn_temperature_length(self.hparams["floor_scale"])
+        self.gguf_writer.add_attn_temperature_scale(self.hparams["attn_scale"])
+    return params
 
 conv.get_model_class = tiny_class
 sys.argv = ["convert_hf_to_gguf.py"] + sys.argv[2:]

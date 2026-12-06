@@ -406,8 +406,7 @@ pub fn mla(b: *const Buffers, cfg: Config, w: Mla, rope: *const olmoe.Rope, cs: 
     {
         for (0..n) |t|
         {
-            const pos: f32 = @floatFromInt((pos0 + t) / cfg.attn_temp_len);
-            const s = 1 + cfg.attn_temp * @log(1 + pos);
+            const s = cfg.queryScale(pos0 + t);
             for (b.qfull[t * heads * row ..][0 .. heads * row]) |*v|
             {
                 v.* *= s;

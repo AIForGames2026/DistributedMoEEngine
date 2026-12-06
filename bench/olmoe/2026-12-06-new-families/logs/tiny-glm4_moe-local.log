@@ -1,0 +1,16 @@
+load: non-expert weights and 24 of 16 experts held, 0.00 GB in 0.00 s, expert CRC32C OK
+local: prompt 0 (5 tokens, 0 ms): logits max err 1.76e-6 (last 5 positions), top-1 5/5, hidden max err 2.62e-6, experts chosen 20/20 same (100.000%), QSA blocks 0/0 same (100.000%) ok
+local: prompt 1 (20 tokens, 1 ms): logits max err 3.70e-6 (last 20 positions), top-1 20/20, hidden max err 3.34e-6, experts chosen 80/80 same (100.000%), QSA blocks 0/0 same (100.000%) ok
+local: prompt 2 (7 tokens, 0 ms): logits max err 3.70e-6 (last 7 positions), top-1 7/7, hidden max err 5.72e-6, experts chosen 28/28 same (100.000%), QSA blocks 0/0 same (100.000%) ok
+local: PASS: GLM-4.5 logits within 1e-2 of the PyTorch reference (worst 3.70e-6), every top-1 token identical
+local: generate prompt 0: 16 tokens in 0.00 s (9331.7 tokens/s, prompt included)
+local:   tokens: 85 153 176 85 153 165 85 153 163 62 199 133 85 153 163 133
+local:   same as transformers' generate(): 16/16 tokens, logits max err 3.04e-6 at step 14 ok
+local: generate prompt 1: 16 tokens in 0.00 s (7191.9 tokens/s, prompt included)
+local:   tokens: 240 11 62 62 62 62 133 62 240 11 62 11 62 133 133 133
+local:   same as transformers' generate(): 16/16 tokens, logits max err 2.98e-6 at step 2 ok
+local: generate prompt 2: 16 tokens in 0.00 s (8873.0 tokens/s, prompt included)
+local:   tokens: 141 203 62 38 38 96 148 93 148 17 93 183 85 148 17 150
+local:   same as transformers' generate(): 16/16 tokens, logits max err 2.62e-6 at step 0 ok
+local: PASS: generated tokens match transformers' generate(), logits within 1e-2 where held to it
+local: heap: 221 allocations, 221 frees, peak 0.9 MB, 0 bytes still allocated at exit (balanced)

@@ -32,7 +32,8 @@ pub fn config(h: gguf.Header) !Config
 
         fn key(s: *@This(), k: []const u8) []const u8
         {
-            return std.fmt.bufPrint(&s.buf, "deepseek2.{s}", .{k}) catch unreachable;
+            // "deepseek2", or "mistral4" for Mistral Large 3 (TASK-48).
+            return std.fmt.bufPrint(&s.buf, "{s}.{s}", .{ s.hh.getString("general.architecture").?, k }) catch unreachable;
         }
 
         fn int(s: *@This(), k: []const u8) !usize
@@ -92,10 +93,17 @@ pub fn config(h: gguf.Header) !Config
         .route_scale = try g.float("expert_weights_scale", 1),
         .route_groups = g.opt("expert_group_count") orelse 1,
         .route_groups_used = g.opt("expert_group_used_count") orelse 1,
-        .route_norm = h.getBool("deepseek2.expert_weights_norm") orelse false,
+        .route_norm = h.getBool(g.key("expert_weights_norm")) orelse false,
     };
+    // llama.cpp's expert_gating_func: 2 for DeepSeek V3's sigmoids, else a softmax (Mistral Large 3).
+    cfg.router = if ((g.opt("expert_gating_func") orelse 1) == 2) .sigmoid else .softmax;
+    cfg.attn_temp = try g.float("attention.temperature_scale", 0);
+    if (cfg.attn_temp != 0)
+    {
+        cfg.attn_temp_len = g.opt("attention.temperature_length") orelse try g.int("rope.scaling.original_context_length");
+    }
     cfg.attn_scale = 1.0 / @sqrt(@as(f32, @floatFromInt(cfg.mla_k)));
-    if (h.getString("deepseek2.rope.scaling.type")) |kind|
+    if (h.getString(g.key("rope.scaling.type"))) |kind|
     {
         // YaRN as DeepSeek V3 sets it (mscale equal to mscale_all_dim), so cos and sin keep their size.
         if (!std.mem.eql(u8, kind, "yarn"))
@@ -109,8 +117,8 @@ pub fn config(h: gguf.Header) !Config
         const m = try g.float("rope.scaling.yarn_log_multiplier", 0) * @log(factor) + 1;
         cfg.attn_scale *= m * m;
     }
-    const ok = (g.opt("expert_gating_func") orelse 0) == 2 and
-        cfg.dense_layers < cfg.layers and cfg.shared_ff > 0 and
+    // A softmax router with group limits (DeepSeek V2's) ranks groups another way, which is not handled.
+    const ok = !(cfg.router == .softmax and cfg.route_groups_used < cfg.route_groups) and cfg.dense_layers < cfg.layers and cfg.shared_ff > 0 and
         cfg.experts <= max_experts and cfg.route_groups <= max_groups and
         cfg.route_groups > 0 and cfg.experts % cfg.route_groups == 0 and cfg.route_groups_used <= cfg.route_groups and
         cfg.experts / cfg.route_groups >= 2 and cfg.top_k <= 64 and
@@ -119,7 +127,7 @@ pub fn config(h: gguf.Header) !Config
         h.tensor("blk.0.attn_k_b.weight") != null;
     if (!ok)
     {
-        // DeepSeek V2's softmax router and GGUFs with an unsplit attn_kv_b are not handled.
+        // GGUFs with an unsplit attn_kv_b are not handled.
         return error.Unsupported;
     }
     return cfg;
@@ -343,6 +351,18 @@ pub fn mla(b: *const Buffers, cfg: Config, w: Mla, rope: *const olmoe.Rope, cs: 
         const dst = b.qfull[i * row ..][0..row];
         @memcpy(dst[0..kvr], b.absorbed[i * kvr ..][0..kvr]);
         @memcpy(dst[kvr..][0..r], q[i * cfg.mla_k + nope ..][0..r]);
+    }
+    if (cfg.attn_temp != 0)
+    {
+        for (0..n) |t|
+        {
+            const pos: f32 = @floatFromInt((pos0 + t) / cfg.attn_temp_len);
+            const s = 1 + cfg.attn_temp * @log(1 + pos);
+            for (b.qfull[t * heads * row ..][0 .. heads * row]) |*v|
+            {
+                v.* *= s;
+            }
+        }
     }
     const groups = heads / headGroup(heads);
     pool.parallelFor(olmoe.cpuThreads(), n * groups, Attend{ .cfg = cfg, .q = b.qfull, .rows = cache.keysF32(li), .pos0 = pos0, .lsum = b.lsum }, Attend.run);

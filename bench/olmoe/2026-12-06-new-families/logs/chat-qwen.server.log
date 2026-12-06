@@ -1,0 +1,8 @@
+load: non-expert weights and 24576 of 24576 experts held, 84.81 GB in 17.43 s, expert CRC32C OK
+gpu: NVIDIA GB10 (compute 12.1), weights used in place (shared memory) (84.81 GB in 2.19 s)
+local: OpenAI-compatible API at http://127.0.0.1:8094/v1 (model "Qwen3-Next-80B-A3B-Instruct-Q8_0-00001-of-00003", prompts from the model's chat template, context 8192 tokens, reusing shared prompt prefixes)
+local: chat page with the live diagram at http://127.0.0.1:8094/
+warning: gpu: a q8_0 weight (32x2048) runs on the CPU: it is outside the memory mapped for the GPU
+local: request 1: 24 prompt tokens (0 reused), 93 generated in 3.89 s, first token 263 ms, 25.4 tokens/s decoding, finish stop
+local: request 2: 144 prompt tokens (116 reused), 116 generated in 4.86 s, first token 276 ms, 25.1 tokens/s decoding, finish stop
+local: request 3: 280 prompt tokens (259 reused), 36 generated in 1.62 s, first token 214 ms, 24.9 tokens/s decoding, finish stop

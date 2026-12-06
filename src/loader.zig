@@ -135,8 +135,13 @@ pub const Model = struct {
                     }
                     continue;
                 }
-                const t = h.tensor(name) orelse return error.BadShape;
                 const s = m.shapeOf(p);
+                if (h.tensor(name) == null and p != .down)
+                {
+                    try fusedGateUp(&m, h, l, p, s);
+                    continue;
+                }
+                const t = h.tensor(name) orelse return error.BadShape;
                 const want = [3]u64{ s[1], s[0], m.experts };
                 if (t.ndim != 3 or !std.mem.eql(u64, t.dims[0..3], &want)) {
                     std.log.warn("{s}: dims {any}, expected {any} from metadata", .{ name, t.dims[0..t.ndim], want });
@@ -173,6 +178,33 @@ pub const Model = struct {
             }
         }
         return m;
+    }
+
+    /// Gate or up from `blk.L.ffn_gate_up_exps.weight` (Mistral Large 3, TASK-48): each expert
+    /// holds its gate rows, then its up rows, so each is the first or second half of its slice.
+    fn fusedGateUp(m: *Model, h: gguf.Header, l: usize, p: Projection, s: [2]u64) Error!void {
+        var name_buf: [64]u8 = undefined;
+        const name = std.fmt.bufPrint(&name_buf, "blk.{d}.ffn_gate_up_exps.weight", .{l}) catch unreachable;
+        const t = h.tensor(name) orelse return error.BadShape;
+        const want = [3]u64{ s[1], 2 * s[0], m.experts };
+        if (t.ndim != 3 or !std.mem.eql(u64, t.dims[0..3], &want)) {
+            std.log.warn("{s}: dims {any}, expected {any} from metadata", .{ name, t.dims[0..t.ndim], want });
+            return error.BadShape;
+        }
+        const per = t.bytes / m.experts;
+        const half = per / 2;
+        for (0..m.experts) |e| {
+            m.weights[(l * 3 + @backingInt(p)) * m.experts + e] = .{
+                .layer = @intCast(l),
+                .proj = p,
+                .expert = @intCast(e),
+                .rows = s[0],
+                .cols = s[1],
+                .layout = .gguf,
+                .format = t.format,
+                .parts = .{ .{ .offset = t.offset + e * per + (if (p == .up) half else 0), .len = half }, .{}, .{} },
+            };
+        }
     }
 
     /// Finds the per-expert ModelOpt NVFP4 tensors. The shape comes from the

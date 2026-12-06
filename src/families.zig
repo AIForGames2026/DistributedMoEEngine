@@ -29,6 +29,15 @@ pub const all = [_]Family{
     .{ .gguf = "deepseek2", .config = deepseekConfig, .weights = deepseek.weights },
     .{ .gguf = "gpt-oss", .config = gptossConfig },
     .{ .gguf = "qwen2moe", .config = qwen2Config },
+    // TASK-48: families from existing parts.
+    .{ .gguf = "qwen3next", .config = qwen3NextConfig },
+    .{ .gguf = "minimax-m2", .config = minimaxConfig },
+    .{ .gguf = "hunyuan-moe", .config = hunyuanConfig },
+    .{ .gguf = "dots1", .config = dots1Config },
+    .{ .gguf = "ernie4_5-moe", .config = ernieConfig },
+    .{ .gguf = "glm4moe", .config = glm45Config },
+    .{ .gguf = "bailingmoe2", .config = ling2Config },
+    .{ .gguf = "mistral4", .config = mistral4Config, .weights = deepseek.weights },
 };
 
 /// The entry for the GGUF's architecture.
@@ -241,9 +250,33 @@ fn deepseekConfig(h: gguf.Header) anyerror!Config
 {
     var cfg = try deepseek.config(h);
     cfg.name = "DeepSeek V3";
-    cfg.router = .sigmoid;
+    if (cfg.router == .softmax)
+    {
+        // A softmax router in "deepseek2" is Mistral Large 3's (TASK-48), which has the query scale, or DeepSeek V2's.
+        if (cfg.attn_temp == 0)
+        {
+            return error.Unsupported;
+        }
+        cfg.name = "Mistral Large 3";
+    }
     // DeepSeek's YaRN leaves cos and sin unscaled; its size is in `attn_scale`.
     cfg.yarn_mscale = false;
+    return cfg;
+}
+
+/// Mistral Large 3 converted from transformers' Mistral 4 (TASK-48): DeepSeek V3's MLA with a softmax
+/// router and Llama 4's query scale, which these files do not record, so transformers' default is used.
+fn mistral4Config(h: gguf.Header) anyerror!Config
+{
+    var g: Keys = .init(h);
+    var cfg = try deepseek.config(h);
+    cfg.name = "Mistral Large 3";
+    cfg.yarn_mscale = false;
+    if (cfg.attn_temp == 0)
+    {
+        cfg.attn_temp = 0.1;
+        cfg.attn_temp_len = try g.int("rope.scaling.original_context_length");
+    }
     return cfg;
 }
 
@@ -274,5 +307,119 @@ fn qwen2Config(h: gguf.Header) anyerror!Config
     cfg.shared_ff = try g.int("expert_shared_feed_forward_length");
     // transformers' norm_topk_prob, which the GGUF does not record, is false in every released model.
     cfg.route_norm = false;
+    return cfg;
+}
+
+/// What TASK-48's families share past `common`: leading dense layers, shared experts (gated when the
+/// file has `ffn_gate_inp_shexp`), and llama.cpp's router keys. Multi-token prediction layers are left out.
+fn moeParts(h: gguf.Header, cfg: *Config) !void
+{
+    var g: Keys = .init(h);
+    cfg.layers -= g.opt("nextn_predict_layers") orelse 0;
+    cfg.dense_layers = g.opt("leading_dense_block_count") orelse 0;
+    if (cfg.dense_layers > 0)
+    {
+        cfg.dense_ff = try g.int("feed_forward_length");
+    }
+    if (cfg.dense_layers >= cfg.layers or (g.opt("interleave_moe_layer_step") orelse 1) != 1)
+    {
+        return error.Unsupported;
+    }
+    // The width comes from the tensor: ERNIE 4.5's files give another number in their key.
+    var buf: [64]u8 = undefined;
+    const name = std.fmt.bufPrint(&buf, "blk.{d}.ffn_up_shexp.weight", .{cfg.dense_layers}) catch unreachable;
+    if (h.tensor(name)) |t|
+    {
+        cfg.shared_ff = @intCast(t.dims[1]);
+    }
+    if ((g.opt("expert_gating_func") orelse 1) == 2)
+    {
+        cfg.router = .sigmoid;
+    }
+    cfg.route_scale = g.float("expert_weights_scale", 1);
+    cfg.route_norm = h.getBool(g.key("expert_weights_norm")) orelse true;
+    cfg.route_groups = g.opt("expert_group_count") orelse 1;
+    cfg.route_groups_used = g.opt("expert_group_used_count") orelse 1;
+    if (cfg.route_groups == 0 or cfg.experts % cfg.route_groups != 0 or cfg.route_groups_used > cfg.route_groups or
+        cfg.experts > deepseek.max_experts or cfg.route_groups > deepseek.max_groups or
+        (cfg.router == .softmax and (cfg.route_groups_used < cfg.route_groups or cfg.route_scale != 1)))
+    {
+        return error.Unsupported;
+    }
+}
+
+/// Qwen3-Next (TASK-48): Qwen3.5-MoE's parts, with the Gated DeltaNet's value heads in transformers' order.
+fn qwen3NextConfig(h: gguf.Header) anyerror!Config
+{
+    var cfg = try common(h, "Qwen3-Next");
+    try qwen35Parts(h, &cfg);
+    try moeParts(h, &cfg);
+    cfg.ffn_norm_name = "post_attention_norm";
+    cfg.ssm_grouped = true;
+    return cfg;
+}
+
+/// MiniMax-M2 (TASK-48): QK norm over the whole projection, partial rope, a sigmoid router with a bias.
+fn minimaxConfig(h: gguf.Header) anyerror!Config
+{
+    var g: Keys = .init(h);
+    var cfg = try common(h, "MiniMax-M2");
+    try moeParts(h, &cfg);
+    cfg.qk_norm = .whole;
+    cfg.rope_dim = g.opt("rope.dimension_count") orelse 0;
+    return cfg;
+}
+
+/// Hunyuan-A13B (TASK-48): QK norm after rope, an ungated shared expert. The converter has already
+/// folded the NTK alpha into the rope base.
+fn hunyuanConfig(h: gguf.Header) anyerror!Config
+{
+    var cfg = try common(h, "Hunyuan-A13B");
+    try moeParts(h, &cfg);
+    cfg.qk_norm_after_rope = true;
+    return cfg;
+}
+
+/// dots.llm1 (TASK-48): Qwen3's attention with DeepSeek V3's router, shared experts and dense first layer.
+fn dots1Config(h: gguf.Header) anyerror!Config
+{
+    var cfg = try common(h, "dots.llm1");
+    try moeParts(h, &cfg);
+    return cfg;
+}
+
+/// ERNIE 4.5, text only (TASK-48): rope on adjacent pairs, no QK norm, and a softmax router that chooses
+/// by probability plus a bias.
+fn ernieConfig(h: gguf.Header) anyerror!Config
+{
+    var cfg = try common(h, "ERNIE 4.5");
+    try moeParts(h, &cfg);
+    cfg.qk_norm = .none;
+    cfg.rope_adjacent = true;
+    return cfg;
+}
+
+/// GLM-4.5 to 4.7 (TASK-48): partial rope, query, key and value biases, QK norm in 4.6 and later,
+/// and DeepSeek V3's router, shared experts and dense first layers.
+fn glm45Config(h: gguf.Header) anyerror!Config
+{
+    var g: Keys = .init(h);
+    var cfg = try common(h, "GLM-4.5");
+    try moeParts(h, &cfg);
+    cfg.rope_dim = g.opt("rope.dimension_count") orelse 0;
+    cfg.attn_bias = true;
+    cfg.ffn_norm_name = "post_attention_norm";
+    cfg.qk_norm = if (h.tensor("blk.0.attn_q_norm.weight") != null) .per_head else .none;
+    return cfg;
+}
+
+/// Ling 2 (TASK-48): one fused QKV projection, QK norm per head, partial rope, and DeepSeek V3's
+/// router with an ungated shared expert and dense first layers.
+fn ling2Config(h: gguf.Header) anyerror!Config
+{
+    var g: Keys = .init(h);
+    var cfg = try common(h, "Ling 2");
+    try moeParts(h, &cfg);
+    cfg.rope_dim = g.opt("rope.dimension_count") orelse 0;
     return cfg;
 }

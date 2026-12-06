@@ -1,8 +1,8 @@
 //! A small backtracking regex engine for pre-tokenizer patterns (TASK-47). It matches as
 //! Oniguruma does for the constructs those patterns use, and refuses anything else by name.
 //!
-//! Supported: literals, `.`, alternation, groups (`(...)`, `(?:...)`, `(?i:...)` over literals),
-//! lookahead (`(?=...)`, `(?!...)`), greedy `?`, `*`, `+` and `{m,n}`, classes with ranges,
+//! Supported: literals, `.`, alternation, groups (`(...)`, `(?:...)`, `(?i:...)` over literals and case-folded classes),
+//! lookahead (`(?=...)`, `(?!...)`), greedy `?`, `*`, `+` and `{m,n}`, possessive `?+`, `*+` and `++`, classes with ranges,
 //! negation, nested classes and `&&`, and the escapes \r \n \t \f \v \s \S \xHH \uHHHH and
 //! \p{...} or \P{...} for L, Lu, Ll, Lt, Lm, Lo, M, N, P, S and Han.
 const std = @import("std");
@@ -71,12 +71,16 @@ const Op = union(enum) {
     /// A literal under `(?i:...)`, stored folded.
     fold: u21,
     class: u32,
+    /// A class under `(?i:...)` whose members are all case-folded: tested with the code point's fold.
+    fold_class: u32,
     any,
     jmp: u32,
     /// Tries the first target, then the second if that path fails.
     split: [2]u32,
     /// A lookahead: the program from the next op up to its `match`, then `next`.
     look: struct { neg: bool, next: u32 },
+    /// A possessive repeat: the program from the next op up to its `match`, kept as first matched, then `next`.
+    atomic: u32,
     match,
 };
 
@@ -84,11 +88,13 @@ const Node = union(enum) {
     char: u21,
     fold: u21,
     class: u32,
+    fold_class: u32,
     any,
     cat: []const u32,
     alt: []const u32,
     repeat: struct { sub: u32, min: u32, max: ?u32 },
     look: struct { sub: u32, neg: bool },
+    atomic: u32,
 };
 
 /// The most copies of one repeated part a program may hold.
@@ -138,6 +144,7 @@ pub const Regex = struct {
                 .char => |c| pos < cps.len and cps[pos] == c,
                 .fold => |c| pos < cps.len and unicode.fold(cps[pos]) == c,
                 .class => |ci| pos < cps.len and self.inClass(ci, cps[pos]),
+                .fold_class => |ci| pos < cps.len and self.inClass(ci, unicode.fold(cps[pos])),
                 .any => pos < cps.len and cps[pos] != '\n',
                 .jmp => |t| {
                     pc = t;
@@ -153,6 +160,15 @@ pub const Regex = struct {
                     if (hit != l.neg)
                     {
                         pc = l.next;
+                        continue;
+                    }
+                    break :blk false;
+                },
+                .atomic => |next| blk: {
+                    if (try self.run(gpa, stack, cps, pc + 1, pos)) |end|
+                    {
+                        pc = next;
+                        pos = end;
                         continue;
                     }
                     break :blk false;
@@ -213,6 +229,8 @@ fn refuse(diag: ?*Diag, what: []const u8, at: usize) Error
 }
 
 const Escaped = union(enum) { char: u21, item: Item };
+
+const not_folded = "a class inside (?i:...) with members that are not their own case fold";
 
 const Parser = struct {
     a: std.mem.Allocator,
@@ -307,17 +325,23 @@ const Parser = struct {
             else => return atom,
         }
         self.i += 1;
+        // Oniguruma's Ruby syntax, which Hugging Face's tokenizers library uses, reads `{m,n}+` as a repeat of a repeat.
+        const possessive = c != '{' and self.peek() == '+';
+        if (possessive)
+        {
+            self.i += 1;
+        }
         if (self.peek()) |n|
         {
             switch (n)
             {
-                '?' => return self.fail("a lazy repeat"),
-                '+' => return self.fail("a possessive repeat"),
-                '*', '{' => return self.fail("a repeat of a repeat"),
+                '?' => return self.fail(if (possessive) "a repeat of a repeat" else "a lazy repeat"),
+                '+', '*', '{' => return self.fail("a repeat of a repeat"),
                 else => {},
             }
         }
-        return self.add(.{ .repeat = .{ .sub = atom, .min = min, .max = max } });
+        const rep = try self.add(.{ .repeat = .{ .sub = atom, .min = min, .max = max } });
+        return if (possessive) self.add(.{ .atomic = rep }) else rep;
     }
 
     fn number(self: *Parser) Error!u32
@@ -352,12 +376,39 @@ const Parser = struct {
         {
             '(' => return self.parseGroup(),
             '[' => {
-                if (self.fold)
-                {
-                    return self.fail("a class inside (?i:...)");
-                }
                 self.i += 1;
-                return self.add(.{ .class = try self.parseClass() });
+                const ci = try self.parseClass();
+                if (!self.fold)
+                {
+                    return self.add(.{ .class = ci });
+                }
+                // Exact when every member is its own case fold: then a code point matches by its fold (Ling 2's [sdmt], TASK-48).
+                const cls = self.classes.items[ci];
+                if (cls.neg or cls.also != null)
+                {
+                    return self.fail(not_folded);
+                }
+                for (cls.items) |it|
+                {
+                    if (it != .range or it.range[1] - it.range[0] > 4096)
+                    {
+                        return self.fail(not_folded);
+                    }
+                    var cp = it.range[0];
+                    while (true)
+                    {
+                        if (unicode.fold(cp) != cp)
+                        {
+                            return self.fail(not_folded);
+                        }
+                        if (cp == it.range[1])
+                        {
+                            break;
+                        }
+                        cp += 1;
+                    }
+                }
+                return self.add(.{ .fold_class = ci });
             },
             '.' => {
                 self.i += 1;
@@ -438,7 +489,7 @@ const Parser = struct {
             .item => |it| {
                 if (self.fold)
                 {
-                    return self.fail("a class inside (?i:...)");
+                    return self.fail(not_folded);
                 }
                 try self.classes.append(self.a, .{ .neg = false, .items = try self.a.dupe(Item, &.{it}) });
                 return self.add(.{ .class = @intCast(self.classes.items.len - 1) });
@@ -656,7 +707,7 @@ const Parser = struct {
     fn nullable(self: *const Parser, n: u32) bool
     {
         return switch (self.nodes.items[n]) {
-            .char, .fold, .class, .any => false,
+            .char, .fold, .class, .fold_class, .any => false,
             .cat => |xs| for (xs) |x|
             {
                 if (!self.nullable(x))
@@ -673,6 +724,7 @@ const Parser = struct {
             } else false,
             .repeat => |r| r.min == 0 or self.nullable(r.sub),
             .look => true,
+            .atomic => |sub| self.nullable(sub),
         };
     }
 
@@ -683,6 +735,7 @@ const Parser = struct {
             .char => |c| _ = try self.op(.{ .char = c }),
             .fold => |c| _ = try self.op(.{ .fold = c }),
             .class => |c| _ = try self.op(.{ .class = c }),
+            .fold_class => |c| _ = try self.op(.{ .fold_class = c }),
             .any => _ = try self.op(.any),
             .cat => |xs| for (xs) |x|
             {
@@ -747,6 +800,12 @@ const Parser = struct {
                 _ = try self.op(.match);
                 self.ops.items[at_op].look.next = self.here();
             },
+            .atomic => |sub| {
+                const at_op = try self.op(.{ .atomic = 0 });
+                try self.emit(sub);
+                _ = try self.op(.match);
+                self.ops.items[at_op].atomic = self.here();
+            },
         }
     }
 };
@@ -781,6 +840,18 @@ test "regex folds case only inside (?i:...)" {
     try expectMatch("(?i:'s|'ll)", "'LL", 0, 3);
     try expectMatch("(?i:'s)", "'\u{17F}", 0, 2);
     try expectMatch("'s", "'S", 0, null);
+    try expectMatch("'(?i:[sdmt]|ll)", "'D", 0, 2);
+    try expectMatch("'(?i:[sdmt]|ll)", "'\u{17F}", 0, 2);
+    try expectMatch("'(?i:[sdmt]|ll)", "'x", 0, null);
+}
+
+test "regex possessive repeats keep what they first took" {
+    try expectMatch("a*+a", "aaa", 0, null);
+    try expectMatch("a*a", "aaa", 0, 3);
+    try expectMatch("a?+b", "ab", 0, 2);
+    try expectMatch("(?:ab|a)++c", "ababc", 0, 5);
+    try expectMatch("[^\\r\\n\\p{L}\\p{N}]?+\\p{L}+", " word", 0, 5);
+    try expectMatch(" ?[^\\s\\p{L}\\p{N}]++[\\r\\n]*", " !!\n", 0, 4);
 }
 
 test "regex classes take ranges, properties, nesting and &&" {
@@ -799,9 +870,12 @@ test "regex refuses what it does not support, by name" {
         .{ .src = "(?<=a)b", .what = "a lookbehind or named group" },
         .{ .src = "\\d+", .what = "an escape other than \\r \\n \\t \\f \\v \\s \\S \\p \\P \\x and \\u" },
         .{ .src = "\\p{Nd}", .what = "a \\p{} property other than L, Lu, Ll, Lt, Lm, Lo, M, N, P, S and Han" },
-        .{ .src = "(?i:[a-z])", .what = "a class inside (?i:...)" },
+        .{ .src = "(?i:[A-Z])", .what = not_folded },
+        .{ .src = "(?i:\\p{L})", .what = not_folded },
         .{ .src = "^a", .what = "an anchor" },
         .{ .src = "(a?)*", .what = "a repeat of something that can match nothing" },
+        .{ .src = "a{2}+", .what = "a repeat of a repeat" },
+        .{ .src = "a++?", .what = "a repeat of a repeat" },
     };
     for (cases) |c|
     {

@@ -1,0 +1,12 @@
+> In two or three sentences, what is a mixture-of-experts language model?
+A mixture-of-experts language model is a type of artificial intelligence system that combines the strengths of multiple specialized models or "experts" to perform language-related tasks. Each expert focuses on a specific aspect of language, such as syntax, semantics, or pragmatics, and the model dyn
+  (80 tokens, first token 83 ms, 91.7 tokens/s, finish stop)
+
+> Why does it matter which machine each expert lives on when the model is split across computers?
+The placement of each expert on different computers can impact the model's performance due to factors like network latency, data locality, and computational resources. By strategically placing experts on machines that are close to each other or have ample resources, the model can reduce communicatio
+  (98 tokens, first token 68 ms, 89.7 tokens/s, finish stop)
+
+> Give me a one-line summary of what we discussed.
+A mixture-of-experts language model combines specialized models to enhance language understanding and generation, with expert placement on different computers optimizing performance by reducing latency and leveraging computational resources effectively.
+  (35 tokens, first token 57 ms, 88.0 tokens/s, finish stop)
+

@@ -80,7 +80,7 @@ int tf_gpu_attention(tf_gpu *g, const float *q, int n, int pos0, int heads, int 
  * log) are n x vh. state is the device address of the vh dk x dv matrices,
  * updated in place; core gets n x vh x dv outputs. dk must be 128. */
 int tf_gpu_delta_rule(tf_gpu *g, const float *mixed, const float *beta, const float *decay, int n, int cd, int kh, int dk,
-                      int vh, int dv, uint64_t state, float *core);
+                      int vh, int dv, int grouped, uint64_t state, float *core);
 
 /* QSA attention (TASK-31) for n queries from pos0 over an f32 cache's tiles, 256-dim heads:
  * q holds their n x heads x 256 queries and iq their n x ih x dim indexer queries; blocks is

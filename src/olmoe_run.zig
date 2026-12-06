@@ -785,6 +785,11 @@ const Loaded = struct {
         defer selected_ram.deinit(gpa);
         for (m.weights) |w|
         {
+            // A dense layer's empty entries, or a multi-token prediction layer the engine does not run.
+            if (w.parts[0].len == 0 or w.layer >= cfg.layers)
+            {
+                continue;
+            }
             if (olmoe.ownsKey(held, cfg, w.layer, w.expert))
             {
                 try selected.append(gpa, w);

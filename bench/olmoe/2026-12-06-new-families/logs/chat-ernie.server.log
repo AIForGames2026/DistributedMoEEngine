@@ -1,0 +1,7 @@
+load: non-expert weights and 1792 of 1728 experts held, 23.20 GB in 5.60 s, expert CRC32C OK
+gpu: NVIDIA GB10 (compute 12.1), weights used in place (shared memory) (23.20 GB in 0.69 s)
+local: OpenAI-compatible API at http://127.0.0.1:8094/v1 (model "ERNIE-4.5-21B-A3B-PT-Q8_0", prompts from the model's chat template, context 8192 tokens, reusing shared prompt prefixes)
+local: chat page with the live diagram at http://127.0.0.1:8094/
+local: request 1: 25 prompt tokens (0 reused), 58 generated in 1.67 s, first token 166 ms, 37.9 tokens/s decoding, finish stop
+local: request 2: 107 prompt tokens (24 reused), 69 generated in 2.16 s, first token 354 ms, 37.7 tokens/s decoding, finish stop
+local: request 3: 194 prompt tokens (175 reused), 38 generated in 1.12 s, first token 133 ms, 37.5 tokens/s decoding, finish stop

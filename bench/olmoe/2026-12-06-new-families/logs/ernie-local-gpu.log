@@ -1,0 +1,18 @@
+load: non-expert weights and 1792 of 1728 experts held, 23.20 GB in 5.01 s, expert CRC32C OK
+gpu: NVIDIA GB10 (compute 12.1), weights used in place (shared memory) (23.20 GB in 0.60 s)
+local: prompt 0 (5 tokens, 66 ms): logits max err 3.62e-5 (last 5 positions), top-1 5/5, hidden max err 4.58e-4, experts chosen 810/810 same (100.000%), QSA blocks 0/0 same (100.000%) ok
+local: prompt 1 (22 tokens, 171 ms): logits max err 4.82e-5 (last 22 positions), top-1 22/22, hidden max err 1.22e-3, experts chosen 3564/3564 same (100.000%), QSA blocks 0/0 same (100.000%) ok
+local: prompt 2 (17 tokens, 158 ms): logits max err 6.87e-5 (last 17 positions), top-1 17/17, hidden max err 8.62e-4, experts chosen 2754/2754 same (100.000%), QSA blocks 0/0 same (100.000%) ok
+local: PASS: ERNIE 4.5 logits within 1e-2 of the PyTorch reference (worst 6.87e-5), every top-1 token identical
+local: generate prompt 0: 32 tokens in 0.87 s (36.9 tokens/s, prompt included)
+local:   tokens: 11855 93937 11855 357 3246 385 1147 88591 4665 19819 1383 436 290 451 2834 317 42492 93938 290 9275 41600 19151 93938 326 67752 93942 93970 415 68503 93937 526 5714
+local:   same as transformers' generate(): 32/32 tokens, logits max err 6.68e-5 at step 28 ok
+local: generate prompt 1: 32 tokens in 0.96 s (33.4 tokens/s, prompt included)
+local:   tokens: 8155 275 50813 93949 93924 93942 4 93948 443 8155 275 50813 93949 93924 93942 5 93948 23 23 93993 93919 6917 23 1469 93949 41859 275 50813 93949 4 3 662
+local:   step 19: logits max err 2.83e-1 at a router near-tie (gap 0.00e0 in transformers); logits held up to here
+local:   same as transformers' generate(): 32/32 tokens, logits max err 1.01e-4 at step 11 (before the near-tie) ok
+local: generate prompt 2: 32 tokens in 0.93 s (34.2 tokens/s, prompt included)
+local:   tokens: 418 25521 609 4374 601 307 1786 13350 467 821 25253 93937 3479 93938 307 1903 2275 93942 10834 8491 93938 290 1422 315 13350 467 821 25253 357 3265 93938 326
+local:   same as transformers' generate(): 32/32 tokens, logits max err 5.34e-5 at step 8 ok
+local: PASS: generated tokens match transformers' generate(), logits within 1e-2 where held to it
+local: heap: 474 allocations, 474 frees, peak 110.5 MB, 0 bytes still allocated at exit (balanced)

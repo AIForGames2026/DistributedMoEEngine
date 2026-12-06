@@ -24,7 +24,7 @@ extern fn tf_gpu_register(g: *Handle, host: *anyopaque, len: usize, dev: *u64) c
 extern fn tf_gpu_unregister(g: *Handle, host: *anyopaque) void;
 extern fn tf_gpu_attention(g: *Handle, q: [*]const f32, n: c_int, pos0: c_int, heads: c_int, kv_heads: c_int, kvd: c_int, scale: f32, tiles_k: [*]const u64, tiles_v: [*]const u64, tiles: c_int, splits: c_int, out: [*]f32, fmt: c_int, hd: c_int) c_int;
 extern fn tf_gpu_qsa(g: *Handle, q: [*]const f32, iq: [*]const f32, n: c_int, pos0: c_int, heads: c_int, kv_heads: c_int, kvd: c_int, ih: c_int, dim: c_int, bsize: c_int, top: c_int, scale: f32, blocks: u64, tiles_k: [*]const u64, tiles_v: [*]const u64, tiles: c_int, out: [*]f32, kept: ?[*]i32) c_int;
-extern fn tf_gpu_delta_rule(g: *Handle, mixed: [*]const f32, beta: [*]const f32, decay: [*]const f32, n: c_int, cd: c_int, kh: c_int, dk: c_int, vh: c_int, dv: c_int, state: u64, core: [*]f32) c_int;
+extern fn tf_gpu_delta_rule(g: *Handle, mixed: [*]const f32, beta: [*]const f32, decay: [*]const f32, n: c_int, cd: c_int, kh: c_int, dk: c_int, vh: c_int, dv: c_int, grouped: c_int, state: u64, core: [*]f32) c_int;
 extern fn tf_gpu_experts(g: *Handle, groups: c_int, gate: [*]const u64, up: [*]const u64, down: [*]const u64, first: [*]const c_int, src: [*]const c_int, inv: [*]const c_int, w: [*]const f32, x: [*]const f32, n: c_int, k: c_int, d: c_int, f: c_int, y: [*]f32, fmt: c_int, fmt_down: c_int, limit: f32) c_int;
 extern fn tf_gpu_close(g: *Handle) void;
 extern fn tf_gpu_device_bytes() usize;
@@ -121,7 +121,7 @@ fn deltaRule(job: olmoe.DeltaJob) bool
     {
         return false;
     }
-    const rc = tf_gpu_delta_rule(handle.?, job.mixed.ptr, job.beta.ptr, job.decay.ptr, @intCast(job.n), @intCast(c.convDim()), @intCast(c.ssm_k_heads), @intCast(c.ssm_dk), @intCast(c.ssm_v_heads), @intCast(c.ssm_dv), job.state_dev, job.core.ptr);
+    const rc = tf_gpu_delta_rule(handle.?, job.mixed.ptr, job.beta.ptr, job.decay.ptr, @intCast(job.n), @intCast(c.convDim()), @intCast(c.ssm_k_heads), @intCast(c.ssm_dk), @intCast(c.ssm_v_heads), @intCast(c.ssm_dv), @intFromBool(c.ssm_grouped), job.state_dev, job.core.ptr);
     if (rc != 0)
     {
         std.log.err("gpu: delta rule failed ({d}); using the CPU from here on", .{-rc});

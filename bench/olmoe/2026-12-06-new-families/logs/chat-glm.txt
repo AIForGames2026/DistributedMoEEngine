@@ -1,0 +1,13 @@
+> In two or three sentences, what is a mixture-of-experts language model?
+A mixture-of-experts (MoE) language model uses a sparse routing mechanism to route each input token to only a small subset of available expert sub-networks, rather than activating all parameters simultaneously. These specialized experts collaborate to process the input, significantly increasing mode
+  (330 tokens, first token 384 ms, 12.3 tokens/s, finish stop)
+
+> Why does it matter which machine each expert lives on when the model is split across computers?
+The placement of experts across machines matters critically because **network latency and bandwidth become major bottlenecks** when tokens must be sent between machines to reach their assigned experts. Efficient placement minimizes this communication overhead by co-locating experts frequently access
+  (475 tokens, first token 1423 ms, 12.5 tokens/s, finish stop)
+
+> Give me a one-line summary of what we discussed.
+Here's a one-line summary of our discussion:  
+**Mixture-of-experts models route inputs to specialized sub-networks, and distributing these experts across machines introduces critical network latency and bandwidth bottlenecks that impact performance.**
+  (337 tokens, first token 1002 ms, 12.9 tokens/s, finish stop)
+

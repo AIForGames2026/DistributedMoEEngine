@@ -1,0 +1,12 @@
+> In two or three sentences, what is a mixture-of-experts language model?
+A mixture-of-experts (MoE) language model combines multiple specialized sub-models (experts) that each handle distinct linguistic patterns or contexts. During inference, the model dynamically weights these experts based on input features, enabling flexible adaptation to diverse tasks while maintaini
+  (58 tokens, first token 166 ms, 38.0 tokens/s, finish stop)
+
+> Why does it matter which machine each expert lives on when the model is split across computers?
+When splitting a MoE model across computers, assigning experts to specific machines matters because it determines data locality, communication overhead, and load balancing. Experts on the same machine can share data and reduce latency, while distributing them across machines optimizes resource utili
+  (69 tokens, first token 354 ms, 37.7 tokens/s, finish stop)
+
+> Give me a one-line summary of what we discussed.
+A mixture-of-experts model combines specialized sub-models that operate on different machines to balance computational efficiency, data locality, and load distribution while dynamically routing inputs to optimize performance.
+  (38 tokens, first token 133 ms, 37.5 tokens/s, finish stop)
+

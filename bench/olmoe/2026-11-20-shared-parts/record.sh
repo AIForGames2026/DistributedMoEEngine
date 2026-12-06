@@ -8,7 +8,7 @@ R=$3
 W=${*:4}
 W=${W:-tiny olmoe qwen3 qwen36 mixtral moonlight gptoss glm53}
 M=~/lukehinojosa/models
-B=~/lukehinojosa/bench-t42
+B=${B:-~/lukehinojosa/bench-t42}
 mkdir -p "$R"
 python3 -c "
 import struct

@@ -21,6 +21,7 @@ const models = .{
     .{ "qwen3_moe_gpu", Need{ .attention = true } },
     .{ "qwen3_5_moe_gpu", Need{ .attention = true, .delta_rule = true } },
     .{ "qwen4_exp_gpu", Need{ .qsa = true, .delta_rule = true } },
+    .{ "qwen3_next_gpu", Need{ .attention = true, .delta_rule = true } },
     .{ "olmoe_conv", Need{} },
     .{ "qwen2_moe_conv", Need{} },
     .{ "qwen3_moe_conv", Need{} },
@@ -30,6 +31,15 @@ const models = .{
     .{ "qwen3_5_moe_conv", Need{} },
     .{ "qwen4_exp_conv", Need{} },
     .{ "glm5_next_conv", Need{} },
+    .{ "dots1_conv", Need{} },
+    .{ "glm4_moe_conv", Need{} },
+    .{ "glm4_moe_47_conv", Need{} },
+    .{ "qwen3_next_conv", Need{} },
+    .{ "minimax_m2_conv", Need{} },
+    .{ "hunyuan_v1_moe_conv", Need{} },
+    .{ "ernie4_5_moe_conv", Need{} },
+    .{ "mistral4_conv", Need{} },
+    .{ "bailing_moe_v2_conv", Need{} },
 };
 
 const Hooks = struct {

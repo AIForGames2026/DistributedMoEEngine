@@ -72,6 +72,11 @@ const kimi_regex = "[\\p{Han}]+|" ++
     "[^\\r\\n\\p{L}\\p{N}]?[\\p{Lu}\\p{Lt}\\p{Lm}\\p{Lo}\\p{M}&&[^\\p{Han}]]*[\\p{Ll}\\p{Lm}\\p{Lo}\\p{M}&&[^\\p{Han}]]+(?i:'s|'t|'re|'ve|'m|'ll|'d)?|" ++
     "[^\\r\\n\\p{L}\\p{N}]?[\\p{Lu}\\p{Lt}\\p{Lm}\\p{Lo}\\p{M}&&[^\\p{Han}]]+[\\p{Ll}\\p{Lm}\\p{Lo}\\p{M}&&[^\\p{Han}]]*(?i:'s|'t|'re|'ve|'m|'ll|'d)?|" ++
     "\\p{N}{1,3}| ?[^\\s\\p{L}\\p{N}]+[\\r\\n]*|\\s*[\\r\\n]+|\\s+(?!\\S)|\\s+";
+// TASK-48: Ling 2's pattern, and Mistral's Tekken (Mistral Large 3).
+const ling2_regex = "'(?i:[sdmt]|ll|ve|re)|[^\\r\\n\\p{L}\\p{N}]?+\\p{L}+|\\p{N}| ?[^\\s\\p{L}\\p{N}]++[\\r\\n]*|\\s*[\\r\\n]|\\s+(?!\\S)|\\s+";
+const tekken_regex = "[^\\r\\n\\p{L}\\p{N}]?[\\p{Lu}\\p{Lt}\\p{Lm}\\p{Lo}\\p{M}]*[\\p{Ll}\\p{Lm}\\p{Lo}\\p{M}]+|" ++
+    "[^\\r\\n\\p{L}\\p{N}]?[\\p{Lu}\\p{Lt}\\p{Lm}\\p{Lo}\\p{M}]+[\\p{Ll}\\p{Lm}\\p{Lo}\\p{M}]*|" ++
+    "\\p{N}| ?[^\\s\\p{L}\\p{N}]+[\\r\\n/]*|\\s*[\\r\\n]+|\\s+(?!\\S)|\\s+";
 
 const pres = [_]Pre{
     .{ .name = "olmo", .regexes = &.{gpt2_regex}, .pattern = .gpt2, .nfc = true },
@@ -81,6 +86,10 @@ const pres = [_]Pre{
     .{ .name = "deepseek-v3", .regexes = &deepseek_regexes, .pattern = .deepseek_v3 },
     .{ .name = "gpt-4o", .regexes = &.{gpt4o_regex}, .pattern = .gpt4o, .ignore_merges = true },
     .{ .name = "kimi-k2", .regexes = &.{kimi_regex}, .pattern = .kimi_k2, .ignore_merges = true },
+    .{ .name = "bailingmoe2", .regexes = &.{ling2_regex}, .nfc = true },
+    .{ .name = "hunyuan", .regexes = &.{qwen2_regex}, .pattern = .qwen2, .ignore_merges = true },
+    .{ .name = "minimax-m2", .regexes = &.{gpt4o_regex}, .pattern = .gpt4o, .nfc = true },
+    .{ .name = "tekken", .regexes = &.{tekken_regex}, .ignore_merges = true },
 };
 
 fn preOf(name: []const u8) ?*const Pre {
@@ -148,6 +157,8 @@ pub const Tokenizer = struct {
     chat_template: ?[]const u8 = null,
     /// With `pattern` regex, the regexes applied in turn (TASK-47).
     regexes: []const regex.Regex = &.{},
+    /// Bit i set: regex i keeps only its matches, dropping the text between them (a Split that is Removed and inverted).
+    regex_keep: u64 = 0,
     /// With `ignore_merges`, each vocabulary token's bytes to its id: a piece found here skips BPE.
     whole: std.StringHashMapUnmanaged(u32) = .empty,
     /// Whether text is NFC-normalized before splitting; GLM-5.3-Flash's tokenizer has no normalizer.
@@ -477,6 +488,20 @@ pub const Tokenizer = struct {
         var tok = try b.finish();
         tok.nfc = nfc;
         tok.regexes = regexes;
+        tok.regex_keep = pre.keep;
+        if (leadingSpecial(root.get("post_processor"))) |name|
+        {
+            // Hugging Face's encode puts this token first, as Mistral's tokenizer.json does with <s> (TASK-48).
+            for (added) |v|
+            {
+                const o = asObject(v).?;
+                if (o.get("content").? == .string and std.mem.eql(u8, o.get("content").?.string, name))
+                {
+                    tok.bos = asId(o.get("id").?);
+                }
+            }
+            tok.add_bos = tok.bos != null;
+        }
         return tok;
     }
 
@@ -598,9 +623,13 @@ pub const Tokenizer = struct {
         {
             return self.spm(gpa, text, first, s, out);
         }
-        try split(gpa, self.pattern, self.regexes, text, s);
-        for (s.bounds.items[0 .. s.bounds.items.len - 1], s.bounds.items[1..]) |lo, hi|
+        try split(gpa, self.pattern, self.regexes, self.regex_keep, text, s);
+        for (s.bounds.items[0 .. s.bounds.items.len - 1], s.bounds.items[1..], 0..) |lo, hi, k|
         {
+            if (k < s.dropped.items.len and s.dropped.items[k])
+            {
+                continue;
+            }
             try self.bpe(gpa, text[lo..hi], s, out);
         }
     }
@@ -735,6 +764,9 @@ const Scratch = struct {
     stack: std.ArrayList(regex.Frame) = .empty,
     cuts: std.ArrayList(u32) = .empty,
     cuts_next: std.ArrayList(u32) = .empty,
+    /// Per piece of a regex split: whether its text is dropped (TASK-48).
+    dropped: std.ArrayList(bool) = .empty,
+    dropped_next: std.ArrayList(bool) = .empty,
 
     const Item = struct { rank: u32, pos: u32, a: u32, b: u32, id: u32 };
 
@@ -743,6 +775,8 @@ const Scratch = struct {
         self.stack.deinit(gpa);
         self.cuts.deinit(gpa);
         self.cuts_next.deinit(gpa);
+        self.dropped.deinit(gpa);
+        self.dropped_next.deinit(gpa);
         self.cps.deinit(gpa);
         self.offs.deinit(gpa);
         self.bounds.deinit(gpa);
@@ -881,11 +915,12 @@ fn classOf(cp: u21) Class {
 }
 
 /// Splits valid UTF-8 `text` by `pattern` into `s.bounds`: byte offsets of
-/// each piece's start, plus the end.
-fn split(gpa: std.mem.Allocator, pattern: Pattern, regexes: []const regex.Regex, text: []const u8, s: *Scratch) !void {
+/// each piece's start, plus the end. A regex split also marks pieces to drop in `s.dropped`.
+fn split(gpa: std.mem.Allocator, pattern: Pattern, regexes: []const regex.Regex, keep: u64, text: []const u8, s: *Scratch) !void {
     s.cps.clearRetainingCapacity();
     s.offs.clearRetainingCapacity();
     s.bounds.clearRetainingCapacity();
+    s.dropped.clearRetainingCapacity();
     var view = std.unicode.Utf8View.initUnchecked(text).iterator();
     while (true)
     {
@@ -898,7 +933,7 @@ fn split(gpa: std.mem.Allocator, pattern: Pattern, regexes: []const regex.Regex,
     const cps = s.cps.items;
     if (pattern == .regex)
     {
-        try splitRegex(gpa, regexes, s);
+        try splitRegex(gpa, regexes, keep, s);
         try s.bounds.append(gpa, @intCast(text.len));
         return;
     }
@@ -928,16 +963,20 @@ fn split(gpa: std.mem.Allocator, pattern: Pattern, regexes: []const regex.Regex,
 }
 
 /// Hugging Face's `Sequence` of `Split`s: each regex splits every piece the one before made,
-/// seeing only that piece, and text no match covers is a piece of its own.
-fn splitRegex(gpa: std.mem.Allocator, regexes: []const regex.Regex, s: *Scratch) !void {
+/// seeing only that piece, and text no match covers is a piece of its own, dropped where `keep` says.
+fn splitRegex(gpa: std.mem.Allocator, regexes: []const regex.Regex, keep: u64, s: *Scratch) !void {
     const cps = s.cps.items;
     s.cuts.clearRetainingCapacity();
     try s.cuts.appendSlice(gpa, &.{ 0, @intCast(cps.len) });
-    for (regexes) |*re|
+    s.dropped.clearRetainingCapacity();
+    try s.dropped.append(gpa, false);
+    for (regexes, 0..) |*re, r|
     {
+        const drop_gaps = (keep >> @intCast(r)) & 1 == 1;
         s.cuts_next.clearRetainingCapacity();
+        s.dropped_next.clearRetainingCapacity();
         const cuts = s.cuts.items;
-        for (cuts[0 .. cuts.len - 1], cuts[1..]) |lo, hi|
+        for (cuts[0 .. cuts.len - 1], cuts[1..], s.dropped.items) |lo, hi, gone|
         {
             const piece = cps[0..hi];
             var i: usize = lo;
@@ -946,9 +985,11 @@ fn splitRegex(gpa: std.mem.Allocator, regexes: []const regex.Regex, s: *Scratch)
                 try s.cuts_next.append(gpa, @intCast(i));
                 if (try re.matchAt(gpa, &s.stack, piece, i)) |end|
                 {
+                    try s.dropped_next.append(gpa, gone);
                     i = end;
                     continue;
                 }
+                try s.dropped_next.append(gpa, gone or drop_gaps);
                 i += 1;
                 while (i < hi and (try re.matchAt(gpa, &s.stack, piece, i)) == null)
                 {
@@ -958,6 +999,7 @@ fn splitRegex(gpa: std.mem.Allocator, regexes: []const regex.Regex, s: *Scratch)
         }
         try s.cuts_next.append(gpa, @intCast(cps.len));
         std.mem.swap(std.ArrayList(u32), &s.cuts, &s.cuts_next);
+        std.mem.swap(std.ArrayList(bool), &s.dropped, &s.dropped_next);
     }
     for (s.cuts.items[0 .. s.cuts.items.len - 1]) |c|
     {
@@ -1649,6 +1691,8 @@ const JsonPre = struct {
     pattern: Pattern,
     /// Owned by the caller's allocator; the strings point into the parsed JSON.
     regexes: []const []const u8 = &.{},
+    /// As `Tokenizer.regex_keep`.
+    keep: u64 = 0,
 };
 
 fn jsonPattern(gpa: std.mem.Allocator, v: std.json.Value) Error!?JsonPre {
@@ -1676,7 +1720,12 @@ fn jsonPattern(gpa: std.mem.Allocator, v: std.json.Value) Error!?JsonPre {
     }
     var res: std.ArrayList([]const u8) = .empty;
     defer res.deinit(gpa);
-    for (seq[0 .. seq.len - 1]) |item|
+    var keep: u64 = 0;
+    if (seq.len - 1 > 64)
+    {
+        return null;
+    }
+    for (seq[0 .. seq.len - 1], 0..) |item, r|
     {
         if (!std.mem.eql(u8, typeOf(item) orelse "", "Split"))
         {
@@ -1694,15 +1743,22 @@ fn jsonPattern(gpa: std.mem.Allocator, v: std.json.Value) Error!?JsonPre {
             .string => |str| str,
             else => "",
         };
-        if (!std.mem.eql(u8, behavior, "Isolated") or (asBool(sp.get("invert")) orelse false))
+        const invert = asBool(sp.get("invert")) orelse false;
+        if (std.mem.eql(u8, behavior, "Removed") and invert)
+        {
+            // The matches are the pieces; the text between them is dropped (MiniMax-M2's, TASK-48).
+            keep |= @as(u64, 1) << @intCast(r);
+        }
+        else if (!std.mem.eql(u8, behavior, "Isolated") or invert)
         {
             return null;
         }
         try res.append(gpa, re);
     }
+    // A hand-written splitter matches at every position, so it leaves nothing to drop.
     for (pres) |row|
     {
-        if (row.regexes.len != res.items.len)
+        if (row.pattern == .regex or row.regexes.len != res.items.len)
         {
             continue;
         }
@@ -1719,14 +1775,59 @@ fn jsonPattern(gpa: std.mem.Allocator, v: std.json.Value) Error!?JsonPre {
             return .{ .pattern = row.pattern };
         }
     }
-    return .{ .pattern = .regex, .regexes = try gpa.dupe([]const u8, res.items) };
+    return .{ .pattern = .regex, .regexes = try gpa.dupe([]const u8, res.items), .keep = keep };
+}
+
+/// The special token a tokenizer.json's post-processor puts before each text, when that is all it adds.
+fn leadingSpecial(v: ?std.json.Value) ?[]const u8 {
+    const pp = v orelse return null;
+    const t = typeOf(pp) orelse return null;
+    const o = asObject(pp).?;
+    if (std.mem.eql(u8, t, "Sequence"))
+    {
+        const procs = switch (o.get("processors") orelse return null) {
+            .array => |arr| arr.items,
+            else => return null,
+        };
+        for (procs) |p|
+        {
+            if (leadingSpecial(p)) |name|
+            {
+                return name;
+            }
+        }
+        return null;
+    }
+    if (!std.mem.eql(u8, t, "TemplateProcessing"))
+    {
+        return null;
+    }
+    const single = switch (o.get("single") orelse return null) {
+        .array => |arr| arr.items,
+        else => return null,
+    };
+    if (single.len != 2)
+    {
+        return null;
+    }
+    const first = asObject(single[0]) orelse return null;
+    const special = asObject(first.get("SpecialToken") orelse return null) orelse return null;
+    const second = asObject(single[1]) orelse return null;
+    if (second.get("Sequence") == null)
+    {
+        return null;
+    }
+    return switch (special.get("id") orelse return null) {
+        .string => |s| s,
+        else => null,
+    };
 }
 
 fn expectSplit(pattern: Pattern, text: []const u8, want: []const []const u8) !void {
     const gpa = std.testing.allocator;
     var s: Scratch = .{};
     defer s.deinit(gpa);
-    try split(gpa, pattern, &.{}, text, &s);
+    try split(gpa, pattern, &.{}, 0, text, &s);
     const b = s.bounds.items;
     try std.testing.expectEqual(want.len, b.len - 1);
     for (want, b[0 .. b.len - 1], b[1..]) |w, lo, hi|
@@ -1974,7 +2075,7 @@ const cross_pool = [_][]const u8{
 };
 
 fn crossBounds(gpa: std.mem.Allocator, pattern: Pattern, regexes: []const regex.Regex, text: []const u8, s: *Scratch, out: *std.ArrayList(u32)) !void {
-    try split(gpa, pattern, regexes, text, s);
+    try split(gpa, pattern, regexes, 0, text, s);
     out.clearRetainingCapacity();
     try out.appendSlice(gpa, s.bounds.items);
 }
@@ -1993,6 +2094,10 @@ test "the regex engine splits like each hand-written splitter (TASK-47)" {
     defer text.deinit(gpa);
     for (pres) |row|
     {
+        if (row.pattern == .regex)
+        {
+            continue; // No hand-written splitter to compare with
+        }
         const regexes = try compileAll(arena.allocator(), row.regexes);
         var prng = std.Random.DefaultPrng.init(47);
         const rand = prng.random();
@@ -2040,7 +2145,7 @@ test "a tokenizer.json with an unknown Split pattern runs on the regex engine" {
     var s: Scratch = .{};
     defer s.deinit(gpa);
     const text = "ab 12345!? cd";
-    try split(gpa, .regex, regexes, text, &s);
+    try split(gpa, .regex, regexes, 0, text, &s);
     const want = [_][]const u8{ "ab", " ", "12", "34", "5", "!?", " cd" };
     const b = s.bounds.items;
     try std.testing.expectEqual(want.len, b.len - 1);
@@ -2048,6 +2153,40 @@ test "a tokenizer.json with an unknown Split pattern runs on the regex engine" {
     {
         try std.testing.expectEqualStrings(w, text[lo..hi]);
     }
+}
+
+test "a Removed, inverted Split keeps only its matches, and a post-processor's leading token comes first" {
+    const gpa = std.testing.allocator;
+    var json: std.ArrayList(u8) = .empty;
+    defer json.deinit(gpa);
+    try json.appendSlice(gpa,
+        \\{"pre_tokenizer": {"type": "Sequence", "pretokenizers": [
+        \\  {"type": "Split", "pattern": {"Regex": "\\p{L}+"}, "behavior": "Removed", "invert": true},
+        \\  {"type": "ByteLevel", "add_prefix_space": false, "trim_offsets": false, "use_regex": false}]},
+        \\ "normalizer": null,
+        \\ "added_tokens": [{"id": 257, "content": "<s>", "special": true}],
+        \\ "post_processor": {"type": "TemplateProcessing",
+        \\  "single": [{"SpecialToken": {"id": "<s>", "type_id": 0}}, {"Sequence": {"id": "A", "type_id": 0}}]},
+        \\ "model": {"type": "BPE", "merges": ["a b"], "vocab": {"ab": 256
+    );
+    for (byte_chars, 0..) |cp, b|
+    {
+        var enc: [4]u8 = undefined;
+        const n = try std.unicode.utf8Encode(cp, &enc);
+        const esc = if (cp == '"' or cp == '\\') "\\" else "";
+        const line = try std.fmt.allocPrint(gpa, ", \"{s}{s}\": {d}", .{ esc, enc[0..n], b });
+        defer gpa.free(line);
+        try json.appendSlice(gpa, line);
+    }
+    try json.appendSlice(gpa, "}}}");
+    var tok = try Tokenizer.fromJson(gpa, json.items);
+    defer tok.deinit();
+    try std.testing.expectEqual(@as(u64, 1), tok.regex_keep);
+    try std.testing.expect(tok.add_bos and tok.bos.? == 257);
+    var ids: std.ArrayList(u32) = .empty;
+    defer ids.deinit(gpa);
+    try tok.encode(gpa, "ab, a!!b", &ids);
+    try std.testing.expectEqualSlices(u32, &.{ 256, 'a', 'b' }, ids.items);
 }
 
 test "the table's tokenizer.json regexes pick the hand-written splitters" {

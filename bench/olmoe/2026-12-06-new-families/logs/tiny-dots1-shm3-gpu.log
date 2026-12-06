@@ -1,0 +1,30 @@
+load: non-expert weights and 6 of 8 experts held, 0.00 GB in 0.00 s, expert CRC32C OK
+gpu: NVIDIA GB10 (compute 12.1), weights used in place (shared memory) (0.00 GB in 0.00 s)
+load: 4 of 8 experts held, 0.00 GB in 0.00 s, expert CRC32C OK
+gpu: NVIDIA GB10 (compute 12.1), weights used in place (shared memory) (0.00 GB in 0.00 s)
+expert: rank 2 serving (calls gathered and run grouped by expert on the GPU), resident memory 113 MB
+load: 6 of 8 experts held, 0.00 GB in 0.00 s, expert CRC32C OK
+gpu: NVIDIA GB10 (compute 12.1), weights used in place (shared memory) (0.00 GB in 0.00 s)
+expert: rank 1 serving (calls gathered and run grouped by expert on the GPU), resident memory 113 MB
+shm: prompt 0 (5 tokens, 21 ms): logits max err 1.67e-6 (last 5 positions), top-1 5/5, hidden max err 3.34e-6, experts chosen 10/10 same (100.000%), QSA blocks 0/0 same (100.000%) ok
+shm: prompt 1 (20 tokens, 1 ms): logits max err 5.25e-6 (last 20 positions), top-1 20/20, hidden max err 7.87e-6, experts chosen 40/40 same (100.000%), QSA blocks 0/0 same (100.000%) ok
+shm: prompt 2 (7 tokens, 1 ms): logits max err 2.35e-6 (last 7 positions), top-1 7/7, hidden max err 4.05e-6, experts chosen 14/14 same (100.000%), QSA blocks 0/0 same (100.000%) ok
+shm: PASS: dots.llm1 logits within 1e-2 of the PyTorch reference (worst 5.25e-6), every top-1 token identical
+shm: generate prompt 0: 16 tokens in 0.01 s (2202.2 tokens/s, prompt included)
+shm:   tokens: 76 76 76 76 63 41 240 30 112 176 41 230 209 240 20 48
+shm:   same as transformers' generate(): 16/16 tokens, logits max err 2.56e-6 at step 13 ok
+shm: generate prompt 1: 16 tokens in 0.01 s (2078.9 tokens/s, prompt included)
+shm:   tokens: 86 86 172 87 80 167 250 82 209 53 124 53 124 206 176 94
+shm:   same as transformers' generate(): 16/16 tokens, logits max err 3.81e-6 at step 10 ok
+shm: generate prompt 2: 16 tokens in 0.01 s (2130.6 tokens/s, prompt included)
+shm:   tokens: 25 155 88 142 214 1 53 78 183 225 225 225 11 191 163 88
+shm:   same as transformers' generate(): 16/16 tokens, logits max err 2.50e-6 at step 13 ok
+shm: PASS: generated tokens match transformers' generate(), logits within 1e-2 where held to it
+shm: 144 expert calls sent to 2 peers, 74 run locally; payload f32
+shm: rank 1 (GX10-02): 90 expert calls
+shm: rank 2 (GX10-02): 54 expert calls
+expert: rank 1 ran 90 expert FFNs for rank 0 in 36 grouped jobs, 312 us each on average (max 968 us), 0.01 s in all; resident memory expert: rank 2 ran 54 expert FFNs for rank 0 in 31 grouped jobs, 116 MB; 0 non-finite GPU outputs replaced by the CPU's
+340 us each on average (max 1295 us), 0.01 s in all; resident memory 116 MB; 0 non-finite GPU outputs replaced by the CPU's
+expert: heap: 48 allocations, 48 frees, peak 0.4 MB, 0 bytes still allocated at exit (balanced)
+expert: heap: 48 allocations, 48 frees, peak 0.4 MB, 0 bytes still allocated at exit (balanced)
+shm: heap: 238 allocations, 238 frees, peak 0.8 MB, 0 bytes still allocated at exit (balanced)

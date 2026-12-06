@@ -67,7 +67,7 @@ def record(kind, out_dir):
         out[name] = x.detach().float().reshape(TOKENS, -1).numpy().astype(np.float32) if x.dim() > 1 else x.detach().float().numpy()
 
     for l, layer in enumerate(layers):
-        attn = getattr(layer, "linear_attn", None) or getattr(layer, "self_attn")
+        attn = getattr(layer, "linear_attn", None) or getattr(layer, "self_attn", None) or layer.attention  # Ling 2's name
         ffn = getattr(layer, "mlp", None) or getattr(layer, "block_sparse_moe")
 
         def attn_hook(mod, args, kwargs, res, l=l):

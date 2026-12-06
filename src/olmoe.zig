@@ -57,11 +57,21 @@ pub const Config = struct {
     name_yarn: []const u8 = "",
     /// QK norm: none, over each token's whole projection (OLMoE), or over each head.
     qk_norm: QkNorm = .per_head,
+    /// QK norm comes after rope rather than before it (Hunyuan, TASK-48).
+    qk_norm_after_rope: bool = false,
+    /// Gated DeltaNet value heads are grouped by key head, as transformers keeps them (Qwen3-Next,
+    /// TASK-48), rather than tiled as llama.cpp reorders them for Qwen3.5.
+    ssm_grouped: bool = false,
+    /// Llama 4's query scale by position (Mistral Large 3, TASK-48): 1 plus this times the log of
+    /// one plus the position over `attn_temp_len`; 0 for none.
+    attn_temp: f32 = 0,
+    attn_temp_len: usize = 0,
     /// The GGUF name of each layer's norm before its feed-forward block.
     ffn_norm_name: []const u8 = "ffn_norm",
     /// The Gated DeltaNet's projections are merged as [qkv; z] and [beta; alpha] (llama.cpp's Qwen3.8).
     ssm_merged: bool = false,
     /// Router scores: a softmax, or sigmoids chosen by score plus a bias (DeepSeek V3, GLM-5.3-Flash).
+    /// A softmax router with a layer bias chooses by probability plus bias (ERNIE 4.5, TASK-48).
     router: Router = .softmax,
     /// Biases on the query, key and value projections, on the output projection, and on the router,
     /// and a learned sink per head in each attention softmax (gpt-oss has all four).
@@ -434,6 +444,18 @@ pub const Mat = struct {
     {
         const rb = self.rowBytes();
         return .{ .format = self.format, .rows = count, .cols = self.cols, .bytes = self.bytes[first * rb ..][0 .. count * rb] };
+    }
+
+    /// The rows `order` names, copied in that order into memory from `a` (Qwen3-Next's interleaved beta and alpha).
+    pub fn gatherRows(self: Mat, a: std.mem.Allocator, order: []const usize) !Mat
+    {
+        const rb = self.rowBytes();
+        const out = try a.alloc(u8, order.len * rb);
+        for (order, 0..) |r, i|
+        {
+            @memcpy(out[i * rb ..][0..rb], self.bytes[r * rb ..][0..rb]);
+        }
+        return .{ .format = self.format, .rows = order.len, .cols = self.cols, .bytes = out };
     }
 
     /// One row, dequantized into `out` (`cols` values).
@@ -868,8 +890,8 @@ const Recurrent = struct {
             var mem: [max_head]f32 = undefined;
             for (first..end) |hh|
             {
-                // Value heads are tiled: head hh reads key head hh mod kh.
-                const kq = hh % kh;
+                // Tiled value heads: head hh reads key head hh mod kh; grouped ones, hh over vh / kh.
+                const kq = if (cfg.ssm_grouped) hh / (vh / kh) else hh % kh;
                 const m = self.mats[hh * dk * dv ..][0 .. dk * dv];
                 for (0..self.n) |t|
                 {
@@ -1654,7 +1676,8 @@ pub const Weights = struct {
             }
         };
         self.embed = try g.mat("token_embd.weight", cfg.vocab, d);
-        self.head = try g.mat("output.weight", cfg.vocab, d);
+        // Tied embeddings (ERNIE 4.5, Hunyuan): the file has no output.weight.
+        self.head = if (h.tensor("output.weight") != null) try g.mat("output.weight", cfg.vocab, d) else self.embed;
         if (hyper)
         {
             self.out_norm = &.{};
@@ -1703,8 +1726,27 @@ pub const Weights = struct {
             l.* = .{
                 .attn_norm = if (hyper) &.{} else try g.vec(n(&buf, i, "attn_norm"), d),
                 .ffn_norm = if (hyper) &.{} else try g.vec(n(&buf, i, cfg.ffn_norm_name), d),
-                .router = try g.mat(n(&buf, i, "ffn_gate_inp"), cfg.experts, d),
+                .router = if (i < cfg.dense_layers) Mat.empty else try g.mat(n(&buf, i, "ffn_gate_inp"), cfg.experts, d),
             };
+            if (i < cfg.dense_layers)
+            {
+                // Leading dense layers (dots.llm1, GLM-4.5, ERNIE 4.5, Ling 2; TASK-48).
+                l.mlp = .{
+                    .gate = try g.mat(n(&buf, i, "ffn_gate"), cfg.dense_ff, d),
+                    .up = try g.mat(n(&buf, i, "ffn_up"), cfg.dense_ff, d),
+                    .down = try g.mat(n(&buf, i, "ffn_down"), d, cfg.dense_ff),
+                };
+            }
+            else
+            {
+                // A router's choice bias (sigmoid routers, and ERNIE 4.5's softmax one).
+                var b2: [64]u8 = undefined;
+                const bias = std.fmt.bufPrint(&b2, "blk.{d}.exp_probs_b.bias", .{i}) catch unreachable;
+                if (h.tensor(bias) != null)
+                {
+                    l.route_bias = try g.flat(bias, cfg.experts);
+                }
+            }
             if (hyper)
             {
                 var b2: [64]u8 = undefined;
@@ -1747,11 +1789,33 @@ pub const Weights = struct {
                 var b2: [64]u8 = undefined;
                 const inner = cfg.ssm_v_heads * cfg.ssm_dv;
                 const conv = try g.flat(std.fmt.bufPrint(&b2, "blk.{d}.ssm_conv1d.weight", .{i}) catch unreachable, cfg.convDim() * cfg.ssm_conv);
+                var beta: Mat = undefined;
+                var alpha: Mat = undefined;
+                if (cfg.ssm_grouped)
+                {
+                    // Qwen3-Next's ssm_ba holds each key head's betas, then its alphas.
+                    const vh = cfg.ssm_v_heads;
+                    const per = vh / cfg.ssm_k_heads;
+                    const ba = try g.mat(n(&buf, i, "ssm_ba"), 2 * vh, d);
+                    const order = try a.alloc(usize, 2 * vh);
+                    for (0..vh) |hh|
+                    {
+                        order[hh] = (hh / per) * 2 * per + hh % per;
+                        order[vh + hh] = order[hh] + per;
+                    }
+                    beta = try ba.gatherRows(a, order[0..vh]);
+                    alpha = try ba.gatherRows(a, order[vh..]);
+                }
+                else
+                {
+                    beta = try g.mat(n(&buf, i, "ssm_beta"), cfg.ssm_v_heads, d);
+                    alpha = try g.mat(n(&buf, i, "ssm_alpha"), cfg.ssm_v_heads, d);
+                }
                 l.lin = .{
                     .qkv = try g.mat(n(&buf, i, "attn_qkv"), cfg.convDim(), d),
                     .z = try g.mat(n(&buf, i, "attn_gate"), inner, d),
-                    .beta = try g.mat(n(&buf, i, "ssm_beta"), cfg.ssm_v_heads, d),
-                    .alpha = try g.mat(n(&buf, i, "ssm_alpha"), cfg.ssm_v_heads, d),
+                    .beta = beta,
+                    .alpha = alpha,
                     .a = try g.flat(std.fmt.bufPrint(&b2, "blk.{d}.ssm_a", .{i}) catch unreachable, cfg.ssm_v_heads),
                     .dt_bias = try g.flat(std.fmt.bufPrint(&b2, "blk.{d}.ssm_dt.bias", .{i}) catch unreachable, cfg.ssm_v_heads),
                     .conv = conv,
@@ -1762,9 +1826,20 @@ pub const Weights = struct {
             else
             {
                 const gate: usize = if (cfg.attn_gate) 2 else 1;
-                l.q = try g.mat(n(&buf, i, "attn_q"), gate * cfg.qDim(), d);
-                l.k = try g.mat(n(&buf, i, "attn_k"), cfg.kvDim(), d);
-                l.v = try g.mat(n(&buf, i, "attn_v"), cfg.kvDim(), d);
+                if (h.tensor(n(&buf, i, "attn_qkv")) != null and gate == 1)
+                {
+                    // One fused projection, rows in query, key, value order (Ling 2).
+                    const qkv = try g.mat(n(&buf, i, "attn_qkv"), cfg.qDim() + 2 * cfg.kvDim(), d);
+                    l.q = qkv.rowRange(0, cfg.qDim());
+                    l.k = qkv.rowRange(cfg.qDim(), cfg.kvDim());
+                    l.v = qkv.rowRange(cfg.qDim() + cfg.kvDim(), cfg.kvDim());
+                }
+                else
+                {
+                    l.q = try g.mat(n(&buf, i, "attn_q"), gate * cfg.qDim(), d);
+                    l.k = try g.mat(n(&buf, i, "attn_k"), cfg.kvDim(), d);
+                    l.v = try g.mat(n(&buf, i, "attn_v"), cfg.kvDim(), d);
+                }
                 l.o = try g.mat(n(&buf, i, "attn_output"), d, cfg.qDim());
                 if (cfg.qk_norm != .none)
                 {
@@ -1785,14 +1860,23 @@ pub const Weights = struct {
                     };
                 }
             }
-            if (cfg.shared_ff != 0)
+            if (cfg.shared_ff != 0 and i >= cfg.dense_layers)
             {
-                l.shared = .{
+                const se: Expert = .{
                     .gate = try g.mat(n(&buf, i, "ffn_gate_shexp"), cfg.shared_ff, d),
                     .up = try g.mat(n(&buf, i, "ffn_up_shexp"), cfg.shared_ff, d),
                     .down = try g.mat(n(&buf, i, "ffn_down_shexp"), d, cfg.shared_ff),
                 };
-                l.shared_gate = try g.flat(n(&buf, i, "ffn_gate_inp_shexp"), d);
+                if (h.tensor(n(&buf, i, "ffn_gate_inp_shexp")) != null)
+                {
+                    l.shared = se;
+                    l.shared_gate = try g.flat(n(&buf, i, "ffn_gate_inp_shexp"), d);
+                }
+                else
+                {
+                    // Ungated shared experts (TASK-48), added as DeepSeek's are.
+                    l.mlp = se;
+                }
             }
         }
         return self;
@@ -2472,7 +2556,7 @@ pub fn step(gpa: std.mem.Allocator, w: *const Weights, moe: Moe, cache: *KvCache
             }
             switch (cfg.router)
             {
-                .softmax => pool.parallelFor(threads, n, TokenLoops.Route{ .cfg = cfg, .probs = probs, .idx = idx, .wts = wts }, TokenLoops.Route.run),
+                .softmax => pool.parallelFor(threads, n, TokenLoops.Route{ .cfg = cfg, .probs = probs, .bias = l.route_bias, .idx = idx, .wts = wts }, TokenLoops.Route.run),
                 .sigmoid =>
                 {
                     const gaps: []f32 = if (trace) |tr| (if (tr.gaps.len > 0) tr.gaps[li * n ..][0..n] else &.{}) else &.{};
@@ -2933,10 +3017,18 @@ const TokenLoops = struct {
                 const kt = self.k[t * kvd ..][0..kvd];
                 const cs = self.cs[t * half ..][0..half];
                 const sn = self.sn[t * half ..][0..half];
-                qkNorm(cfg, qt, self.q_norm);
-                qkNorm(cfg, kt, self.k_norm);
+                if (!cfg.qk_norm_after_rope)
+                {
+                    qkNorm(cfg, qt, self.q_norm);
+                    qkNorm(cfg, kt, self.k_norm);
+                }
                 self.rope.applyAt(qt, cfg.heads, cfg.head_dim, cs, sn);
                 self.rope.applyAt(kt, cfg.kv_heads, cfg.head_dim, cs, sn);
+                if (cfg.qk_norm_after_rope)
+                {
+                    qkNorm(cfg, qt, self.q_norm);
+                    qkNorm(cfg, kt, self.k_norm);
+                }
             }
         }
     };
@@ -2992,12 +3084,15 @@ const TokenLoops = struct {
     const Route = struct {
         cfg: Config,
         probs: []f32,
+        /// A choice bias (ERNIE 4.5): experts are chosen by probability plus bias, weighed by probability.
+        bias: []const f32 = &.{},
         idx: []u32,
         wts: []f32,
         fn run(self: @This(), first: usize, end: usize) void
         {
             const cfg = self.cfg;
             const k = cfg.top_k;
+            var choice_buf: [deepseek.max_experts]f32 = undefined;
             for (first..end) |t|
             {
                 const p = self.probs[t * cfg.experts ..][0..cfg.experts];
@@ -3016,11 +3111,28 @@ const TokenLoops = struct {
                 {
                     pv.* /= sum;
                 }
-                topK(p, k, self.idx[t * k ..][0..k], self.wts[t * k ..][0..k]);
+                const it = self.idx[t * k ..][0..k];
+                const wt = self.wts[t * k ..][0..k];
+                if (self.bias.len > 0)
+                {
+                    const choice = choice_buf[0..cfg.experts];
+                    for (choice, p, self.bias) |*c, pv, b|
+                    {
+                        c.* = pv + b;
+                    }
+                    topK(choice, k, it, wt);
+                    for (it, wt) |e, *w|
+                    {
+                        w.* = p[e];
+                    }
+                }
+                else
+                {
+                    topK(p, k, it, wt);
+                }
                 if (cfg.route_norm)
                 {
                     // Qwen3 renormalizes the chosen probabilities to sum to 1.
-                    const wt = self.wts[t * k ..][0..k];
                     var s: f32 = 0;
                     for (wt) |v|
                     {
@@ -3094,6 +3206,25 @@ const Guesser = struct {
                 for (scores, 0..) |*v, e|
                 {
                     v.* = sigmoid(v.*) + if (tl.route_bias.len > 0) tl.route_bias[e] else 0;
+                }
+            }
+            else if (tl.route_bias.len > 0)
+            {
+                // A softmax router with a choice bias ranks by probability plus bias.
+                var mx: f32 = -std.math.inf(f32);
+                for (scores) |v|
+                {
+                    mx = @max(mx, v);
+                }
+                var sum: f32 = 0;
+                for (scores) |*v|
+                {
+                    v.* = @exp(v.* - mx);
+                    sum += v.*;
+                }
+                for (scores, tl.route_bias) |*v, b|
+                {
+                    v.* = v.* / sum + b;
                 }
             }
             topK(scores, self.kx, row, self.val);
@@ -4735,6 +4866,16 @@ test "tiny models of every family from llama.cpp's converter match transformers 
         .{ "qwen3_5_moe_conv", "Qwen3.5-MoE" },
         .{ "qwen4_exp_conv", "Qwen3.8-Flash-Next" },
         .{ "glm5_next_conv", "GLM-5.3-Flash" },
+        // TASK-48: families from existing parts.
+        .{ "dots1_conv", "dots.llm1" },
+        .{ "glm4_moe_conv", "GLM-4.5" },
+        .{ "glm4_moe_47_conv", "GLM-4.5" },
+        .{ "qwen3_next_conv", "Qwen3-Next" },
+        .{ "minimax_m2_conv", "MiniMax-M2" },
+        .{ "hunyuan_v1_moe_conv", "Hunyuan-A13B" },
+        .{ "ernie4_5_moe_conv", "ERNIE 4.5" },
+        .{ "mistral4_conv", "Mistral Large 3" },
+        .{ "bailing_moe_v2_conv", "Ling 2" },
     };
     inline for (cases) |c|
     {

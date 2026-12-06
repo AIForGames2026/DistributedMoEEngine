@@ -910,7 +910,7 @@ int tf_gpu_attention(tf_gpu *g, const float *q, int n, int pos0, int heads, int 
 }
 
 int tf_gpu_delta_rule(tf_gpu *g, const float *mixed, const float *beta, const float *decay, int n, int cd, int kh, int dk,
-                      int vh, int dv, uint64_t state, float *core)
+                      int vh, int dv, int grouped, uint64_t state, float *core)
 {
     if (n <= 0 || dk != DR_DK || kh <= 0 || vh % kh || dv <= 0 || dv > 256 || !state)
         return -1;
@@ -930,7 +930,7 @@ int tf_gpu_delta_rule(tf_gpu *g, const float *mixed, const float *beta, const fl
         return -(int)r;
     }
     CUdeviceptr st = (CUdeviceptr)state;
-    void *args[] = {&dm, &db, &dd, &st, &g->dr_out, &n, &cd, &kh, &vh, &dv};
+    void *args[] = {&dm, &db, &dd, &st, &g->dr_out, &n, &cd, &kh, &vh, &dv, &grouped};
     if ((r = cuLaunchKernel(g->delta_rule, (unsigned)vh, 1, 1, (unsigned)dv, 1, 1, 0, 0, args, NULL)) != CUDA_SUCCESS ||
         (r = xfer_out(g, core, g->dr_out, ob)) != CUDA_SUCCESS || (r = xfer_end(g)) != CUDA_SUCCESS)
     {

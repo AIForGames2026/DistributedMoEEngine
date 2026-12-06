@@ -111,7 +111,8 @@ def choice_gap(x, gate, k):
     """The smallest gap, over rows, between the k-th and (k+1)-th choice score (sigmoid plus bias),
     among the experts the group limit leaves."""
     logits = torch.nn.functional.linear(x.reshape(-1, x.shape[-1]).float(), gate.weight.float())
-    choice = torch.sigmoid(logits) + gate.e_score_correction_bias
+    bias = gate.e_score_correction_bias if hasattr(gate, "e_score_correction_bias") else gate.expert_bias  # Ling 2's name
+    choice = torch.sigmoid(logits) + bias
     if gate.topk_group < gate.n_group:
         e = choice.shape[-1]
         grouped = choice.view(-1, gate.n_group, e // gate.n_group)

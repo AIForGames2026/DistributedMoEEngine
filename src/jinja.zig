@@ -1507,6 +1507,11 @@ const Renderer = struct {
     }
 
     fn getAttr(self: *Renderer, obj: Value, name: []const u8) Error!Value {
+        // transformers' immutable sandbox refuses methods that change a dict or list (Hunyuan-A13B's update, TASK-48).
+        if ((obj == .dict and known(&dict_mutators, name)) or (obj == .list and known(&list_mutators, name)))
+        {
+            return self.fail(error.Raised, "access to attribute '{s}' of '{s}' object is unsafe.", .{ name, typeName(obj) });
+        }
         switch (obj)
         {
             .undefined => return self.undefinedError(obj),
@@ -2628,6 +2633,8 @@ const Renderer = struct {
 const dict_methods = [_][]const u8{ "get", "items", "keys", "values", "pop", "update", "copy", "setdefault", "clear", "popitem" };
 const string_methods = [_][]const u8{ "strip", "lstrip", "rstrip", "split", "rsplit", "startswith", "endswith", "upper", "lower", "capitalize", "title", "replace", "count", "find", "join", "format" };
 const list_methods = [_][]const u8{ "append", "extend", "insert", "pop", "remove", "index", "count", "sort", "reverse", "copy", "clear" };
+const dict_mutators = [_][]const u8{ "clear", "pop", "popitem", "setdefault", "update" };
+const list_mutators = [_][]const u8{ "append", "clear", "extend", "insert", "pop", "remove", "reverse", "sort" };
 
 fn typeName(v: Value) []const u8 {
     return switch (v) {
@@ -3319,4 +3326,20 @@ test "refusals: unsupported features and raise_exception" {
     var vars: Dict = .empty;
     try std.testing.expectError(error.Raised, t.render(arena.allocator(), &vars, &diag, &out));
     try std.testing.expectEqualStrings("no 1", diag.msg);
+}
+
+test "methods that change a dict or list are refused, as transformers' sandbox refuses them" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    var diag: Diag = .{};
+    var vars: Dict = .empty;
+    const cases = [_][]const u8{ "{% set c = {'a': 1} %}{% set _ = c.update({'a': 2}) %}", "{% set l = [1] %}{{ l.append(2) }}" };
+    for (cases) |src|
+    {
+        const t = try Template.parse(arena.allocator(), src, &diag);
+        var out: std.ArrayList(u8) = .empty;
+        try std.testing.expectError(error.Raised, t.render(arena.allocator(), &vars, &diag, &out));
+    }
+    try std.testing.expectEqualStrings("access to attribute 'append' of 'list' object is unsafe.", diag.msg);
+    try expectRender("{% set c = {'a': 1} %}{{ c.get('a') }}{{ c.keys()|join }}", "{}", "1a");
 }

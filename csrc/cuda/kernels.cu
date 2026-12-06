@@ -1857,13 +1857,13 @@ extern "C" __global__ void __launch_bounds__(256) tf_delta_rule(const float *__r
                                                                 const float *__restrict__ beta,
                                                                 const float *__restrict__ decay, float *__restrict__ state,
                                                                 float *__restrict__ core, int n, int cd, int kh, int vh,
-                                                                int dv)
+                                                                int dv, int grouped)
 {
     __shared__ float qs[DR_DK];
     __shared__ float ks[DR_DK];
     const int h = blockIdx.x;
     const int j = threadIdx.x;
-    const int kq = h % kh;
+    const int kq = grouped ? h / (vh / kh) : h % kh; /* grouped value heads (Qwen3-Next) or tiled */
     float *m = state + (size_t)h * DR_DK * dv;
     float st[DR_DK];
 #pragma unroll

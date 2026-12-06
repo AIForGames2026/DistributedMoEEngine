@@ -290,6 +290,81 @@ def undo_deepseek(g, cfg, name, x):
     return x
 
 
+def undo_score_bias(g, cfg, name, x):
+    """A sigmoid or softmax router's choice bias, which gguf-py maps for DeepSeek's module path only."""
+    if x is None and name.endswith("e_score_correction_bias"):
+        return g(f"blk.{layer_of(name)}.exp_probs_b.bias")
+    return x
+
+
+def undo_ling(g, cfg, name, x):
+    if x is None and name.endswith("mlp.gate.expert_bias"):
+        return g(f"blk.{layer_of(name)}.exp_probs_b.bias")
+    return x
+
+
+# inclusionAI's Ling 2 code from Ling-mini-2.0 at a810f6416bc4e1e29c9d7f271dd2fa7e56e71eab, read in full
+# before it first ran (TASK-48). It runs only when its files match these hashes.
+BAILING_PINS = {"configuration_bailing_moe_v2.py": "84828155191d3644b25f02ad35e0dc781454606b564ba89bb535968645dbc480",
+                "modeling_bailing_moe_v2.py": "2f73b14e5f9f56c5e78df01813bddce43e856ffe4fdcfcd77ec0a3a2111cd1dd"}
+
+
+def bailing_code():
+    """The pinned Ling 2 modeling module, from the folder the BAILING_CODE environment variable names."""
+    import hashlib
+    import importlib
+    import types
+
+    if "bailing_moe_v2" not in sys.modules:
+        folder = os.environ.get("BAILING_CODE")
+        if not folder:
+            sys.exit("Ling 2 needs BAILING_CODE: a folder with inclusionAI/Ling-mini-2.0's two .py files "
+                     "at revision a810f6416bc4e1e29c9d7f271dd2fa7e56e71eab")
+        for name, want in BAILING_PINS.items():
+            with open(os.path.join(folder, name), "rb") as f:
+                if hashlib.sha256(f.read()).hexdigest() != want:
+                    sys.exit(f"{name} in {folder} is not the pinned file")
+        pkg = types.ModuleType("bailing_moe_v2")
+        pkg.__path__ = [folder]
+        sys.modules["bailing_moe_v2"] = pkg
+    return importlib.import_module("bailing_moe_v2.modeling_bailing_moe_v2")
+
+
+def ling_cfg(d):
+    d = {k: v for k, v in d.items() if k not in ("auto_map", "architectures", "quantization_config")}
+    cfg = bailing_code().BailingMoeV2Config(**d)
+    cfg.dtype = cfg.torch_dtype = torch.float32
+    cfg.n_routed_experts = cfg.num_experts  # the name ref_deepseek's recording reads
+    return cfg
+
+
+def undo_ernie(g, cfg, name, x):
+    if x is None and name.endswith("moe_statics.e_score_correction_bias"):
+        return g(f"blk.{layer_of(name)}.exp_probs_b.bias").reshape(1, -1)
+    return x
+
+
+def undo_qwen3_next(g, cfg, name, x):
+    """Qwen3-Next's in_proj_qkvz, which the converter split into [q; k; v] and z, back in its per-key-head order."""
+    l = layer_of(name)
+    pre = f"blk.{l}."
+    if name.endswith("linear_attn.in_proj_qkvz.weight"):
+        kh, vh = cfg.linear_num_key_heads, cfg.linear_num_value_heads
+        dk, dv = cfg.linear_key_head_dim, cfg.linear_value_head_dim
+        qkv, z = g(pre + "attn_qkv.weight"), g(pre + "attn_gate.weight")
+        d = qkv.shape[1]
+        q, k, v = qkv[:kh * dk], qkv[kh * dk:2 * kh * dk], qkv[2 * kh * dk:]
+        per = [t.reshape(kh, -1, d) for t in (q, k, v, z.reshape(vh * dv, d))]
+        return torch.cat(per, dim=1).reshape(-1, d)
+    if name.endswith("linear_attn.A_log"):
+        return torch.log(-x)
+    if name.endswith("linear_attn.dt_bias"):
+        return g(pre + "ssm_dt.bias")
+    if name.endswith("linear_attn.conv1d.weight"):
+        return x.reshape(x.shape[0], 1, -1)
+    return x - 1.0 if x is not None and offset_norm(name) else x
+
+
 def offset_norm(name):
     """Qwen3.5-style RMSNorms that scale by (1 + w): the converter stored w + 1."""
     return re.search(r"norm(_\w+)?\.weight$", name) and not name.endswith("linear_attn.norm.weight")
@@ -457,15 +532,30 @@ def glm_model(cfg):
     return model
 
 
+# Router choice scores for record_gate, as each family's mlp.gate computes them.
+def choice_softmax(logits, mlp):
+    return torch.softmax(logits.float(), dim=-1)
+
+
+def choice_sigmoid_bias(logits, mlp):
+    return torch.sigmoid(logits.float()) + mlp.e_score_correction_bias
+
+
+def choice_ernie(logits, mlp):
+    return torch.softmax(logits.float(), dim=-1) + mlp.gate.moe_statics.e_score_correction_bias.squeeze()
+
+
 class Family:
     """What one model family needs beyond the generic loader. `undo(g, cfg, name, x)` turns the GGUF
     tensor tensor_mapping found (x, or None) into the Hugging Face one; `experts(g, cfg, l, part, e)`
     gives one expert of a stacked expert parameter; `tiny` overrides the shrunk real config."""
 
     def __init__(self, transformers="4.57.1", config=None, model=None, undo=None, experts=experts_rows, patch=None,
-                 record=None, tiny=None, keep=None):
+                 record=None, tiny=None, keep=None, tiny_bias=False):
         self.transformers, self.config, self.model, self.undo = transformers, config, model, undo
         self.experts, self.patch, self.record, self.tiny, self.keep = experts, patch, record, tiny or {}, keep
+        # Seed the router's choice bias when it is a buffer, which tiny_init leaves at zero (TASK-48).
+        self.tiny_bias = tiny_bias
 
 
 # Keyed by the Hugging Face model_type. `keep` picks the real layers a tiny model keeps, so its layer mix
@@ -490,6 +580,27 @@ FAMILIES = {
                         tiny=dict(num_key_value_heads=4, index_head_dim=32, index_n_heads=4, index_topk=8,
                                   qk_head_dim=32, qk_nope_head_dim=32, v_head_dim=32,
                                   linear_attn_config=dict(num_heads=4, head_dim=16))),
+    # TASK-48: families from existing parts.
+    "glm4_moe": Family(keep=[0, 1, 2], tiny=dict(first_k_dense_replace=1), tiny_bias=True),
+    "dots1": Family(tiny_bias=True),
+    "minimax_m2": Family("5.23.0", undo=undo_score_bias, record=choice_sigmoid_bias, tiny_bias=True,
+                         tiny=dict(rotary_dim=8, use_mtp=False, num_mtp_modules=0)),
+    "qwen3_next": Family(undo=undo_qwen3_next, keep=[0, 1, 2, 3], tiny=dict(head_dim=32)),
+    # The converter asserts the real model's RoPE sizes, so the tiny one keeps them.
+    "hunyuan_v1_moe": Family("5.23.0", record=choice_softmax, tiny=dict(hidden_size=256, num_attention_heads=2, num_key_value_heads=1, head_dim=128,
+                                       attention_head_dim=128, max_position_embeddings=32768,
+                                       moe_intermediate_size=[96, 96], moe_topk=[2, 2], num_shared_expert=[1, 1])),
+    "ernie4_5_moe": Family("5.23.0", undo=undo_ernie, record=choice_ernie, tiny=dict(moe_num_experts=8, moe_k=2)),
+    "mistral4": Family("5.23.0", model=lambda c: transformers.Mistral4ForCausalLM(c), undo=undo_deepseek, record=choice_softmax,
+                       keep=[0, 1, 2], tiny=dict(first_k_dense_replace=1, num_key_value_heads=4, kv_lora_rank=32, qk_nope_head_dim=32,
+                                                 qk_rope_head_dim=8, v_head_dim=24,
+                                                 # A short original context, so the query scale by position changes within a prompt.
+                                                 rope_parameters=dict(original_max_position_embeddings=6))),
+    # Ling 2's model_type is bailing_moe; its code is inclusionAI's, pinned above.
+    "bailing_moe": Family(config=ling_cfg, model=lambda c: bailing_code().BailingMoeV2ForCausalLM(c), undo=undo_ling,
+                          record="deepseek", keep=[0, 1, 2], tiny_bias=True,
+                          tiny=dict(num_experts=16, num_experts_per_tok=3, n_group=4, topk_group=2,
+                                    moe_shared_expert_intermediate_size=32)),
 }
 
 
@@ -566,6 +677,10 @@ def build_gguf(paths, config):
     if fam.patch is None and unmapped:
         sys.exit(f"weights not mapped: {unmapped[:8]}")
     model.load_state_dict(state, strict=False, assign=True)
+    # Tied embeddings (ERNIE 4.5, Hunyuan): the GGUF has no output.weight, and assign= broke the tie.
+    head = model.get_output_embeddings()
+    if getattr(cfg, "tie_word_embeddings", False) and head is not None and head.weight.is_meta:
+        head.weight = model.get_input_embeddings().weight
     for path, box in containers.items():
         l = layer_of(path + ".")
         if isinstance(box, torch.nn.ModuleList):
@@ -590,7 +705,74 @@ def build_gguf(paths, config):
     return model.eval(), cfg, fam
 
 
+def record_gate(model, cfg, prompts, gen, choice):
+    """Goldens for transformers 5 families whose mlp.gate returns (logits, weights, choices): each layer's
+    output, each sparse layer's choices, and the smallest gap in the family's choice scores."""
+    layers = model.model.layers
+    sparse = [l for l in range(cfg.num_hidden_layers) if hasattr(layers[l].mlp, "gate")]
+    gate = layers[sparse[0]].mlp.gate  # Hunyuan's config gives top-k per layer, its gate one number
+    k = gate.top_k
+    out = {"config": torch.tensor([len(prompts), cfg.num_hidden_layers, gate.num_experts, k,
+                                   cfg.hidden_size, cfg.vocab_size], dtype=torch.int32)}
+    seen = {"on": False}
+    gaps = []
+
+    def gap_of(logits, mlp, rows):
+        s = torch.topk(choice(logits[rows], mlp), k + 1, dim=-1).values
+        return float((s[..., k - 1] - s[..., k]).min())
+
+    def on_gate(l):
+        def hook(mod, args, res):
+            mlp = layers[l].mlp
+            if seen["on"]:
+                seen[("idx", l)] = res[2].clone()
+                seen["gap"] = min(seen.get("gap", float("inf")), gap_of(res[0], mlp, slice(None)))
+            elif seen.get("gen"):
+                g_now = gap_of(res[0], mlp, slice(-1, None))
+                if l == sparse[0]:
+                    gaps.append(g_now)
+                else:
+                    gaps[-1] = min(gaps[-1], g_now)
+        return hook
+
+    def on_layer(l):
+        def hook(_mod, _args, res):
+            if seen["on"]:
+                seen[("hidden", l)] = (res[0] if isinstance(res, tuple) else res)[0].clone()
+        return hook
+
+    hooks = [layers[l].mlp.gate.register_forward_hook(on_gate(l)) for l in sparse]
+    hooks += [layers[l].register_forward_hook(on_layer(l)) for l in range(cfg.num_hidden_layers)]
+    with torch.no_grad():
+        for p, ids in enumerate(prompts):
+            seen["on"] = True
+            res = model(torch.tensor([ids]), use_cache=False)
+            seen["on"] = False
+            out[f"prompt{p}.tokens"] = torch.tensor(ids, dtype=torch.int32)
+            out[f"prompt{p}.logits"] = res.logits[0].contiguous()
+            for l in range(cfg.num_hidden_layers):
+                out[f"prompt{p}.layer{l}.hidden"] = seen[("hidden", l)].contiguous()
+                if l in sparse:
+                    out[f"prompt{p}.layer{l}.topk_idx"] = torch.sort(seen[("idx", l)], dim=-1).values.to(torch.int32).contiguous()
+            if gen:
+                gaps.clear()
+                seen["gen"] = True
+                g = model.generate(torch.tensor([ids]), max_new_tokens=gen, min_new_tokens=gen, do_sample=False,
+                                   eos_token_id=None, pad_token_id=0, output_logits=True, return_dict_in_generate=True)
+                seen["gen"] = False
+                out[f"prompt{p}.gen_tokens"] = g.sequences[0, len(ids):].to(torch.int32).contiguous()
+                out[f"prompt{p}.gen_logits"] = torch.cat([x.float() for x in g.logits]).contiguous()
+                if len(gaps) != gen:
+                    sys.exit(f"recorded {len(gaps)} router gaps for {gen} generated steps")
+                out[f"prompt{p}.gen_gaps"] = torch.tensor(gaps, dtype=torch.float32)
+    for h in hooks:
+        h.remove()
+    return out, seen.get("gap", float("inf"))
+
+
 def record_with(fam, model, cfg, prompts, gen):
+    if callable(fam.record):
+        return record_gate(model, cfg, prompts, gen, fam.record)
     if fam.record == "deepseek":
         from ref_deepseek import record as rec
     elif fam.record == "qwen38":
@@ -625,6 +807,7 @@ GPU_SIZES = {
     "qwen3_moe": dict(head_dim=128),
     "qwen3_5_moe": dict(head_dim=256, linear_key_head_dim=128, linear_value_head_dim=128),
     "qwen4_exp": dict(head_dim=256, linear_key_head_dim=128, linear_value_head_dim=128, indexer_head_dim=64),
+    "qwen3_next": dict(head_dim=256, linear_key_head_dim=128, linear_value_head_dim=128),
 }
 
 
@@ -707,8 +890,10 @@ pick = conv.get_model_class
 
 def tiny_class(*args, **kwargs):
     cls = pick(*args, **kwargs)
-    cls.set_vocab = tiny_vocab
-    cls.no_mtp = True  # tiny models have no multi-token prediction layers
+    # A wrapper class (Mistral 3's) hands the work to a nested class, which needs the same changes.
+    for c in [cls] + [v for v in vars(cls).values() if isinstance(v, type) and hasattr(v, "set_vocab")]:
+        c.set_vocab = tiny_vocab
+        c.no_mtp = True  # tiny models have no multi-token prediction layers
     return cls
 
 conv.get_model_class = tiny_class
@@ -736,14 +921,22 @@ def tiny_stem(kind, gpu):
 
 def make_tiny(kind, llama_cpp, out_dir, python, gpu=False):
     """Writes OUT_DIR/{kind}_conv.{gguf,tfref} ({kind}_gpu with `gpu`); returns the smallest router gap and the loader's worst error."""
-    fam = FAMILIES.get(kind) or Family()
+    real = read_config(os.path.join(HERE, "configs", f"{kind}.json"))
+    # A second config of a family (glm4_moe_47 for GLM-4.7) takes its model_type's entry.
+    fam = FAMILIES.get(kind) or FAMILIES.get(real.get("model_type", "")) or Family()
     if gpu and kind not in GPU_SIZES:
         sys.exit(f"--gpu: no GPU sizes for {kind} (only {', '.join(GPU_SIZES)})")
-    d = shrink(read_config(os.path.join(HERE, "configs", f"{kind}.json")), fam, GPU_SIZES[kind] if gpu else None)
+    d = shrink(real, fam, GPU_SIZES[kind] if gpu else None)
     _, cfg = family_config(d)
     torch.manual_seed(TINY_SEED)
     model = make_model(fam, cfg).float().eval()
     tiny_init(model, TINY_SEED)
+    if fam.tiny_bias:
+        g = torch.Generator().manual_seed(TINY_SEED + 1)
+        with torch.no_grad():
+            for name, b in model.named_buffers():
+                if name.endswith(("e_score_correction_bias", "gate.expert_bias")):
+                    b.copy_(0.2 * torch.randn(b.shape, generator=g))
     stem = os.path.join(out_dir, tiny_stem(kind, gpu))
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:  # Windows keeps mapped GGUFs
         hf = os.path.join(tmp, "hf")

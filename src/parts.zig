@@ -358,7 +358,7 @@ pub fn report() bool
 }
 
 /// The converter tiny model of every family; parts_gpu.zig adds the GPU-shaped ones.
-pub const stems = .{ "olmoe_conv", "qwen2_moe_conv", "qwen3_moe_conv", "mixtral_conv", "deepseek_v3_conv", "gpt_oss_conv", "qwen3_5_moe_conv", "qwen4_exp_conv", "glm5_next_conv" };
+pub const stems = .{ "olmoe_conv", "qwen2_moe_conv", "qwen3_moe_conv", "mixtral_conv", "deepseek_v3_conv", "gpt_oss_conv", "qwen3_5_moe_conv", "qwen4_exp_conv", "glm5_next_conv", "dots1_conv", "glm4_moe_conv", "glm4_moe_47_conv", "qwen3_next_conv", "minimax_m2_conv", "hunyuan_v1_moe_conv", "ernie4_5_moe_conv", "mistral4_conv", "bailing_moe_v2_conv" };
 
 test "each part of every family matches transformers' module on its own inputs (tools/ref/ref_parts.py)"
 {

@@ -103,6 +103,9 @@ pub const Model = struct {
     /// stacked expert tensor against it. Older conversions of all-MoE models
     /// (allenai's OLMoE GGUF files) give the expert width only as
     /// `feed_forward_length`, which llama.cpp also reads that way.
+    /// TASK-50: a layer may have fewer experts, or narrower ones, than the largest (Bolt); a
+    /// width given per layer is read as its largest; LatentMoE's experts read `moe_latent_size`
+    /// values; and experts without a gate (Nemotron-H) leave its entries empty.
     pub fn fromGguf(gpa: std.mem.Allocator, h: gguf.Header) Error!Model {
         const arch = h.getString("general.architecture") orelse return error.NotMoe;
         var key_buf: [128]u8 = undefined;
@@ -111,55 +114,94 @@ pub const Model = struct {
                 return std.fmt.bufPrint(buf, "{s}.{s}", .{ a, k }) catch unreachable;
             }
         }.f;
+        const width = largest(h, key(&key_buf, arch, "expert_feed_forward_length")) orelse
+            largest(h, key(&key_buf, arch, "feed_forward_length")) orelse return error.NotMoe;
+        const dim = h.getInt(key(&key_buf, arch, "moe_latent_size")) orelse
+            h.getInt(key(&key_buf, arch, "embedding_length")) orelse return error.NotMoe;
         var m = try alloc(
             gpa,
             h.getInt(key(&key_buf, arch, "block_count")) orelse return error.NotMoe,
             h.getInt(key(&key_buf, arch, "expert_count")) orelse return error.NotMoe,
-            h.getInt(key(&key_buf, arch, "embedding_length")) orelse return error.NotMoe,
-            h.getInt(key(&key_buf, arch, "expert_feed_forward_length")) orelse
-                h.getInt(key(&key_buf, arch, "feed_forward_length")) orelse return error.NotMoe,
+            dim,
+            width,
         );
         errdefer m.deinit(gpa);
         // Leading dense layers (GLM-5.3-Flash, TASK-32) have no experts: their entries stay empty.
         const dense = h.getInt(key(&key_buf, arch, "leading_dense_block_count")) orelse 0;
         for (0..m.layers) |l| {
+            var nb: [3][64]u8 = undefined;
+            const up = h.tensor(std.fmt.bufPrint(&nb[0], "blk.{d}.ffn_up_exps.weight", .{l}) catch unreachable);
+            const fused = h.tensor(std.fmt.bufPrint(&nb[1], "blk.{d}.ffn_gate_up_exps.weight", .{l}) catch unreachable);
+            const router = h.tensor(std.fmt.bufPrint(&nb[2], "blk.{d}.ffn_gate_inp.weight", .{l}) catch unreachable);
+            // A layer with no experts at all: a leading dense one, or a hybrid's layer without an MoE block (TASK-50).
+            const none = up == null and fused == null and (l < dense or router == null);
+            // This layer's expert count and width, from its up projection's shape.
+            var count: u64 = m.experts;
+            var ff: u64 = m.d_ff;
+            if (up) |t|
+            {
+                if (t.ndim == 3)
+                {
+                    count = t.dims[2];
+                    ff = t.dims[1];
+                }
+            }
+            else if (fused) |t|
+            {
+                if (t.ndim == 3)
+                {
+                    count = t.dims[2];
+                    ff = t.dims[1] / 2;
+                }
+            }
+            if (count == 0 or count > m.experts or ff == 0 or ff > m.d_ff)
+            {
+                std.log.warn("blk.{d}: {d} experts of width {d}, beyond the metadata's {d} of width {d}", .{ l, count, ff, m.experts, m.d_ff });
+                return error.BadShape;
+            }
             for ([_]Projection{ .gate, .up, .down }) |p| {
                 var name_buf: [64]u8 = undefined;
                 const name = std.fmt.bufPrint(&name_buf, "blk.{d}.ffn_{t}_exps.weight", .{ l, p }) catch unreachable;
-                if (l < dense and h.tensor(name) == null)
+                const s: [2]u64 = if (p == .down) .{ m.d_model, ff } else .{ ff, m.d_model };
+                const missing = h.tensor(name) == null;
+                if (none or (missing and p == .gate and fused == null and up != null))
                 {
-                    const s = m.shapeOf(p);
+                    // No weights: the layer has no experts, or they have no gate.
                     for (0..m.experts) |e|
                     {
-                        m.weights[(l * 3 + @backingInt(p)) * m.experts + e] = .{ .layer = @intCast(l), .proj = p, .expert = @intCast(e), .rows = s[0], .cols = s[1], .layout = .gguf, .format = .f32, .parts = .{ .{}, .{}, .{} } };
+                        m.weights[(l * 3 + @backingInt(p)) * m.experts + e] = emptyWeight(l, p, e, s);
                     }
                     continue;
                 }
-                const s = m.shapeOf(p);
-                if (h.tensor(name) == null and p != .down)
+                if (missing and p != .down)
                 {
-                    try fusedGateUp(&m, h, l, p, s);
+                    try fusedGateUp(&m, h, l, p, s, count);
                     continue;
                 }
                 const t = h.tensor(name) orelse return error.BadShape;
-                const want = [3]u64{ s[1], s[0], m.experts };
+                const want = [3]u64{ s[1], s[0], count };
                 if (t.ndim != 3 or !std.mem.eql(u64, t.dims[0..3], &want)) {
                     std.log.warn("{s}: dims {any}, expected {any} from metadata", .{ name, t.dims[0..t.ndim], want });
                     return error.BadShape;
                 }
-                const per = t.bytes / m.experts;
+                const per = t.bytes / count;
                 // gpt-oss (TASK-39) gives each expert's projection a bias: part 1, in f32.
                 var bias_buf: [64]u8 = undefined;
                 const bias = h.tensor(std.fmt.bufPrint(&bias_buf, "blk.{d}.ffn_{t}_exps.bias", .{ l, p }) catch unreachable);
                 if (bias) |b|
                 {
-                    if (b.format != .f32 or b.ndim != 2 or b.dims[0] != s[0] or b.dims[1] != m.experts)
+                    if (b.format != .f32 or b.ndim != 2 or b.dims[0] != s[0] or b.dims[1] != count)
                     {
-                        std.log.warn("blk.{d}.ffn_{t}_exps.bias: dims {any}, expected [{d}, {d}] in f32", .{ l, p, b.dims[0..b.ndim], s[0], m.experts });
+                        std.log.warn("blk.{d}.ffn_{t}_exps.bias: dims {any}, expected [{d}, {d}] in f32", .{ l, p, b.dims[0..b.ndim], s[0], count });
                         return error.BadShape;
                     }
                 }
                 for (0..m.experts) |e| {
+                    if (e >= count)
+                    {
+                        m.weights[(l * 3 + @backingInt(p)) * m.experts + e] = emptyWeight(l, p, e, s);
+                        continue;
+                    }
                     m.weights[(l * 3 + @backingInt(p)) * m.experts + e] = .{
                         .layer = @intCast(l),
                         .proj = p,
@@ -180,20 +222,81 @@ pub const Model = struct {
         return m;
     }
 
+    /// Whether expert `expert` of `layer` exists: a layer may have none (a dense or hybrid
+    /// layer), or fewer than the largest layer (Bolt, TASK-50).
+    pub fn exists(self: Model, layer: u32, expert: u32) bool {
+        return self.weight(layer, .up, expert).parts[0].len > 0;
+    }
+
+    /// Each layer's expert count, for an even split; layers' experts start at 0.
+    pub fn sizes(self: Model, a: std.mem.Allocator) ![]u32 {
+        const out = try a.alloc(u32, self.layers);
+        for (out, 0..) |*s, l|
+        {
+            s.* = 0;
+            while (s.* < self.experts and self.exists(@intCast(l), s.*))
+            {
+                s.* += 1;
+            }
+        }
+        return out;
+    }
+
+    /// How many experts the file holds in its first `layers` layers.
+    pub fn present(self: Model, layers: usize) u64 {
+        var n: u64 = 0;
+        for (0..@min(layers, self.layers)) |l|
+        {
+            for (0..self.experts) |e|
+            {
+                n += @intFromBool(self.exists(@intCast(l), @intCast(e)));
+            }
+        }
+        return n;
+    }
+
+    /// An entry with no weights in the file.
+    fn emptyWeight(l: usize, p: Projection, e: usize, s: [2]u64) ExpertWeight {
+        return .{ .layer = @intCast(l), .proj = p, .expert = @intCast(e), .rows = s[0], .cols = s[1], .layout = .gguf, .format = .f32, .parts = .{ .{}, .{}, .{} } };
+    }
+
+    /// An integer key's value, or the largest value of an integer array (one per layer in Bolt).
+    fn largest(h: gguf.Header, key: []const u8) ?u64 {
+        if (h.getInt(key)) |v|
+        {
+            return v;
+        }
+        var best: ?u64 = null;
+        var i: u64 = 0;
+        while (h.intAt(key, i)) |v| : (i += 1)
+        {
+            if (v > 0 and (best == null or @as(u64, @intCast(v)) > best.?))
+            {
+                best = @intCast(v);
+            }
+        }
+        return best;
+    }
+
     /// Gate or up from `blk.L.ffn_gate_up_exps.weight` (Mistral Large 3, TASK-48): each expert
     /// holds its gate rows, then its up rows, so each is the first or second half of its slice.
-    fn fusedGateUp(m: *Model, h: gguf.Header, l: usize, p: Projection, s: [2]u64) Error!void {
+    fn fusedGateUp(m: *Model, h: gguf.Header, l: usize, p: Projection, s: [2]u64, count: u64) Error!void {
         var name_buf: [64]u8 = undefined;
         const name = std.fmt.bufPrint(&name_buf, "blk.{d}.ffn_gate_up_exps.weight", .{l}) catch unreachable;
         const t = h.tensor(name) orelse return error.BadShape;
-        const want = [3]u64{ s[1], 2 * s[0], m.experts };
+        const want = [3]u64{ s[1], 2 * s[0], count };
         if (t.ndim != 3 or !std.mem.eql(u64, t.dims[0..3], &want)) {
             std.log.warn("{s}: dims {any}, expected {any} from metadata", .{ name, t.dims[0..t.ndim], want });
             return error.BadShape;
         }
-        const per = t.bytes / m.experts;
+        const per = t.bytes / count;
         const half = per / 2;
         for (0..m.experts) |e| {
+            if (e >= count)
+            {
+                m.weights[(l * 3 + @backingInt(p)) * m.experts + e] = emptyWeight(l, p, e, s);
+                continue;
+            }
             m.weights[(l * 3 + @backingInt(p)) * m.experts + e] = .{
                 .layer = @intCast(l),
                 .proj = p,

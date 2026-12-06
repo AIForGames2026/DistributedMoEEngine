@@ -1,0 +1,36 @@
+Fetching 15 files:   0%|          | 0/15 [00:00<?, ?it/s]Downloading 'model-00002-of-00003.safetensors' to 'models/t50/granite4-src/.cache/huggingface/download/D5-QTaCbl9VUFv9Wr0C28eFewRc=.f15b2625114d52bbe658050732687683a3596e14fab4a817d3147549ac609ef3.incomplete'
+Downloading 'model-00001-of-00003.safetensors' to 'models/t50/granite4-src/.cache/huggingface/download/Y6g195DXbsCiN_Ka1NwH6jyLkvc=.d79109218e59c850b26146a40d5c2dd7084ac8e569e53a59e2dcb78a16529f73.incomplete'
+Downloading 'config.json' to 'models/t50/granite4-src/.cache/huggingface/download/8_PA_wEVGiVa2goH2H4KQOQpvVY=.8c88003f7058ba98f4fd51912870b701e622e512.incomplete'
+Downloading 'chat_template.jinja' to 'models/t50/granite4-src/.cache/huggingface/download/yIUQ6Jg7XpBWXEkozaEkS2ih05g=.82e3ebf57b6de47c0c4e722dde0e33915f73bfe8.incomplete'
+Downloading 'merges.txt' to 'models/t50/granite4-src/.cache/huggingface/download/PtHk0z_I45atnj23IIRhTExwT3w=.354558edcdbd64ca7abd407b8be3d5d09d39d781.incomplete'
+Downloading 'generation_config.json' to 'models/t50/granite4-src/.cache/huggingface/download/3EVKVggOldJcKSsGjSdoUCN1AyQ=.2eed7ca2d26ec1a753b8800e0bae20c824e8b015.incomplete'
+Downloading '.gitattributes' to 'models/t50/granite4-src/.cache/huggingface/download/wPaCkH-WbT7GsmxMKKrNZTV4nSM=.a6344aac8c09253b3b630fb776ae94478aa0275b.incomplete'
+Downloading 'README.md' to 'models/t50/granite4-src/.cache/huggingface/download/Xn7B-BWUGOee2Y6hCZtEhtFu4BE=.afd2a759ed61c5d3ea5c89a84f344484b18e73a5.incomplete'
+Download complete. Moving file to models/t50/granite4-src/config.json
+Download complete. Moving file to models/t50/granite4-src/chat_template.jinja
+Download complete. Moving file to models/t50/granite4-src/.gitattributes
+Download complete. Moving file to models/t50/granite4-src/generation_config.json
+Download complete. Moving file to models/t50/granite4-src/README.md
+Downloading 'model-00003-of-00003.safetensors' to 'models/t50/granite4-src/.cache/huggingface/download/NmVQgThqhsRkG2FlXLh-M51MilA=.825bf48c51808ce93042dc9ff65e6b8b76131fac76b8bda4183cff32abf39c83.incomplete'
+Downloading 'model.safetensors.index.json' to 'models/t50/granite4-src/.cache/huggingface/download/yVzAsSxRSINSz-tQbpx-TLpfkLU=.f7926ed90bd16db563554b4ae0f2b84da40f33c3.incomplete'
+Downloading 'special_tokens_map.json' to 'models/t50/granite4-src/.cache/huggingface/download/ahkChHUJFxEmOdq5GDFEmerRzCY=.3f67e7c50d57b16925f4f15469a774e7bf439047.incomplete'
+Downloading 'model.sig' to 'models/t50/granite4-src/.cache/huggingface/download/C_dgUVw3BLphUuJohz4SxNphUes=.b667dc6a1d5c41dd22d6d5fb9a4366f5861684fd.incomplete'
+Download complete. Moving file to models/t50/granite4-src/merges.txt
+Download complete. Moving file to models/t50/granite4-src/model.safetensors.index.json
+Downloading 'tokenizer.json' to 'models/t50/granite4-src/.cache/huggingface/download/HgM_lKo9sdSCfRtVg7MMFS7EKqo=.d7e1714703eb97dcef3435aa50eb1de1cf241d62.incomplete'
+Download complete. Moving file to models/t50/granite4-src/special_tokens_map.json
+Fetching 15 files:  53%|█████▎    | 8/15 [00:00<00:00, 22.79it/s]Download complete. Moving file to models/t50/granite4-src/model.sig
+Downloading 'tokenizer_config.json' to 'models/t50/granite4-src/.cache/huggingface/download/vzaExXFZNBay89bvlQv-ZcI6BTg=.7a6b382740c0c6587ae8af40aeb4b40f8fb8c431.incomplete'
+Downloading 'vocab.json' to 'models/t50/granite4-src/.cache/huggingface/download/j3m-Hy6QvBddw8RXA1uSWl1AJ0c=.8db038edfaa23127de4dbf4aee931fbba92183cb.incomplete'
+Download complete. Moving file to models/t50/granite4-src/tokenizer_config.json
+Download complete. Moving file to models/t50/granite4-src/tokenizer.json
+Download complete. Moving file to models/t50/granite4-src/vocab.json
+Fetching 15 files:  80%|████████  | 12/15 [00:20<00:05,  1.67s/it]Download complete. Moving file to models/t50/granite4-src/model-00002-of-00003.safetensors
+Fetching 15 files:  87%|████████▋ | 13/15 [01:43<00:15,  7.99s/it]Download complete. Moving file to models/t50/granite4-src/model-00003-of-00003.safetensors
+Fetching 15 files:  93%|█████████▎| 14/15 [01:44<00:07,  7.44s/it]Download complete. Moving file to models/t50/granite4-src/model-00001-of-00003.safetensors
+Fetching 15 files: 100%|██████████| 15/15 [01:53<00:00,  7.55s/it]Fetching 15 files: 100%|██████████| 15/15 [01:53<00:00,  7.55s/it]
+/home/admin/lukehinojosa/models/t50/granite4-src
+DL_EXIT=0
+model-00001-of-00003.safetensors: sha256 ok
+model-00002-of-00003.safetensors: sha256 ok
+model-00003-of-00003.safetensors: sha256 ok

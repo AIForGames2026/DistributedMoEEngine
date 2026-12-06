@@ -102,6 +102,7 @@ const pres = [_]Pre{
     .{ .name = "hunyuan", .regexes = &.{qwen2_regex}, .pattern = .qwen2, .ignore_merges = true },
     .{ .name = "minimax-m2", .regexes = &.{gpt4o_regex}, .pattern = .gpt4o, .nfc = true },
     .{ .name = "tekken", .regexes = &.{tekken_regex}, .ignore_merges = true },
+    .{ .name = "pixtral", .regexes = &.{tekken_regex}, .ignore_merges = true },
     .{ .name = "refact", .regexes = &.{gpt2_regex}, .pattern = .gpt2 },
     .{ .name = "deepseek-llm", .regexes = &deepseek_llm_regexes },
     // DBRX's pattern is OpenAI's cl100k, the same as GLM-4's, but its merges are kept.

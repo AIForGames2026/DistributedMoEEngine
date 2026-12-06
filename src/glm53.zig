@@ -679,17 +679,29 @@ pub fn swiglu(g: f32, u: f32, limit: f32) f32
 /// A dense block or shared expert on `n` inputs, added into `out`. `g` and `u` take n x hidden each.
 pub fn mlp(e: Expert, limit: f32, x: []const f32, n: usize, g: []f32, u: []f32, y: []f32, out: []f32, scratch: []f32) void
 {
-    const f = e.gate.rows;
+    const f = e.up.rows;
     const d = e.down.rows;
-    const fused = if (olmoe.gpu_matmuls) |fm| fm(&.{ e.gate, e.up }, x[0 .. n * e.gate.cols], n, &.{ g[0 .. n * f], u[0 .. n * f] }) else false;
-    if (!fused)
+    if (e.ungated())
     {
-        e.gate.matmul(x, n, g, scratch);
+        // Nemotron-H's dense blocks and shared experts (TASK-50): up, squared ReLU, down.
         e.up.matmul(x, n, u, scratch);
+        for (g[0 .. n * f], u[0 .. n * f]) |*a, b|
+        {
+            a.* = olmoe.relu2(b);
+        }
     }
-    for (g[0 .. n * f], u[0 .. n * f]) |*a, b|
+    else
     {
-        a.* = swiglu(a.*, b, limit);
+        const fused = if (olmoe.gpu_matmuls) |fm| fm(&.{ e.gate, e.up }, x[0 .. n * e.gate.cols], n, &.{ g[0 .. n * f], u[0 .. n * f] }) else false;
+        if (!fused)
+        {
+            e.gate.matmul(x, n, g, scratch);
+            e.up.matmul(x, n, u, scratch);
+        }
+        for (g[0 .. n * f], u[0 .. n * f]) |*a, b|
+        {
+            a.* = swiglu(a.*, b, limit);
+        }
     }
     e.down.matmul(g, n, y, scratch);
     for (out[0 .. n * d], y[0 .. n * d]) |*o, v|

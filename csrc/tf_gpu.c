@@ -54,7 +54,7 @@ struct tf_gpu {
     CUdeviceptr qsa_in, qsa_out, qsa_sc;
     size_t qsa_in_bytes, qsa_out_bytes, qsa_sc_bytes;
     CUfunction tm_q8, rowscale, silu_rows;
-    CUfunction q4k_grouped, q4k_grouped_wide, silu_mul_clamp;
+    CUfunction q4k_grouped, q4k_grouped_wide, silu_mul_clamp, relu2;
     /* TASK-36: matrix-vector and tensor-core kernels per ggml type id, where one exists. */
     CUfunction qmv[QF_TYPES], qtm[QF_TYPES];
     /* TF_MM_KERNEL: 1 the first Q8_0 kernel, 2 tiled f32 kernels, 0 tensor cores where they apply. */
@@ -188,7 +188,8 @@ int tf_gpu_open(tf_gpu **out, const void *fatbin, char *err, size_t err_len)
         (r = cuModuleGetFunction(&g->silu_rows, g->mod, "tf_silu_rows")) != CUDA_SUCCESS ||
         (r = cuModuleGetFunction(&g->q4k_grouped, g->mod, "tf_q4k_grouped")) != CUDA_SUCCESS ||
         (r = cuModuleGetFunction(&g->q4k_grouped_wide, g->mod, "tf_q4k_grouped_wide")) != CUDA_SUCCESS ||
-        (r = cuModuleGetFunction(&g->silu_mul_clamp, g->mod, "tf_silu_mul_clamp")) != CUDA_SUCCESS) {
+        (r = cuModuleGetFunction(&g->silu_mul_clamp, g->mod, "tf_silu_mul_clamp")) != CUDA_SUCCESS ||
+        (r = cuModuleGetFunction(&g->relu2, g->mod, "tf_relu2")) != CUDA_SUCCESS) {
         tf_gpu_close(g);
         return fail(r, "loading kernels", err, err_len);
     }
@@ -550,8 +551,10 @@ int tf_gpu_experts(tf_gpu *g, int groups, const uint64_t *gate, const uint64_t *
     }
     // The tuned paths: Q8_0 without a SwiGLU clamp, and Q4_K (TASK-32). Anything else, mixed formats
     // included, takes the per-format kernels (TASK-36).
-    const int q8 = fmt == TF_GPU_Q8_0 && fmt_down == TF_GPU_Q8_0 && limit <= 0;
-    const int q4k = fmt == TF_GPU_Q4_K && fmt_down == TF_GPU_Q4_K;
+    // Without a gate (TASK-50) the experts take the per-format kernels and a squared ReLU.
+    const int gated = gate != NULL;
+    const int q8 = gated && fmt == TF_GPU_Q8_0 && fmt_down == TF_GPU_Q8_0 && limit <= 0;
+    const int q4k = gated && fmt == TF_GPU_Q4_K && fmt_down == TF_GPU_Q4_K;
     const int fg = fmt == TF_GPU_Q4_K ? TF_GPU_GGML + 12 : fmt, fd = fmt_down == TF_GPU_Q4_K ? TF_GPU_GGML + 12 : fmt_down;
     if ((q4k && (d % 256 || f % 256)) || (!q8 && !q4k && (fg == TF_GPU_F32 || fd == TF_GPU_F32 || !format_ok(fg, d) ||
                                                           !format_ok(fd, f))))
@@ -608,7 +611,7 @@ int tf_gpu_experts(tf_gpu *g, int groups, const uint64_t *gate, const uint64_t *
         }
     }
     unsigned char *hm = g->host_meta;
-    memcpy(hm, gate, groups * sizeof(uint64_t));
+    memcpy(hm, gated ? gate : up, groups * sizeof(uint64_t));
     memcpy(hm + groups * sizeof(uint64_t), up, groups * sizeof(uint64_t));
     memcpy(hm + 2 * groups * sizeof(uint64_t), down, groups * sizeof(uint64_t));
     size_t at = tables;
@@ -752,13 +755,15 @@ int tf_gpu_experts(tf_gpu *g, int groups, const uint64_t *gate, const uint64_t *
         int count = rows * f, large_rows = rows - row0;
         void *sa[] = {&g->eg, &g->eu, &count, &limit};
         void *ra[] = {&eg2, &up2, &large_rows, &f};
-        const CUfunction act = limit > 0 ? g->silu_mul_clamp : g->silu_mul;
-        if ((small > 0 &&
-             ((r = launch_mm(g, fg, 0, gt, dfirst, small, most_small, 0, g->exg, g->eg, f, d)) != CUDA_SUCCESS ||
-              (r = launch_mm(g, fg, 0, ut, dfirst, small, most_small, 0, g->exg, g->eu, f, d)) != CUDA_SUCCESS)) ||
+        const CUfunction act = !gated ? g->relu2 : limit > 0 ? g->silu_mul_clamp : g->silu_mul;
+        if ((gated && small > 0 &&
+             (r = launch_mm(g, fg, 0, gt, dfirst, small, most_small, 0, g->exg, g->eg, f, d)) != CUDA_SUCCESS) ||
+            (small > 0 &&
+             (r = launch_mm(g, fg, 0, ut, dfirst, small, most_small, 0, g->exg, g->eu, f, d)) != CUDA_SUCCESS) ||
+            (gated && large > 0 &&
+             (r = launch_mm(g, fg, 0, gt2, dfirst2, large, most, g->up, g->exg, g->eg, f, d)) != CUDA_SUCCESS) ||
             (large > 0 &&
-             ((r = launch_mm(g, fg, 0, gt2, dfirst2, large, most, g->up, g->exg, g->eg, f, d)) != CUDA_SUCCESS ||
-              (r = launch_mm(g, fg, 0, ut2, dfirst2, large, most, g->up, g->exg, g->eu, f, d)) != CUDA_SUCCESS)) ||
+             (r = launch_mm(g, fg, 0, ut2, dfirst2, large, most, g->up, g->exg, g->eu, f, d)) != CUDA_SUCCESS) ||
             (r = cuLaunchKernel(act, (unsigned)((count + 255) / 256), 1, 1, 256, 1, 1, 0, 0, sa, NULL)) != CUDA_SUCCESS ||
             (large > 0 && (r = cuLaunchKernel(g->rowscale, (unsigned)((large_rows + 7) / 8), 1, 1, 256, 1, 1, 0, 0, ra,
                                               NULL)) != CUDA_SUCCESS) ||

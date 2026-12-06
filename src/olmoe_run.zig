@@ -687,7 +687,9 @@ fn rankLayout(gpa: std.mem.Allocator, opts: Options, rank: u8, local: bool) !Ran
                 return err;
             };
         }
-        break :blk try placement.Placement.even(gpa, ranks, layers, experts);
+        const sizes = try state.model.sizes(gpa);
+        defer gpa.free(sizes);
+        break :blk try placement.Placement.even(gpa, ranks, layers, experts, sizes);
     };
     errdefer place.deinit(gpa);
     if (rank >= place.ranks)
@@ -870,9 +872,9 @@ const Loaded = struct {
         }
         const t2 = mf.nowNs();
 
-        const keys = (cfg.layers - cfg.dense_layers) * cfg.experts;
-        const held_n = selected.items.len / 3;
-        const ram_n = selected_ram.items.len / 3;
+        const keys = m.present(cfg.layers);
+        const held_n = upParts(selected.items);
+        const ram_n = upParts(selected_ram.items);
         std.debug.print("load: {s}{d} of {d} experts held", .{ if (base) "non-expert weights and " else "", held_n + ram_n, keys });
         if (ram_n > 0)
         {
@@ -890,6 +892,16 @@ const Loaded = struct {
             local.add(m, ram, p, ram_arena.?.buf[0..@intCast(ram_bytes)]);
         }
         return .{ .file = file, .state = state, .cfg = cfg, .plan = plan, .arena = arena, .weights = weights, .local = local, .heap = heap, .ram_plan = ram_plan, .ram_arena = ram_arena };
+    }
+
+    /// How many experts `weights` hold: one up part each, as ungated experts have no gate (TASK-50).
+    fn upParts(weights: []const loader.ExpertWeight) usize {
+        var n: usize = 0;
+        for (weights) |w|
+        {
+            n += @intFromBool(w.proj == .up);
+        }
+        return n;
     }
 
     /// Where rank 0's other weights and the held experts live.
@@ -916,7 +928,7 @@ const Loaded = struct {
             for (0..cfg.experts) |e|
             {
                 const x = self.local.get(layer, e) orelse continue;
-                const p = @intFromPtr(x.gate.bytes.ptr);
+                const p = @intFromPtr(x.up.bytes.ptr);
                 if (p < lo or p >= lo + region.len)
                 {
                     continue;
@@ -934,7 +946,7 @@ const Loaded = struct {
             for (0..cfg.experts) |e|
             {
                 const x = self.local.get(layer, e) orelse continue;
-                const p = @intFromPtr(x.gate.bytes.ptr);
+                const p = @intFromPtr(x.up.bytes.ptr);
                 if (p < lo or p >= lo + region.len)
                 {
                     continue;
@@ -1248,7 +1260,7 @@ fn runRank(gpa: std.mem.Allocator, opts: Options, eps: []const *transport.Endpoi
         .experts = &experts,
         .owner = lay.place.owner,
         .enc = opts.payload,
-        .contrib = try gpa.alloc(f32, opts.max_step * cfg.top_k * cfg.d_model),
+        .contrib = try gpa.alloc(f32, opts.max_step * cfg.top_k * cfg.expertDim()),
         .pkt = pkt,
         .health = if (opts.swarm) |sw| sw.client else null,
     };
@@ -1289,7 +1301,7 @@ fn runRank(gpa: std.mem.Allocator, opts: Options, eps: []const *transport.Endpoi
     const live: Live = .{
         .owner = lay.place.owner,
         .ranks = rank_names[0 .. eps.len + 1],
-        .chunks = wire.chunkCount(opts.payload, cfg.d_model),
+        .chunks = wire.chunkCount(opts.payload, cfg.expertDim()),
         .probe = .{ .ctx = &sm, .sample = SplitMoe.sample },
         .cache = sm.experts.cache,
     };
@@ -2580,8 +2592,8 @@ pub fn runGolden(gpa: std.mem.Allocator, w: *const olmoe.Weights, moe: olmoe.Moe
                     }
                 } else |_| {}
             }
-            // Dense leading layers (TASK-32) route nothing.
-            if (l < cfg.dense_layers)
+            // Dense leading layers (TASK-32) and hybrid layers without experts route nothing.
+            if (l < cfg.dense_layers or !cfg.moeAt(l))
             {
                 continue;
             }

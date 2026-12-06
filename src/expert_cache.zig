@@ -241,12 +241,23 @@ pub const ExpertCache = struct {
         olmoe.swiglu_oai = cfg.swiglu_oai;
         olmoe.expert_gelu = cfg.expert_gelu;
         var pinned: usize = 0;
-        // Pinning starts at the first layer with experts (GLM-5.3-Flash's leading layers are dense).
-        for (cfg.dense_layers..@min(cfg.dense_layers + pin_layers, cfg.layers)) |l|
+        // Pinning starts at the first layer with experts (GLM-5.3-Flash's leading layers are dense,
+        // hybrids' layers are mixed, and Bolt's layers have their own counts).
+        var pin_left = pin_layers;
+        for (cfg.dense_layers..cfg.layers) |l|
         {
+            if (pin_left == 0)
+            {
+                break;
+            }
+            if (!cfg.moeAt(l))
+            {
+                continue;
+            }
+            pin_left -= 1;
             for (0..cfg.experts) |e|
             {
-                if (!olmoe.ownsKey(owned, cfg, l, e))
+                if (!olmoe.ownsKey(owned, cfg, l, e) or !model.exists(@intCast(l), @intCast(e)))
                 {
                     continue;
                 }
@@ -587,21 +598,26 @@ pub const ExpertCache = struct {
         {
             const w = self.model.weight(layer, proj, e);
             const r = w.parts[0];
-            const dst = s.bytes[off..][0..self.part_cap[p]];
-            const at = try src.read(src.ctx, r, dst);
-            const bytes = dst[at..][0..@intCast(r.len)];
-            if (self.index) |idx|
+            // Nemotron-H's experts (TASK-50) have no gate.
+            mats[p] = olmoe.Mat.empty;
+            if (r.len > 0)
             {
-                if (!self.checked[key] or self.verify_all)
+                const dst = s.bytes[off..][0..self.part_cap[p]];
+                const at = try src.read(src.ctx, r, dst);
+                const bytes = dst[at..][0..@intCast(r.len)];
+                if (self.index) |idx|
                 {
-                    const entry = idx.map.get(r.offset) orelse return error.MissingChecksum;
-                    if (entry.len != r.len or loader.crc32c(bytes) != entry.crc)
+                    if (!self.checked[key] or self.verify_all)
                     {
-                        return error.BadChecksum;
+                        const entry = idx.map.get(r.offset) orelse return error.MissingChecksum;
+                        if (entry.len != r.len or loader.crc32c(bytes) != entry.crc)
+                        {
+                            return error.BadChecksum;
+                        }
                     }
                 }
+                mats[p] = .{ .format = w.format, .rows = @intCast(w.rows), .cols = @intCast(w.cols), .bytes = bytes };
             }
-            mats[p] = .{ .format = w.format, .rows = @intCast(w.rows), .cols = @intCast(w.cols), .bytes = bytes };
             off += self.part_cap[p];
             bytes_read += r.len;
         }

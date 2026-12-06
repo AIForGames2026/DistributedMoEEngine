@@ -93,7 +93,7 @@ int tf_gpu_qsa(tf_gpu *g, const float *q, const float *iq, int n, int pos0, int 
 
 /* One layer's experts for n tokens, k calls each (see olmoe.ExpertJob). Experts with at most 8
  * rows must come first; each expert's kernels follow its own row count. Gate and up share
- * `fmt`; down is in `fmt_down`. */
+ * `fmt`; down is in `fmt_down`. A NULL gate means ungated experts with a squared ReLU (TASK-50). */
 int tf_gpu_experts(tf_gpu *g, int groups, const uint64_t *gate, const uint64_t *up, const uint64_t *down,
                    const int *first, const int *src, const int *inv, const float *w, const float *x, int n, int k,
                    int d, int f, float *y, int fmt, int fmt_down, float limit);

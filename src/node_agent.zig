@@ -1146,7 +1146,7 @@ fn checkShare(a: std.mem.Allocator, models: []const u8, model: []const u8, rank:
         return;
     }
     // Without a placement the engine splits each layer's experts evenly.
-    const placed = if (text) |t| (placement.Placement.parse(a, t, layers, experts, ranks) catch return error.BadPlacement).owner else (try placement.Placement.even(a, ranks, layers, experts)).owner;
+    const placed = if (text) |t| (placement.Placement.parse(a, t, layers, experts, ranks) catch return error.BadPlacement).owner else (try placement.Placement.even(a, ranks, layers, experts, try st.model.sizes(a))).owner;
     // Dense layers have no experts, so only keys with expert weights count.
     const has = try a.alloc(bool, layers * experts);
     @memset(has, false);

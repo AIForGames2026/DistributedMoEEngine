@@ -62,8 +62,8 @@ const Grouped = struct {
             .row_call = try gpa.alloc(u32, calls),
             .iota = try gpa.alloc(u32, calls),
             .ones = try gpa.alloc(f32, calls),
-            .xg = try gpa.alloc(f32, calls * cfg.d_model),
-            .yg = try gpa.alloc(f32, calls * cfg.d_model),
+            .xg = try gpa.alloc(f32, calls * cfg.expertDim()),
+            .yg = try gpa.alloc(f32, calls * cfg.expertDim()),
         };
         for (g.iota, 0..) |*v, i|
         {
@@ -110,7 +110,7 @@ pub const Experts = struct {
     pub fn alloc(self: *Experts, gpa: std.mem.Allocator) !void
     {
         const cfg = self.local.cfg;
-        self.contrib = try gpa.alloc(f32, self.max_tokens * cfg.top_k * cfg.d_model);
+        self.contrib = try gpa.alloc(f32, self.max_tokens * cfg.top_k * cfg.expertDim());
         self.pending = try gpa.alloc(u32, self.max_tokens * cfg.top_k);
         self.pending_want = try gpa.alloc(Want, self.max_tokens * cfg.top_k);
         self.gpa = gpa;
@@ -228,7 +228,7 @@ pub const Experts = struct {
         {
             return self.runGrouped(g, layer, x, n, idx, self.local.cfg.top_k, contrib, owner);
         }
-        const d = self.local.cfg.d_model;
+        const d = self.local.cfg.expertDim();
         const k = self.local.cfg.top_k;
         var ran: usize = 0;
         var waiting: usize = 0;
@@ -409,7 +409,7 @@ pub const Experts = struct {
     /// One GPU job for the `m` held experts' calls; each output goes to its call's row of `contrib`.
     fn runBatch(self: *Experts, g: *Grouped, layer: usize, x: []const f32, idx: []const u32, k: usize, contrib: []f32, m: usize) usize
     {
-        const d = self.local.cfg.d_model;
+        const d = self.local.cfg.expertDim();
         // Experts with few calls first, as the GPU's kernels expect (gpu_small_rows).
         var few: usize = 0;
         for (0..m) |j|
@@ -529,7 +529,7 @@ pub const Experts = struct {
 /// summed first with fused multiply-adds, as the GPU's own combine does, so results match one process.
 fn addInOrder(cfg: olmoe.Config, n: usize, idx: []const u32, w: []const f32, contrib: []const f32, out: []f32) void
 {
-    const d = cfg.d_model;
+    const d = cfg.expertDim();
     const k = cfg.top_k;
     var row: [16384]f32 = undefined;
     if (olmoe.gpu_experts != null and d <= row.len)
@@ -729,7 +729,7 @@ pub const SplitMoe = struct {
     fn take(self: *SplitMoe, p: *Peer, rank: usize, r: transport.Received, layer: usize, idx: []const u32, n: usize) !void
     {
         const k = self.local.cfg.top_k;
-        const d = self.local.cfg.d_model;
+        const d = self.local.cfg.expertDim();
         const hdr = r.packet.header;
         const slot = hdr.token_id;
         if (r.kind != .combine or slot >= n * k or hdr.layer != layer or hdr.expert != idx[@intCast(slot)] or self.row(layer)[hdr.expert] != rank)
@@ -801,7 +801,7 @@ pub const SplitMoe = struct {
     fn runLayer(self: *SplitMoe, layer: usize, x: []const f32, n: usize, idx: []const u32, w: []const f32, out: []f32) !void
     {
         const k = self.local.cfg.top_k;
-        const d = self.local.cfg.d_model;
+        const d = self.local.cfg.expertDim();
         if (n * k * d > self.contrib.len)
         {
             return error.TooManyTokens;
@@ -1039,7 +1039,7 @@ pub const Server = struct {
     fn reply(self: *Server, hdr: wire.Header, y: []const f32, out: *wire.Packet) !void
     {
         const enc = wire.encodingOf(hdr);
-        for (0..wire.chunkCount(enc, self.experts.local.cfg.d_model)) |ch|
+        for (0..wire.chunkCount(enc, self.experts.local.cfg.expertDim())) |ch|
         {
             out.header = .{ .token_id = hdr.token_id, .generation = 0, .src_rank = self.ep.rank, .layer = hdr.layer, .expert = hdr.expert, .flags = 0, .gate_weight = hdr.gate_weight, .payload_len = 0 };
             try wire.encodeChunk(out, enc, y, ch);
@@ -1058,7 +1058,7 @@ pub const Server = struct {
         const ep = self.ep;
         const experts = self.experts;
         const cfg = experts.local.cfg;
-        const d = cfg.d_model;
+        const d = cfg.expertDim();
         const big = olmoe.big_allocator;
         const park_cap = Experts.default_max_tokens * cfg.top_k;
         const parked = try big.alloc(Parked, park_cap);
@@ -1200,7 +1200,7 @@ pub const Server = struct {
         const ep = self.ep;
         const experts = self.experts;
         const cfg = experts.local.cfg;
-        const d = cfg.d_model;
+        const d = cfg.expertDim();
         const big = olmoe.big_allocator;
         const cap = g.order.len;
         const xs = try big.alloc(f32, cap * d);
@@ -1327,7 +1327,7 @@ pub const Server = struct {
     /// Runs `n` gathered calls of one layer and sends each answer back.
     fn flush(self: *Server, g: *Grouped, xs: []f32, ys: []f32, hdrs: []const wire.Header, idx: []const u32, n: usize, out: *wire.Packet) !void
     {
-        const d = self.experts.local.cfg.d_model;
+        const d = self.experts.local.cfg.expertDim();
         const t0 = mf.nowNs();
         _ = try self.experts.runGrouped(g, hdrs[0].layer, xs[0 .. n * d], n, idx[0..n], 1, ys, null);
         const took = mf.nowNs() - t0;
@@ -1454,7 +1454,7 @@ test "a split over 3 processes gives the same bits as one process, with owners t
         .experts = &experts0,
         .owner = owner,
         .enc = .f32,
-        .contrib = try a.alloc(f32, Experts.default_max_tokens * cfg.top_k * cfg.d_model),
+        .contrib = try a.alloc(f32, Experts.default_max_tokens * cfg.top_k * cfg.expertDim()),
         .pkt = pkt,
     };
     for (&eps) |*ep|

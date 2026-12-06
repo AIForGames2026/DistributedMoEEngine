@@ -46,6 +46,7 @@ const glm53 = @import("glm53.zig");
 const deepseek = @import("deepseek.zig");
 const gptoss = @import("gptoss.zig");
 const families = @import("families.zig");
+const mamba = @import("mamba.zig");
 pub const KvFormat = kv_format.KvFormat;
 
 pub const QkNorm = enum { none, whole, per_head };
@@ -192,6 +193,32 @@ pub const Config = struct {
     /// SparseMixer's threshold (Phi-3.5-MoE's router): experts further below the best than twice
     /// this, relative to their size, leave its softmax.
     mixer_eps: f32 = 0,
+    /// TASK-50: a hybrid's layer kinds, one bit per layer: Mamba-2 or attention, then an MoE or a
+    /// dense block. Without `hybrid` every layer has attention (or `attn_interval`'s Gated DeltaNet)
+    /// and an MoE block (or a leading dense one).
+    hybrid: bool = false,
+    layer_ssm: u256 = 0,
+    layer_attn: u256 = 0,
+    layer_moe: u256 = 0,
+    layer_mlp: u256 = 0,
+    /// Each layer is one block, a norm then one mixer or feed-forward block, its norm `attn_norm` (Nemotron-H).
+    single_block: bool = false,
+    /// Attention without rope (Nemotron-H, Granite 4).
+    nope: bool = false,
+    /// Mamba-2: heads, each head's size, state size and groups; the short convolution's width is `ssm_conv`.
+    mamba_heads: usize = 0,
+    mamba_dim: usize = 0,
+    mamba_state: usize = 0,
+    mamba_groups: usize = 0,
+    /// Mamba-2's step sizes are clamped from below at this (transformers' Nemotron-H), 0 for none.
+    mamba_dt_min: f32 = 0,
+    /// Experts with an up and a down projection only, squared ReLU between them (Nemotron-H).
+    relu2: bool = false,
+    /// LatentMoE (Nemotron 3.5): the experts run on a projection of the input to this size, 0 for none.
+    latent: usize = 0,
+    /// Layers with their own expert counts (Bolt): `experts` is then the largest, and each MoE
+    /// layer's router has as many rows as it has experts.
+    per_layer_experts: bool = false,
 
     pub fn qDim(self: Config) usize
     {
@@ -203,44 +230,119 @@ pub const Config = struct {
         return if (self.rope_dim == 0) self.head_dim else self.rope_dim;
     }
 
-    /// Whether `layer` is a Gated DeltaNet layer rather than attention.
+    /// Whether `layer` is a Gated DeltaNet (or Mamba-2) layer rather than attention.
     pub fn recurrent(self: Config, layer: usize) bool
     {
+        if (self.hybrid)
+        {
+            return bit(self.layer_ssm, layer);
+        }
         return self.attn_interval != 0 and (layer + 1) % self.attn_interval != 0;
     }
 
     /// Layers with attention, which are the ones the KV cache holds.
     pub fn attnLayers(self: Config) usize
     {
+        if (self.hybrid)
+        {
+            return @popCount(self.layer_attn);
+        }
         return if (self.attn_interval == 0) self.layers else self.layers / self.attn_interval;
     }
 
     /// Where attention layer `layer` sits among the attention layers.
     pub fn attnIndex(self: Config, layer: usize) usize
     {
+        if (self.hybrid)
+        {
+            return below(self.layer_attn, layer);
+        }
         return if (self.attn_interval == 0) layer else layer / self.attn_interval;
     }
 
     /// Where Gated DeltaNet layer `layer` sits among those layers.
     pub fn recurrentIndex(self: Config, layer: usize) usize
     {
+        if (self.hybrid)
+        {
+            return below(self.layer_ssm, layer);
+        }
         return layer - layer / self.attn_interval;
     }
 
     pub fn recurrentLayers(self: Config) usize
     {
+        if (self.hybrid)
+        {
+            return @popCount(self.layer_ssm);
+        }
         return self.layers - self.attnLayers();
     }
 
-    /// Channels the Gated DeltaNet's short convolution runs over: queries, keys, values.
+    /// Whether `layer` has attention or a recurrent mixer, and whether it has a feed-forward block.
+    pub fn hasMixer(self: Config, layer: usize) bool
+    {
+        return !self.hybrid or bit(self.layer_ssm | self.layer_attn, layer);
+    }
+
+    pub fn hasFfn(self: Config, layer: usize) bool
+    {
+        return !self.hybrid or bit(self.layer_moe | self.layer_mlp, layer);
+    }
+
+    /// Whether `layer`'s feed-forward block is an MoE block, rather than a dense one or none.
+    pub fn moeAt(self: Config, layer: usize) bool
+    {
+        if (self.hybrid)
+        {
+            return bit(self.layer_moe, layer);
+        }
+        return layer >= self.dense_layers;
+    }
+
+    /// The size of the experts' input and output: the model's width, or LatentMoE's latent size.
+    pub fn expertDim(self: Config) usize
+    {
+        return if (self.latent != 0) self.latent else self.d_model;
+    }
+
+    fn bit(mask: u256, layer: usize) bool
+    {
+        return layer < 256 and (mask >> @intCast(layer)) & 1 != 0;
+    }
+
+    /// Set bits of `mask` below `layer`.
+    fn below(mask: u256, layer: usize) usize
+    {
+        const low = (@as(u256, 1) << @intCast(@min(layer, 255))) - 1;
+        return @popCount(mask & low);
+    }
+
+    /// Channels the short convolution runs over: the Gated DeltaNet's queries, keys and values,
+    /// or Mamba-2's inputs and its B and C.
     pub fn convDim(self: Config) usize
     {
+        if (self.mamba_heads != 0)
+        {
+            return self.mambaInner() + 2 * self.mamba_groups * self.mamba_state;
+        }
         return 2 * self.ssm_k_heads * self.ssm_dk + self.ssm_v_heads * self.ssm_dv;
     }
 
-    /// Floats of one Gated DeltaNet layer's state: the last inputs of the convolution, then each value head's matrix.
+    /// Mamba-2's inner width: heads times each head's size.
+    pub fn mambaInner(self: Config) usize
+    {
+        return self.mamba_heads * self.mamba_dim;
+    }
+
+    /// Floats of one recurrent layer's state: the last inputs of the convolution, then each
+    /// value head's matrix (Gated DeltaNet) or each head's state (Mamba-2).
     pub fn stateFloats(self: Config) usize
     {
+        if (self.mamba_heads != 0)
+        {
+            return (self.ssm_conv - 1) * self.convDim() + self.mamba_heads * self.mamba_dim * self.mamba_state;
+        }
         return (self.ssm_conv - 1) * self.convDim() + self.ssm_v_heads * self.ssm_dk * self.ssm_dv;
     }
 
@@ -778,17 +880,24 @@ fn qkNorm(cfg: Config, v: []f32, w: []const f32) void
     }
 }
 
-fn silu(x: f32) f32 {
+/// Squared ReLU (Nemotron-H's experts and dense blocks, TASK-50).
+pub fn relu2(x: f32) f32
+{
+    const r = @max(x, 0);
+    return r * r;
+}
+
+pub fn silu(x: f32) f32 {
     return x / (1.0 + @exp(-x));
 }
 
-fn sigmoid(x: f32) f32
+pub fn sigmoid(x: f32) f32
 {
     return 1.0 / (1.0 + @exp(-x));
 }
 
 /// As torch's softplus: linear past 20, where exp would add nothing.
-fn softplus(x: f32) f32
+pub fn softplus(x: f32) f32
 {
     if (x > 20)
     {
@@ -1233,11 +1342,19 @@ pub const Expert = struct {
     /// After the gate and up projections of `rows` calls: their biases, then the activation, into `g`.
     pub fn activate(self: Expert, g: []f32, u: []f32, rows: usize) void
     {
-        const f = self.gate.rows;
+        const f = self.up.rows;
         for (0..rows) |r|
         {
             const gr = g[r * f ..][0..f];
             const ur = u[r * f ..][0..f];
+            if (self.ungated())
+            {
+                for (gr, ur) |*a, b|
+                {
+                    a.* = relu2(b);
+                }
+                continue;
+            }
             if (self.gate_b.len > 0)
             {
                 for (gr, self.gate_b, ur, self.up_b) |*a, ab, *b, bb|
@@ -1287,10 +1404,22 @@ pub const Expert = struct {
         }
     }
 
-    /// Whether the GPU's expert kernels can run it: no biases or gpt-oss activation.
+    /// Whether the GPU's expert kernels can run it: no biases or gpt-oss activation, and a gate.
     pub fn plain(self: Expert) bool
     {
         return self.gate_b.len == 0 and self.down_b.len == 0 and !swiglu_oai and !expert_gelu;
+    }
+
+    /// Nemotron-H's experts (TASK-50): an up and a down projection with a squared ReLU between.
+    pub fn ungated(self: Expert) bool
+    {
+        return self.gate.rows == 0;
+    }
+
+    /// Its hidden width.
+    pub fn width(self: Expert) usize
+    {
+        return self.up.rows;
     }
 
     /// `scratch` needs 3 * d_ff + max(d_model, d_ff) values.
@@ -1300,7 +1429,7 @@ pub const Expert = struct {
             const first = [_]u32{ 0, 1 };
             const zero = [_]u32{0};
             const one = [_]f32{1};
-            if (run(.{ .experts = &.{self}, .first = &first, .src = &zero, .inv = &zero, .w = &one, .x = x[0..self.gate.cols], .n = 1, .k = 1, .y = out[0..self.down.rows] }))
+            if (run(.{ .experts = &.{self}, .first = &first, .src = &zero, .inv = &zero, .w = &one, .x = x[0..self.up.cols], .n = 1, .k = 1, .y = out[0..self.down.rows] }))
             {
                 return;
             }
@@ -1310,11 +1439,14 @@ pub const Expert = struct {
 
     /// `forward` without the GPU.
     pub fn forwardCpu(self: Expert, x: []const f32, out: []f32, scratch: []f32) void {
-        const f = self.gate.rows;
+        const f = self.up.rows;
         const g = scratch[0..f];
         const u = scratch[f..][0..f];
-        const row = scratch[2 * f ..][0..@max(self.gate.cols, f)];
-        self.gate.matmul(x, 1, g, row);
+        const row = scratch[2 * f ..][0..@max(self.up.cols, f)];
+        if (!self.ungated())
+        {
+            self.gate.matmul(x, 1, g, row);
+        }
         self.up.matmul(x, 1, u, row);
         self.activate(g, u, 1);
         self.down.matmul(g, 1, out, row);
@@ -1650,6 +1782,11 @@ pub const Layer = struct {
     /// The dense block beside the MoE block, and its norm (Arctic).
     par: ?Expert = null,
     par_norm: []f32 = &.{},
+    /// TASK-50: a Mamba-2 mixer in place of attention, and LatentMoE's projections to the
+    /// experts' size and back (empty for none).
+    mamba: ?mamba.Weights = null,
+    latent_down: Mat = Mat.empty,
+    latent_up: Mat = Mat.empty,
 };
 
 /// A hyper-connection (TASK-31): an RMSNorm over each stream (`norm`, streams x d_model),
@@ -1876,11 +2013,18 @@ pub const Weights = struct {
             }.f;
             const qn = if (cfg.qk_norm == .whole) cfg.qDim() else cfg.head_dim;
             const kn = if (cfg.qk_norm == .whole) cfg.kvDim() else cfg.head_dim;
+            const moe_here = cfg.moeAt(i);
+            const ne = if (moe_here) try expertsAt(h, cfg, i) else 0;
             l.* = .{
                 .attn_norm = if (hyper) &.{} else try g.vec(n(&buf, i, "attn_norm"), d),
-                .ffn_norm = if (hyper) &.{} else try g.vec(n(&buf, i, cfg.ffn_norm_name), d),
-                .router = if (i < cfg.dense_layers) Mat.empty else try g.mat(n(&buf, i, "ffn_gate_inp"), cfg.experts, d),
+                .ffn_norm = if (hyper or !cfg.hasFfn(i) or cfg.single_block) &.{} else try g.vec(n(&buf, i, cfg.ffn_norm_name), d),
+                .router = if (!moe_here) Mat.empty else try g.mat(n(&buf, i, "ffn_gate_inp"), ne, d),
             };
+            if (cfg.single_block)
+            {
+                // Nemotron-H's one block per layer: its norm comes before whichever block it has.
+                l.ffn_norm = l.attn_norm;
+            }
             if (cfg.norm == .layer)
             {
                 var b2: [64]u8 = undefined;
@@ -1911,7 +2055,17 @@ pub const Weights = struct {
                     .down = try g.mat(n(&buf, i, "ffn_down"), d, cfg.dense_ff),
                 };
             }
-            if (i < cfg.dense_layers)
+            if (cfg.relu2 and !moe_here and cfg.hasFfn(i))
+            {
+                // Nemotron-H's dense layers: up, squared ReLU, down, each layer its own width.
+                const ff = try rowsOf(h, n(&buf, i, "ffn_up"));
+                l.mlp = .{
+                    .gate = Mat.empty,
+                    .up = try g.mat(n(&buf, i, "ffn_up"), ff, d),
+                    .down = try g.mat(n(&buf, i, "ffn_down"), d, ff),
+                };
+            }
+            else if (!moe_here and cfg.hasFfn(i))
             {
                 // Leading dense layers (dots.llm1, GLM-4.5, ERNIE 4.5, Ling 2; TASK-48).
                 l.mlp = .{
@@ -1920,14 +2074,19 @@ pub const Weights = struct {
                     .down = try g.mat(n(&buf, i, "ffn_down"), d, cfg.dense_ff),
                 };
             }
-            else
+            else if (moe_here)
             {
                 // A router's choice bias (sigmoid routers, and ERNIE 4.5's softmax one).
                 var b2: [64]u8 = undefined;
                 const bias = std.fmt.bufPrint(&b2, "blk.{d}.exp_probs_b.bias", .{i}) catch unreachable;
                 if (h.tensor(bias) != null)
                 {
-                    l.route_bias = try g.flat(bias, cfg.experts);
+                    l.route_bias = try g.flat(bias, ne);
+                }
+                if (cfg.latent != 0)
+                {
+                    l.latent_down = try g.mat(n(&buf, i, "ffn_latent_down"), cfg.latent, d);
+                    l.latent_up = try g.mat(n(&buf, i, "ffn_latent_up"), d, cfg.latent);
                 }
             }
             if (hyper)
@@ -1948,7 +2107,15 @@ pub const Weights = struct {
                     .conv = try g.flat(n(&buf, i, "ple_conv1d"), R * cfg.ple_conv),
                 };
             }
-            if (cfg.recurrent(i) and cfg.ssm_merged)
+            if (!cfg.hasMixer(i))
+            {
+                // A Nemotron-H layer with only a feed-forward block.
+            }
+            else if (cfg.recurrent(i) and cfg.mamba_heads != 0)
+            {
+                l.mamba = try mambaWeights(g, h, cfg, i);
+            }
+            else if (cfg.recurrent(i) and cfg.ssm_merged)
             {
                 // llama.cpp merges weights that read the same input: [qkv; z] and [beta; alpha].
                 var b2: [64]u8 = undefined;
@@ -2043,10 +2210,10 @@ pub const Weights = struct {
                     };
                 }
             }
-            if (cfg.shared_ff != 0 and i >= cfg.dense_layers)
+            if (cfg.shared_ff != 0 and moe_here)
             {
                 const se: Expert = .{
-                    .gate = try g.mat(n(&buf, i, "ffn_gate_shexp"), cfg.shared_ff, d),
+                    .gate = if (cfg.relu2) Mat.empty else try g.mat(n(&buf, i, "ffn_gate_shexp"), cfg.shared_ff, d),
                     .up = try g.mat(n(&buf, i, "ffn_up_shexp"), cfg.shared_ff, d),
                     .down = try g.mat(n(&buf, i, "ffn_down_shexp"), d, cfg.shared_ff),
                 };
@@ -2064,7 +2231,66 @@ pub const Weights = struct {
         }
         return self;
     }
+
+    /// A Mamba-2 layer's weights, with Bolt's output scales where the file has them (TASK-50).
+    fn mambaWeights(g: anytype, h: gguf.Header, cfg: Config, i: usize) !mamba.Weights
+    {
+        const inner = cfg.mambaInner();
+        const cd = cfg.convDim();
+        const heads = cfg.mamba_heads;
+        var nb: [64]u8 = undefined;
+        const name = struct {
+            fn f(b: []u8, layer: usize, s: []const u8) []const u8 {
+                return std.fmt.bufPrint(b, "blk.{d}.{s}", .{ layer, s }) catch unreachable;
+            }
+        }.f;
+        const conv_b = if (h.tensor(name(&nb, i, "ssm_conv1d.bias")) != null) try g.flat(name(&nb, i, "ssm_conv1d.bias"), cd) else try g.al.alloc(f32, cd);
+        if (h.tensor(name(&nb, i, "ssm_conv1d.bias")) == null)
+        {
+            @memset(conv_b, 0);
+        }
+        return .{
+            .in = try g.mat(name(&nb, i, "ssm_in.weight"), inner + cd + heads, cfg.d_model),
+            .conv = try g.flat(name(&nb, i, "ssm_conv1d.weight"), cd * cfg.ssm_conv),
+            .conv_b = conv_b,
+            .dt_bias = try g.flat(name(&nb, i, "ssm_dt.bias"), heads),
+            .a = try g.flat(name(&nb, i, "ssm_a"), heads),
+            .d = try g.flat(name(&nb, i, "ssm_d"), heads),
+            .norm = try g.flat(name(&nb, i, "ssm_norm.weight"), inner),
+            .out = try g.mat(name(&nb, i, "ssm_out.weight"), cfg.d_model, inner),
+            .in_scale = if (h.tensor(name(&nb, i, "ssm_in.scale")) != null) (try g.flat(name(&nb, i, "ssm_in.scale"), 1))[0] else 1,
+            .out_scale = if (h.tensor(name(&nb, i, "ssm_out.scale")) != null) (try g.flat(name(&nb, i, "ssm_out.scale"), 1))[0] else 1,
+        };
+    }
 };
+
+/// The experts of MoE layer `layer`: its router's rows, which differ by layer in Bolt (TASK-50).
+pub fn expertsAt(h: gguf.Header, cfg: Config, layer: usize) !usize
+{
+    if (!cfg.per_layer_experts)
+    {
+        return cfg.experts;
+    }
+    var buf: [64]u8 = undefined;
+    const name = std.fmt.bufPrint(&buf, "blk.{d}.ffn_gate_inp.weight", .{layer}) catch unreachable;
+    const rows = try rowsOf(h, name);
+    if (rows == 0 or rows > cfg.experts)
+    {
+        return error.BadShape;
+    }
+    return rows;
+}
+
+/// A matrix tensor's rows.
+fn rowsOf(h: gguf.Header, name: []const u8) !usize
+{
+    const t = h.tensor(name) orelse
+    {
+        std.log.err("missing tensor {s}", .{name});
+        return error.MissingTensor;
+    };
+    return @intCast(t.dims[1]);
+}
 
 /// Per-layer values recorded during `forward`, for comparison with the
 /// reference: hidden state after each layer (layers x n x d_model) and the
@@ -2535,7 +2761,7 @@ pub fn step(gpa: std.mem.Allocator, w: *const Weights, moe: Moe, cache: *KvCache
     defer arena.deinit();
     const a = arena.allocator();
     const qd = if (has.gqa) cfg.qDim() else 0;
-    var rope: Rope = if (has.gqa or has.mla_rope) .init(cfg) else .{ .inv_freq = undefined, .half = 0, .scale = 1 };
+    var rope: Rope = if ((has.gqa or has.mla_rope) and !cfg.nope) .init(cfg) else .{ .inv_freq = undefined, .half = 0, .scale = 1 };
     if (w.rope_short.len > 0)
     {
         // The long factors serve a cache longer than the original context, as llama.cpp chooses them.
@@ -2557,7 +2783,7 @@ pub fn step(gpa: std.mem.Allocator, w: *const Weights, moe: Moe, cache: *KvCache
     // Cos and sin for each new position, shared by every layer.
     const rope_cs = try a.alloc(f32, n * rope.half);
     const rope_sn = try a.alloc(f32, n * rope.half);
-    const big = @max(@max(cfg.d_ff, cfg.shared_ff), @max(cfg.dense_ff, cfg.ssm_v_heads * cfg.ssm_dv));
+    const big = @max(@max(@max(cfg.d_ff, cfg.shared_ff), @max(cfg.dense_ff, cfg.ssm_v_heads * cfg.ssm_dv)), cfg.mambaInner());
     const scratch = try a.alloc(f32, @max(@max(@max(d, qd), @max(big, R)), @max(@max(cfg.heads * cfg.mla_v, cfg.heads * cfg.mla_k), cfg.mla_q_rank)));
     const probs = try a.alloc(f32, n * cfg.experts);
     const idx = try a.alloc(u32, n * k);
@@ -2591,6 +2817,9 @@ pub fn step(gpa: std.mem.Allocator, w: *const Weights, moe: Moe, cache: *KvCache
     const glm_bufs: ?glm53.Buffers = if (has.kda or has.mla_dsa) try glm53.Buffers.init(a, cfg, n) else null;
     const ds_bufs: ?deepseek.Buffers = if (has.mla_rope) try deepseek.Buffers.init(a, cfg, n) else null;
     const attn: Attention = if (has.gqa) try .init(a, cfg, n, pos0) else undefined;
+    const mamba_bufs: mamba.Buffers = try .init(a, cfg, n);
+    const lat_x = try a.alloc(f32, n * cfg.latent);
+    const lat_y = try a.alloc(f32, n * cfg.latent);
 
     for (tokens, 0..) |tok, t|
     {
@@ -2642,79 +2871,89 @@ pub fn step(gpa: std.mem.Allocator, w: *const Weights, moe: Moe, cache: *KvCache
         {
             try qwen38.ple(a, cfg, w.ple.?, pl, &hc_bufs, &cache.ple_ctx, cache.ple_conv, tokens, h);
         }
-        if (l.hc_attn) |hy|
+        var attn_max: f32 = 0;
+        // A Nemotron-H layer with only a feed-forward block skips this half (TASK-50).
+        if (cfg.hasMixer(li))
         {
-            qwen38.mix(cfg, hy, &hc_bufs, h, n, x, inj);
-        }
-        else if (l.mhc_attn) |hc|
-        {
-            mhc.?.pre(cfg, hc, l.attn_norm, h, n, x, scratch);
-            Profile.lap(&profile.output, &pt);
-        }
-        else
-        {
-            pool.parallelFor(threads, n, TokenLoops.Norm{ .h = h, .x = x, .w = l.attn_norm, .b = l.attn_norm_b, .kind = cfg.norm, .eps = cfg.eps, .d = d }, TokenLoops.Norm.run);
-        }
-        if (dump) |f|
-        {
-            f("attn_in", li, x[0 .. n * d]);
-        }
-        if (l.par != null)
-        {
-            // Arctic's MoE block reads the residual from before attention.
-            @memcpy(h_pre, h[0 .. n * d]);
-        }
-        if (l.lin) |lin|
-        {
-            const ri = cfg.recurrentIndex(li);
-            try recurrentMix(&mix_bufs, cfg, lin, cache.recurrentState(ri), cache.recurrentStateDev(ri), x, n, tmp, scratch);
-            Profile.lap(&profile.recurrent, &pt);
-        }
-        else if (l.kda) |kw|
-        {
-            glm53.kda(&glm_bufs.?, cfg, kw, cache.recurrentState(cfg.recurrentIndex(li)), x, n, tmp, scratch);
-            Profile.lap(&profile.recurrent, &pt);
-        }
-        else if (l.mla_dsa) |mw|
-        {
-            const ai = cfg.attnIndex(li);
-            const top = cfg.dsaTop();
-            const kept: []i32 = if (trace) |tr| (if (tr.qsa.len > 0) tr.qsa[ai * n * top ..][0 .. n * top] else &.{}) else &.{};
-            glm53.mla(&glm_bufs.?, cfg, mw, cache, ai, x, n, pos0, tmp, kept, scratch);
-            Profile.lap(&profile.attention, &pt);
-        }
-        else if (l.mla_rope) |mw|
-        {
-            const ai = cfg.attnIndex(li);
-            const top = if (cfg.dsa_heads > 0) cfg.dsaTop() else 0;
-            const kept: []i32 = if (trace) |tr| (if (tr.qsa.len > 0 and top > 0) tr.qsa[ai * n * top ..][0 .. n * top] else &.{}) else &.{};
-            deepseek.mla(&ds_bufs.?, cfg, mw, &rope, rope_cs, rope_sn, cache, ai, x, n, pos0, tmp, kept, scratch);
-            Profile.lap(&profile.attention, &pt);
-        }
-        else
-        {
-            try attn.run(cfg, l, cache, cfg.attnIndex(li), &rope, rope_cs, rope_sn, x, n, pos0, threads, trace, tmp, scratch, &pt);
-        }
-        if (dump) |f|
-        {
-            f("attn_out", li, tmp[0 .. n * d]);
-        }
-        if (l.post_attn_norm.len > 0)
-        {
-            pool.parallelFor(threads, n, TokenLoops.Norm{ .h = tmp, .x = tmp, .w = l.post_attn_norm, .eps = cfg.eps, .d = d }, TokenLoops.Norm.run);
-        }
-        const attn_max = if (nanTrace()) maxAbs(tmp[0 .. n * d]) else 0;
-        if (l.hc_attn != null)
-        {
-            qwen38.inject(cfg, h, tmp, inj, n);
-        }
-        else if (l.mhc_attn != null)
-        {
-            mhc.?.post(cfg, &h, tmp, n);
-        }
-        else
-        {
-            pool.parallelFor(threads, n, TokenLoops.Add{ .h = h, .y = tmp, .d = d, .scale = cfg.residual_scale }, TokenLoops.Add.run);
+            if (l.hc_attn) |hy|
+            {
+                qwen38.mix(cfg, hy, &hc_bufs, h, n, x, inj);
+            }
+            else if (l.mhc_attn) |hc|
+            {
+                mhc.?.pre(cfg, hc, l.attn_norm, h, n, x, scratch);
+                Profile.lap(&profile.output, &pt);
+            }
+            else
+            {
+                pool.parallelFor(threads, n, TokenLoops.Norm{ .h = h, .x = x, .w = l.attn_norm, .b = l.attn_norm_b, .kind = cfg.norm, .eps = cfg.eps, .d = d }, TokenLoops.Norm.run);
+            }
+            if (dump) |f|
+            {
+                f("attn_in", li, x[0 .. n * d]);
+            }
+            if (l.par != null)
+            {
+                // Arctic's MoE block reads the residual from before attention.
+                @memcpy(h_pre, h[0 .. n * d]);
+            }
+            if (l.mamba) |mw|
+            {
+                mamba.run(&mamba_bufs, cfg, mw, cache.recurrentState(cfg.recurrentIndex(li)), x, n, tmp, scratch);
+                Profile.lap(&profile.recurrent, &pt);
+            }
+            else if (l.lin) |lin|
+            {
+                const ri = cfg.recurrentIndex(li);
+                try recurrentMix(&mix_bufs, cfg, lin, cache.recurrentState(ri), cache.recurrentStateDev(ri), x, n, tmp, scratch);
+                Profile.lap(&profile.recurrent, &pt);
+            }
+            else if (l.kda) |kw|
+            {
+                glm53.kda(&glm_bufs.?, cfg, kw, cache.recurrentState(cfg.recurrentIndex(li)), x, n, tmp, scratch);
+                Profile.lap(&profile.recurrent, &pt);
+            }
+            else if (l.mla_dsa) |mw|
+            {
+                const ai = cfg.attnIndex(li);
+                const top = cfg.dsaTop();
+                const kept: []i32 = if (trace) |tr| (if (tr.qsa.len > 0) tr.qsa[ai * n * top ..][0 .. n * top] else &.{}) else &.{};
+                glm53.mla(&glm_bufs.?, cfg, mw, cache, ai, x, n, pos0, tmp, kept, scratch);
+                Profile.lap(&profile.attention, &pt);
+            }
+            else if (l.mla_rope) |mw|
+            {
+                const ai = cfg.attnIndex(li);
+                const top = if (cfg.dsa_heads > 0) cfg.dsaTop() else 0;
+                const kept: []i32 = if (trace) |tr| (if (tr.qsa.len > 0 and top > 0) tr.qsa[ai * n * top ..][0 .. n * top] else &.{}) else &.{};
+                deepseek.mla(&ds_bufs.?, cfg, mw, &rope, rope_cs, rope_sn, cache, ai, x, n, pos0, tmp, kept, scratch);
+                Profile.lap(&profile.attention, &pt);
+            }
+            else
+            {
+                try attn.run(cfg, l, cache, cfg.attnIndex(li), &rope, rope_cs, rope_sn, x, n, pos0, threads, trace, tmp, scratch, &pt);
+            }
+            if (dump) |f|
+            {
+                f("attn_out", li, tmp[0 .. n * d]);
+            }
+            if (l.post_attn_norm.len > 0)
+            {
+                pool.parallelFor(threads, n, TokenLoops.Norm{ .h = tmp, .x = tmp, .w = l.post_attn_norm, .eps = cfg.eps, .d = d }, TokenLoops.Norm.run);
+            }
+            attn_max = if (nanTrace()) maxAbs(tmp[0 .. n * d]) else 0;
+            if (l.hc_attn != null)
+            {
+                qwen38.inject(cfg, h, tmp, inj, n);
+            }
+            else if (l.mhc_attn != null)
+            {
+                mhc.?.post(cfg, &h, tmp, n);
+            }
+            else
+            {
+                pool.parallelFor(threads, n, TokenLoops.Add{ .h = h, .y = tmp, .d = d, .scale = cfg.residual_scale }, TokenLoops.Add.run);
+            }
         }
 
         if (l.par) |e|
@@ -2744,104 +2983,123 @@ pub fn step(gpa: std.mem.Allocator, w: *const Weights, moe: Moe, cache: *KvCache
             p.predict_ns += nowNs() - t0;
         }
 
-        if (l.hc_ffn) |hy|
-        {
-            qwen38.mix(cfg, hy, &hc_bufs, h, n, x, inj);
-        }
-        else if (l.mhc_ffn) |hc|
-        {
-            mhc.?.pre(cfg, hc, l.ffn_norm, h, n, x, scratch);
-        }
-        else
-        {
-            const src = if (l.par != null) h_pre else h;
-            pool.parallelFor(threads, n, TokenLoops.Norm{ .h = src, .x = x, .w = l.ffn_norm, .b = l.ffn_norm_b, .kind = cfg.norm, .eps = cfg.eps, .d = d }, TokenLoops.Norm.run);
-        }
-        if (dump) |f|
-        {
-            f("mlp_in", li, x[0 .. n * d]);
-        }
-        Profile.lap(&profile.output, &pt);
+        const dense = !cfg.moeAt(li);
         const out = tmp[0 .. n * d];
-        @memset(tmp, 0);
-        const dense = li < cfg.dense_layers;
-        if (dense)
+        // A Nemotron-H layer with only a mixer skips this half.
+        if (cfg.hasFfn(li))
         {
-            glm53.mlp(l.mlp.?, cfg.swiglu_limit, x, n, mlp_g, mlp_u, mlp_y, out, scratch);
-            Profile.lap(&profile.experts, &pt);
+            if (l.hc_ffn) |hy|
+            {
+                qwen38.mix(cfg, hy, &hc_bufs, h, n, x, inj);
+            }
+            else if (l.mhc_ffn) |hc|
+            {
+                mhc.?.pre(cfg, hc, l.ffn_norm, h, n, x, scratch);
+            }
+            else
+            {
+                const src = if (l.par != null) h_pre else h;
+                pool.parallelFor(threads, n, TokenLoops.Norm{ .h = src, .x = x, .w = l.ffn_norm, .b = l.ffn_norm_b, .kind = cfg.norm, .eps = cfg.eps, .d = d }, TokenLoops.Norm.run);
+            }
             if (dump) |f|
             {
-                f("mlp_out", li, out);
+                f("mlp_in", li, x[0 .. n * d]);
             }
-        }
-        else
-        {
-            l.router.matmul(x, n, probs, scratch);
-            if (l.extras) |ex|
+            Profile.lap(&profile.output, &pt);
+            @memset(tmp, 0);
+            if (dense)
             {
-                gptoss.addRows(probs[0 .. n * cfg.experts], ex.router_b);
-            }
-            switch (cfg.router)
-            {
-                .softmax => pool.parallelFor(threads, n, TokenLoops.Route{ .cfg = cfg, .probs = probs, .bias = l.route_bias, .idx = idx, .wts = wts }, TokenLoops.Route.run),
-                .sparsemixer => pool.parallelFor(threads, n, TokenLoops.SparseMixer{ .cfg = cfg, .logits = probs, .idx = idx, .wts = wts }, TokenLoops.SparseMixer.run),
-                .sigmoid =>
+                glm53.mlp(l.mlp.?, cfg.swiglu_limit, x, n, mlp_g, mlp_u, mlp_y, out, scratch);
+                Profile.lap(&profile.experts, &pt);
+                if (dump) |f|
                 {
-                    const gaps: []f32 = if (trace) |tr| (if (tr.gaps.len > 0) tr.gaps[li * n ..][0..n] else &.{}) else &.{};
-                    deepseek.route(cfg, l.route_bias, probs, n, idx, wts, gaps);
-                },
+                    f("mlp_out", li, out);
+                }
             }
-            if (la) |p|
+            else
             {
-                scoreGuesses(p, guess, idx, li, n, k, kx, horizon, cfg.layers);
+                l.router.matmul(x, n, probs, scratch);
+                // Bolt's layers each have their own expert count, its router's rows (TASK-50).
+                var rcfg = cfg;
+                rcfg.experts = l.router.rows;
+                if (l.extras) |ex|
+                {
+                    gptoss.addRows(probs[0 .. n * rcfg.experts], ex.router_b);
+                }
+                switch (cfg.router)
+                {
+                    .softmax => pool.parallelFor(threads, n, TokenLoops.Route{ .cfg = rcfg, .probs = probs, .bias = l.route_bias, .idx = idx, .wts = wts }, TokenLoops.Route.run),
+                    .sparsemixer => pool.parallelFor(threads, n, TokenLoops.SparseMixer{ .cfg = rcfg, .logits = probs, .idx = idx, .wts = wts }, TokenLoops.SparseMixer.run),
+                    .sigmoid =>
+                    {
+                        const gaps: []f32 = if (trace) |tr| (if (tr.gaps.len > 0) tr.gaps[li * n ..][0..n] else &.{}) else &.{};
+                        deepseek.route(rcfg, l.route_bias, probs, n, idx, wts, gaps);
+                    },
+                }
+                if (la) |p|
+                {
+                    scoreGuesses(p, guess, idx, li, n, k, kx, horizon, cfg.layers);
+                }
+                if (moe.capacity) |cap|
+                {
+                    cap.apply(li, idx, wts, n * k, cap_count, cap_list);
+                }
+                Profile.lap(&profile.router, &pt);
+                if (dump) |f|
+                {
+                    f("router_w", li, wts[0 .. n * k]);
+                }
+                if (l.latent_down.rows > 0)
+                {
+                    // LatentMoE: the experts run on the input projected down, and their sum is projected back up.
+                    const lat = cfg.latent;
+                    l.latent_down.matmul(x, n, lat_x, scratch);
+                    @memset(lat_y[0 .. n * lat], 0);
+                    try moe.run(moe.ctx, li, lat_x[0 .. n * lat], n, idx, wts, lat_y[0 .. n * lat]);
+                    l.latent_up.matmul(lat_y, n, out, scratch);
+                }
+                else
+                {
+                    try moe.run(moe.ctx, li, x, n, idx, wts, out);
+                }
+                if (dump) |f|
+                {
+                    f("routed_out", li, out);
+                }
+                if (l.shared) |se|
+                {
+                    try sharedExpert(&mix_bufs, se, l.shared_gate, x, n, out, scratch);
+                }
+                if (l.mlp) |e|
+                {
+                    glm53.mlp(e, cfg.swiglu_limit, x, n, mlp_g, mlp_u, mlp_y, out, scratch);
+                }
+                Profile.lap(&profile.experts, &pt);
+                if (dump) |f|
+                {
+                    f("mlp_out", li, out);
+                }
             }
-            if (moe.capacity) |cap|
+            if (l.post_ffn_norm.len > 0)
             {
-                cap.apply(li, idx, wts, n * k, cap_count, cap_list);
+                pool.parallelFor(threads, n, TokenLoops.Norm{ .h = out, .x = out, .w = l.post_ffn_norm, .eps = cfg.eps, .d = d }, TokenLoops.Norm.run);
             }
-            Profile.lap(&profile.router, &pt);
-            if (dump) |f|
+            if (nanTrace())
             {
-                f("router_w", li, wts[0 .. n * k]);
+                std.debug.print("trace: layer {d} at {d}+{d}: input {e:.3}, attention out {e:.3}, experts out {e:.3}, residual {e:.3}\n", .{ li, pos0, n, maxAbs(x[0 .. n * d]), attn_max, maxAbs(out), maxAbs(h) });
             }
-            try moe.run(moe.ctx, li, x, n, idx, wts, out);
-            if (dump) |f|
+            if (l.hc_ffn != null)
             {
-                f("routed_out", li, out);
+                qwen38.inject(cfg, h, tmp, inj, n);
             }
-            if (l.shared) |se|
+            else if (l.mhc_ffn != null)
             {
-                try sharedExpert(&mix_bufs, se, l.shared_gate, x, n, out, scratch);
+                mhc.?.post(cfg, &h, out, n);
             }
-            if (l.mlp) |e|
+            else
             {
-                glm53.mlp(e, cfg.swiglu_limit, x, n, mlp_g, mlp_u, mlp_y, out, scratch);
+                pool.parallelFor(threads, n, TokenLoops.Add{ .h = h, .y = tmp, .d = d, .scale = cfg.residual_scale }, TokenLoops.Add.run);
             }
-            Profile.lap(&profile.experts, &pt);
-            if (dump) |f|
-            {
-                f("mlp_out", li, out);
-            }
-        }
-        if (l.post_ffn_norm.len > 0)
-        {
-            pool.parallelFor(threads, n, TokenLoops.Norm{ .h = out, .x = out, .w = l.post_ffn_norm, .eps = cfg.eps, .d = d }, TokenLoops.Norm.run);
-        }
-        if (nanTrace())
-        {
-            std.debug.print("trace: layer {d} at {d}+{d}: input {e:.3}, attention out {e:.3}, experts out {e:.3}, residual {e:.3}\n", .{ li, pos0, n, maxAbs(x[0 .. n * d]), attn_max, maxAbs(out), maxAbs(h) });
-        }
-        if (l.hc_ffn != null)
-        {
-            qwen38.inject(cfg, h, tmp, inj, n);
-        }
-        else if (l.mhc_ffn != null)
-        {
-            mhc.?.post(cfg, &h, out, n);
-        }
-        else
-        {
-            pool.parallelFor(threads, n, TokenLoops.Add{ .h = h, .y = tmp, .d = d, .scale = cfg.residual_scale }, TokenLoops.Add.run);
         }
         if (la) |p|
         {
@@ -2954,7 +3212,7 @@ const Has = struct {
             s.kda = s.kda or l.kda != null;
             s.mla_dsa = s.mla_dsa or l.mla_dsa != null;
             s.mla_rope = s.mla_rope or l.mla_rope != null;
-            s.gqa = s.gqa or (l.lin == null and l.kda == null and l.mla_dsa == null and l.mla_rope == null);
+            s.gqa = s.gqa or (l.lin == null and l.kda == null and l.mla_dsa == null and l.mla_rope == null and l.mamba == null and l.q.rows > 0);
             s.hc = s.hc or l.hc_attn != null;
             s.mhc = s.mhc or l.mhc_attn != null;
             s.mlp = s.mlp or l.mlp != null or l.par != null;
@@ -3832,8 +4090,8 @@ pub const LocalExperts = struct {
         var self: LocalExperts = .{
             .cfg = cfg,
             .experts = ex,
-            .scratch = try a.alloc(f32, 3 * cfg.d_ff + @max(cfg.d_model, cfg.d_ff)),
-            .out = try a.alloc(f32, cfg.d_model),
+            .scratch = try a.alloc(f32, 3 * cfg.d_ff + @max(cfg.expertDim(), cfg.d_ff)),
+            .out = try a.alloc(f32, cfg.expertDim()),
         };
         self.add(m, owned, plan, region);
         return self;
@@ -3845,7 +4103,7 @@ pub const LocalExperts = struct {
         for (self.experts, 0..) |*e, i| {
             const layer: u32 = @intCast(i / cfg.experts);
             const id: u32 = @intCast(i % cfg.experts);
-            if (!ownsKey(owned, cfg, layer, id) or layer < cfg.dense_layers) {
+            if (!ownsKey(owned, cfg, layer, id) or !cfg.moeAt(layer) or !m.exists(layer, id)) {
                 continue;
             }
             const mk = struct {
@@ -3853,8 +4111,9 @@ pub const LocalExperts = struct {
                     return .{ .format = w.format, .rows = @intCast(w.rows), .cols = @intCast(w.cols), .bytes = p.locate(r, w.parts[0]) };
                 }
             }.f;
+            const gw = m.weight(layer, .gate, id);
             e.* = .{
-                .gate = mk(m.weight(layer, .gate, id), plan, region),
+                .gate = if (gw.parts[0].len == 0) Mat.empty else mk(gw, plan, region),
                 .up = mk(m.weight(layer, .up, id), plan, region),
                 .down = mk(m.weight(layer, .down, id), plan, region),
                 .gate_b = loader.biasOf(m.weight(layer, .gate, id), plan.partsOf(region, m.weight(layer, .gate, id))),
@@ -3885,7 +4144,7 @@ pub const LocalExperts = struct {
 
     fn runAll(ctx: *anyopaque, layer: usize, x: []const f32, n: usize, idx: []const u32, w: []const f32, out: []f32) anyerror!void {
         const self: *LocalExperts = @ptrCast(@alignCast(ctx));
-        const d = self.cfg.d_model;
+        const d = self.cfg.expertDim();
         const k = self.cfg.top_k;
         if (n >= self.batch_min or gpu_experts != null)
         {
@@ -3910,7 +4169,7 @@ pub const LocalExperts = struct {
     /// the outputs are summed in the same order, so the result is unchanged.
     fn runBatched(self: *LocalExperts, layer: usize, x: []const f32, n: usize, idx: []const u32, w: []const f32, out: []f32) !void
     {
-        const d = self.cfg.d_model;
+        const d = self.cfg.expertDim();
         const f = self.cfg.d_ff;
         const k = self.cfg.top_k;
         const ne = self.cfg.experts;
@@ -4051,7 +4310,10 @@ pub const LocalExperts = struct {
         {
             const first = starts[gi];
             const cnt = starts[gi + 1] - first;
-            ex.gate.matmul(xb[first * d ..], cnt, gb, self.scratch);
+            if (!ex.ungated())
+            {
+                ex.gate.matmul(xb[first * d ..], cnt, gb, self.scratch);
+            }
             ex.up.matmul(xb[first * d ..], cnt, ub, self.scratch);
             ex.activate(gb, ub, cnt);
             ex.down.matmul(gb, cnt, yb[first * d ..], self.scratch);
@@ -5258,6 +5520,10 @@ test "tiny models of every family from llama.cpp's converter match transformers 
         .{ "arctic_conv", "Arctic" },
         .{ "deepseek_v2_conv", "DeepSeek V2" },
         .{ "deepseek_v32_conv", "DeepSeek V3.2" },
+        // TASK-50: Mamba-2 hybrids.
+        .{ "nemotron_h_moe_conv", "Nemotron-H" },
+        .{ "nemotron_h_puzzle_conv", "Nemotron-H" },
+        .{ "granitemoehybrid_conv", "Granite 4" },
     };
     inline for (cases) |c|
     {

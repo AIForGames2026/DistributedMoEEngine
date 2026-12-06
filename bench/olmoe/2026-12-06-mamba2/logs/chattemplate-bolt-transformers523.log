@@ -1,0 +1,21 @@
+MISMATCH {'add_generation_prompt': True} [{'role': 'user', 'content': 'Q'}, {'role': 'assistant', 'content': 'A', 'thinking': 't'}]
+  first difference at character 88
+  transformers: '>\n<|im_start|>user\nQ<|im_end|>\n<|im_start|>assistant\n<think>\nt</think>A<|im_end|>\n<|im_start|>assistant\n<think>\n'
+  engine:       '>\n<|im_start|>user\nQ<|im_end|>\n<|im_start|>assistant\n<think></think>A<|im_end|>\n<|im_start|>assistant\n<think>\n'
+MISMATCH {'add_generation_prompt': False} [{'role': 'user', 'content': 'Q'}, {'role': 'assistant', 'content': 'A', 'thinking': 't'}]
+  first difference at character 88
+  transformers: '>\n<|im_start|>user\nQ<|im_end|>\n<|im_start|>assistant\n<think>\nt</think>A<|im_end|>\n'
+  engine:       '>\n<|im_start|>user\nQ<|im_end|>\n<|im_start|>assistant\n<think></think>A<|im_end|>\n'
+MISMATCH {'add_generation_prompt': True, 'enable_thinking': False} [{'role': 'user', 'content': 'Q'}, {'role': 'assistant', 'content': 'A', 'thinking': 't'}]
+  first difference at character 88
+  transformers: '>\n<|im_start|>user\nQ<|im_end|>\n<|im_start|>assistant\n<think>\nt</think>A<|im_end|>\n<|im_start|>assistant\n<think></think>'
+  engine:       '>\n<|im_start|>user\nQ<|im_end|>\n<|im_start|>assistant\n<think></think>A<|im_end|>\n<|im_start|>assistant\n<think></think>'
+MISMATCH {'add_generation_prompt': True, 'enable_thinking': True} [{'role': 'user', 'content': 'Q'}, {'role': 'assistant', 'content': 'A', 'thinking': 't'}]
+  first difference at character 88
+  transformers: '>\n<|im_start|>user\nQ<|im_end|>\n<|im_start|>assistant\n<think>\nt</think>A<|im_end|>\n<|im_start|>assistant\n<think>\n'
+  engine:       '>\n<|im_start|>user\nQ<|im_end|>\n<|im_start|>assistant\n<think></think>A<|im_end|>\n<|im_start|>assistant\n<think>\n'
+MISMATCH {'add_generation_prompt': True, 'reasoning_effort': 'low'} [{'role': 'user', 'content': 'Q'}, {'role': 'assistant', 'content': 'A', 'thinking': 't'}]
+  first difference at character 88
+  transformers: '>\n<|im_start|>user\nQ<|im_end|>\n<|im_start|>assistant\n<think>\nt</think>A<|im_end|>\n<|im_start|>assistant\n<think>\n'
+  engine:       '>\n<|im_start|>user\nQ<|im_end|>\n<|im_start|>assistant\n<think></think>A<|im_end|>\n<|im_start|>assistant\n<think>\n'
+133/140 prompts identical (0 refused by both); token ids identical for 133 of 133

@@ -105,9 +105,9 @@ __device__ __forceinline__ float qf_ue4m3_half(unsigned x)
     {
         return 0.0f;
     }
-    const int exp = (x >> 3) & 0xF;
-    const float man = (float)(x & 7);
-    const float v = exp == 0 ? man * 0x1p-9f : (1.0f + man / 8.0f) * ldexpf(1.0f, exp - 7);
+    const unsigned exp = (x >> 3) & 0xF, man = x & 7;
+    // A normal value is built from its float bits, the same value ldexpf gave but much quicker.
+    const float v = exp == 0 ? (float)man * 0x1p-9f : __uint_as_float(((exp + 120u) << 23) | (man << 20));
     return v * 0.5f;
 }
 
@@ -119,8 +119,10 @@ __device__ __forceinline__ float qf_e4m3(unsigned x)
 
 __device__ __forceinline__ float qf_fp4(unsigned code)
 {
-    const float t[16] = {0, 1, 2, 3, 4, 6, 8, 12, 0, -1, -2, -3, -4, -6, -8, -12};
-    return t[code & 15];
+    // Computed rather than looked up, so no table sits in each thread's local memory (TASK-50).
+    const unsigned e = (code >> 1) & 3, m = code & 1;
+    const float mag = (float)(e == 0 ? m : (2 + m) << (e - 1));
+    return (code & 8) && (code & 7) ? -mag : mag;
 }
 
 // Values 8 c8 to 8 c8 + 7 of a row starting at `row`: code[j], with one scale and offset for all 8.

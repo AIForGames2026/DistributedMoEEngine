@@ -1,0 +1,2 @@
+chat-granite4 exit 0
+chat-bolt exit 0

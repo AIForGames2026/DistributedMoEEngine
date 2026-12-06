@@ -47,6 +47,10 @@ const models = .{
     .{ "arctic_conv", Need{} },
     .{ "deepseek_v2_conv", Need{} },
     .{ "deepseek_v32_conv", Need{} },
+    .{ "nemotron_h_moe_conv", Need{} },
+    // Its experts' widths are not multiples of 32, which the GPU's kernels need.
+    .{ "nemotron_h_puzzle_conv", Need{ .experts = false } },
+    .{ "granitemoehybrid_conv", Need{} },
 };
 
 const Hooks = struct {

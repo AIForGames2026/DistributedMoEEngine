@@ -45,6 +45,9 @@ pub const all = [_]Family{
     .{ .gguf = "grok", .config = grokConfig },
     .{ .gguf = "arctic", .config = arcticConfig },
     .{ .gguf = "deepseek32", .config = deepseek32Config, .weights = deepseek.weights },
+    // TASK-50: Mamba-2 hybrids.
+    .{ .gguf = "nemotron_h_moe", .config = nemotronConfig },
+    .{ .gguf = "granitehybrid", .config = graniteHybridConfig },
 };
 
 /// The entry for the GGUF's architecture.
@@ -89,6 +92,25 @@ const Keys = struct {
     fn opt(s: *Keys, k: []const u8) ?usize
     {
         return if (s.hh.getInt(s.key(k))) |v| @intCast(v) else null;
+    }
+
+    /// An integer key, or the largest value of a per-layer array (TASK-50).
+    fn most(s: *Keys, k: []const u8) ?usize
+    {
+        if (s.opt(k)) |v|
+        {
+            return v;
+        }
+        var best: ?usize = null;
+        var i: u64 = 0;
+        while (s.hh.intAt(s.key(k), i)) |v| : (i += 1)
+        {
+            if (v > 0 and (best == null or @as(usize, @intCast(v)) > best.?))
+            {
+                best = @intCast(v);
+            }
+        }
+        return best;
     }
 
     fn float(s: *Keys, k: []const u8, default: f32) f32
@@ -528,5 +550,145 @@ fn deepseek32Config(h: gguf.Header) anyerror!Config
     var cfg = try deepseek.config(h);
     cfg.name = "DeepSeek V3.2";
     cfg.yarn_mscale = false;
+    return cfg;
+}
+
+/// TASK-50: what every Mamba-2 hybrid shares. Each layer's kinds come from its tensors, attention
+/// has no rope, and Mamba-2's sizes come from the `ssm` keys.
+fn mambaParts(h: gguf.Header, cfg: *Config) !void
+{
+    var g: Keys = .init(h);
+    cfg.hybrid = true;
+    cfg.nope = true;
+    cfg.qk_norm = .none;
+    cfg.ssm_conv = try g.int("ssm.conv_kernel");
+    cfg.mamba_state = try g.int("ssm.state_size");
+    cfg.mamba_groups = try g.int("ssm.group_count");
+    cfg.mamba_heads = try g.int("ssm.time_step_rank");
+    const inner = try g.int("ssm.inner_size");
+    if (cfg.layers > 256 or cfg.ssm_conv < 2 or cfg.mamba_heads == 0 or cfg.mamba_groups == 0 or inner % cfg.mamba_heads != 0 or
+        cfg.mamba_heads % cfg.mamba_groups != 0)
+    {
+        return error.Unsupported;
+    }
+    cfg.mamba_dim = inner / cfg.mamba_heads;
+    cfg.kv_heads = g.most("attention.head_count_kv") orelse cfg.heads;
+    if (cfg.kv_heads == 0 or cfg.heads % cfg.kv_heads != 0)
+    {
+        return error.Unsupported;
+    }
+    for (0..cfg.layers) |l|
+    {
+        const one = @as(u256, 1) << @intCast(l);
+        if (layerHas(h, l, "ssm_in.weight"))
+        {
+            cfg.layer_ssm |= one;
+        }
+        else if (layerHas(h, l, "attn_q.weight"))
+        {
+            cfg.layer_attn |= one;
+        }
+        if (layerHas(h, l, "ffn_gate_inp.weight"))
+        {
+            cfg.layer_moe |= one;
+        }
+        else if (layerHas(h, l, "ffn_up.weight"))
+        {
+            cfg.layer_mlp |= one;
+        }
+    }
+}
+
+fn layerHas(h: gguf.Header, layer: usize, name: []const u8) bool
+{
+    var buf: [64]u8 = undefined;
+    return h.tensor(std.fmt.bufPrint(&buf, "blk.{d}.{s}", .{ layer, name }) catch unreachable) != null;
+}
+
+/// Nemotron 3 Nano and 3.5 Bolt (TASK-50): Mamba-2, attention and MoE layers, one block each, with
+/// squared-ReLU experts, a sigmoid router with a bias, and an ungated shared expert; Bolt adds
+/// LatentMoE and its own expert count and width in each layer.
+fn nemotronConfig(h: gguf.Header) anyerror!Config
+{
+    var g: Keys = .init(h);
+    const d = try g.int("embedding_length");
+    const heads = try g.int("attention.head_count");
+    const embd = h.tensor("token_embd.weight") orelse return error.MissingTensor;
+    var cfg: Config = .{
+        .name = "Nemotron-H",
+        .layers = try g.int("block_count"),
+        .d_model = d,
+        .heads = heads,
+        .kv_heads = heads,
+        .head_dim = g.opt("attention.key_length") orelse d / heads,
+        .d_ff = g.most("expert_feed_forward_length") orelse return error.MissingKey,
+        .experts = try g.int("expert_count"),
+        .top_k = g.most("expert_used_count") orelse return error.MissingKey,
+        .vocab = @intCast(embd.dims[1]),
+        .eps = g.float("attention.layer_norm_rms_epsilon", 1e-5),
+        .rope_theta = 10000,
+    };
+    try mambaParts(h, &cfg);
+    cfg.single_block = true;
+    cfg.relu2 = true;
+    // transformers' Nemotron-H clamps each step size from below at the config's time_step_min, which the GGUF does not record.
+    cfg.mamba_dt_min = 0.001;
+    cfg.latent = g.opt("moe_latent_size") orelse 0;
+    // The converter writes the gating key only for puzzle models; llama.cpp's Nemotron-H router is always sigmoid.
+    if ((g.opt("expert_gating_func") orelse 2) != 2 or (g.opt("expert_group_count") orelse 1) != 1)
+    {
+        return error.Unsupported;
+    }
+    cfg.router = .sigmoid;
+    cfg.route_scale = g.float("expert_weights_scale", 1);
+    cfg.route_norm = h.getBool(g.key("expert_weights_norm")) orelse true;
+    for (0..cfg.layers) |l|
+    {
+        if (!cfg.moeAt(l))
+        {
+            continue;
+        }
+        // Every MoE layer chooses as many experts (Bolt's array gives 0 for the others).
+        const used = h.intAt(g.key("expert_used_count"), l);
+        if (used != null and used.? != cfg.top_k)
+        {
+            return error.Unsupported;
+        }
+        var buf: [64]u8 = undefined;
+        const router = h.tensor(std.fmt.bufPrint(&buf, "blk.{d}.ffn_gate_inp.weight", .{l}) catch unreachable) orelse return error.MissingTensor;
+        if (router.dims[1] != cfg.experts)
+        {
+            cfg.per_layer_experts = true;
+        }
+        if (cfg.shared_ff == 0)
+        {
+            const t = h.tensor(std.fmt.bufPrint(&buf, "blk.{d}.ffn_up_shexp.weight", .{l}) catch unreachable) orelse return error.MissingTensor;
+            cfg.shared_ff = @intCast(t.dims[1]);
+        }
+    }
+    if (cfg.layer_moe == 0 or cfg.experts > deepseek.max_experts or cfg.top_k > 64)
+    {
+        return error.Unsupported;
+    }
+    return cfg;
+}
+
+/// Granite 4 hybrids (TASK-50): Granite MoE's multipliers and router with Mamba-2 layers in place
+/// of most attention, attention without rope, and a gated shared expert.
+fn graniteHybridConfig(h: gguf.Header) anyerror!Config
+{
+    var g: Keys = .init(h);
+    var cfg = try common(h, "Granite 4");
+    try mambaParts(h, &cfg);
+    try moeParts(h, &cfg);
+    cfg.embed_scale = g.float("embedding_scale", 1);
+    cfg.residual_scale = g.float("residual_scale", 1);
+    cfg.attn_scale = g.float("attention.scale", 0);
+    cfg.logit_scale = 1 / g.float("logit_scale", 1);
+    // transformers normalizes Mamba-2's output over its whole width, which is llama.cpp's per-group norm only with one group.
+    if (cfg.mamba_groups != 1 or cfg.layer_moe != (@as(u256, 1) << @intCast(cfg.layers)) - 1)
+    {
+        return error.Unsupported;
+    }
     return cfg;
 }

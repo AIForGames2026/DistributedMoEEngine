@@ -2388,7 +2388,7 @@ fn placeExperts(a: std.mem.Allocator, opts: Options, model: []const u8, model_pa
     const use_text = proc.readSmall(a, try std.fmt.allocPrint(a, "{s}.use", .{model_path}));
     const use: ?[]const u64 = if (use_text) |t| placement.parseUse(a, t, m.layers, m.experts) catch null else null;
     const policy = std.meta.stringToEnum(placement.Policy, opts.placement.policy) orelse .tiered;
-    const keep: ?[]const u8 = if (owners) |o| (if (o.len > 0) o else (try placement.Placement.even(a, machines.len, m.layers, m.experts)).owner) else null;
+    const keep: ?[]const u8 = if (owners) |o| (if (o.len > 0) o else (try placement.Placement.even(a, machines.len, m.layers, m.experts, try placement.sizesOf(a, m))).owner) else null;
     const p = placement.plan(a, m, rooms, .{ .policy = policy, .latency_weight = opts.placement.latency_weight, .cache_slots = opts.placement.cache_slots, .use = use, .owners = keep }) catch |err|
     {
         if (err == error.NoRoom)
@@ -2408,10 +2408,11 @@ fn placeExperts(a: std.mem.Allocator, opts: Options, model: []const u8, model_pa
     }
     // The engine's default: the even owners, every expert in memory, on the GPU where there is one.
     var default = true;
-    const even = try placement.Placement.even(a, machines.len, m.layers, m.experts);
+    const even = try placement.Placement.even(a, machines.len, m.layers, m.experts, try placement.sizesOf(a, m));
     for (p.owner, p.tier, m.bytes, 0..) |o, t, b, k|
     {
-        if (k < m.dense_layers * m.experts)
+        // Dense and hybrid layers, and Bolt's missing experts (TASK-50), hold no expert weights.
+        if (b == 0)
         {
             continue;
         }

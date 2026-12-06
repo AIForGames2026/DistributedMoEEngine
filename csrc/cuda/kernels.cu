@@ -57,6 +57,17 @@ extern "C" __global__ void tf_silu_mul(float *__restrict__ g, const float *__res
     }
 }
 
+// Nemotron-H's ungated experts (TASK-50): the up projection's squared ReLU, written where the gate's would be.
+extern "C" __global__ void tf_relu2(float *__restrict__ g, const float *__restrict__ u, int count)
+{
+    const int i = blockIdx.x * blockDim.x + threadIdx.x;
+    if (i < count)
+    {
+        const float a = fmaxf(u[i], 0.0f);
+        g[i] = a * a;
+    }
+}
+
 // GLM-5.3-Flash's SwiGLU (TASK-32): the gate clamped from above, the up projection on both sides.
 extern "C" __global__ void tf_silu_mul_clamp(float *__restrict__ g, const float *__restrict__ u, int count, float limit)
 {

@@ -7,7 +7,7 @@ Testing only.
 Hooks on transformers' own modules record:
   config               [tokens, layers]
   tokens               the random token ids
-  layer{l}.attn.x      the attention block's input (after its norm), tokens x d_model
+  layer{l}.attn.x      the attention block's input (after its norm), tokens x d_model, or Mamba-2's
   layer{l}.attn.y      its output
   layer{l}.ffn.x       the feed-forward block's input (after its norm)
   layer{l}.ffn.y       its output: routed experts plus shared experts, or the dense block's
@@ -18,6 +18,8 @@ Hooks on transformers' own modules record:
   layer{l}.ffn.shared  the shared experts' output, before any gate
   layer{l}.par.x       Arctic's dense block beside the MoE block: its input (after its norm)
   layer{l}.par.y       its output
+
+A Nemotron-H layer has one block, so it has either the attention parts or the feed-forward parts.
 
 Usage (PYTHONPATH=LLAMA_CPP/gguf-py; qwen3_5_moe, qwen4_exp and glm5_next under transformers 5.23):
   python tools/ref/ref_parts.py olmoe qwen2_moe qwen3_moe mixtral deepseek_v3 gpt_oss qwen3_moe_gpu [--out-dir tests/golden]
@@ -71,10 +73,16 @@ def record(kind, out_dir):
         out[name] = x.detach().float().reshape(TOKENS, -1).numpy().astype(np.float32) if x.dim() > 1 else x.detach().float().numpy()
 
     for l, layer in enumerate(layers):
-        attn = getattr(layer, "linear_attn", None) or getattr(layer, "self_attn", None) or getattr(layer, "attn", None)
-        if attn is None:
-            attn = layer.norm_attn_norm.attn if hasattr(layer, "norm_attn_norm") else layer.attention  # DBRX's, then Ling 2's
-        ffn = getattr(layer, "mlp", None) or getattr(layer, "block_sparse_moe", None) or getattr(layer, "moe_block", None) or layer.ffn
+        mixer = getattr(layer, "mixer", None)
+        if mixer is not None:
+            # Nemotron-H: the layer's one block is a mixer or a feed-forward block.
+            moe = hasattr(mixer, "experts") or hasattr(mixer, "up_proj")
+            attn, ffn = (None, mixer) if moe else (mixer, None)
+        else:
+            attn = getattr(layer, "linear_attn", None) or getattr(layer, "self_attn", None) or getattr(layer, "attn", None) or getattr(layer, "mamba", None)
+            if attn is None:
+                attn = layer.norm_attn_norm.attn if hasattr(layer, "norm_attn_norm") else layer.attention  # DBRX's, then Ling 2's
+            ffn = getattr(layer, "mlp", None) or getattr(layer, "block_sparse_moe", None) or getattr(layer, "moe_block", None) or layer.ffn
 
         def attn_hook(mod, args, kwargs, res, l=l):
             save(f"layer{l}.attn.x", first_tensor(args, kwargs, "hidden_states"))
@@ -87,7 +95,10 @@ def record(kind, out_dir):
             save(f"layer{l}.ffn.x", first_tensor(args, kwargs, "hidden_states"))
             save(f"layer{l}.ffn.y", out_tensor(res))
 
-        hooks.append(attn.register_forward_hook(attn_hook, with_kwargs=True))
+        if attn is not None:
+            hooks.append(attn.register_forward_hook(attn_hook, with_kwargs=True))
+        if ffn is None:
+            continue
         hooks.append(ffn.register_forward_pre_hook(ffn_pre, with_kwargs=True))
         hooks.append(ffn.register_forward_hook(ffn_hook, with_kwargs=True))
         par = getattr(layer, "residual_mlp", None)
@@ -107,6 +118,11 @@ def record(kind, out_dir):
                 out[f"layer{l}.ffn.idx"] = torch.gather(idx, 1, order).numpy().astype(np.int32)
                 out[f"layer{l}.ffn.w"] = torch.gather(w, 1, order).numpy().astype(np.float32)
             hooks.append(router.register_forward_hook(granite))
+            side = getattr(layer, "shared_mlp", None)
+            if side is not None:
+                # Granite 4's shared MLP runs beside the MoE block, and the layer adds the two.
+                hooks.append(side.register_forward_hook(lambda mod, args, res, l=l: save(f"layer{l}.ffn.shared", res)))
+                out[f"_beside{l}"] = True
             continue
         if experts is None:
             out[f"layer{l}.ffn.dense"] = np.array([1], dtype=np.int32)
@@ -124,7 +140,7 @@ def record(kind, out_dir):
                 hooks.append(mlp.register_forward_hook(pick))
             out[f"_picks{l}"] = picks
         else:
-            def fused(mod, args, kwargs, res, l=l):
+            def fused(mod, args, kwargs, res, l=l, block=ffn):
                 idx = args[1] if len(args) > 1 else kwargs.get("top_k_index", kwargs.get("router_indices"))
                 w = args[2] if len(args) > 2 else kwargs.get("top_k_weights", kwargs.get("routing_weights"))
                 if len(args) == 4:
@@ -136,7 +152,9 @@ def record(kind, out_dir):
                 order = idx.argsort(-1)
                 out[f"layer{l}.ffn.idx"] = torch.gather(idx, 1, order).numpy().astype(np.int32)
                 out[f"layer{l}.ffn.w"] = torch.gather(w, 1, order).detach().float().numpy().astype(np.float32)
-                save(f"layer{l}.ffn.routed", out_tensor(res))
+                # LatentMoE's experts work in the latent size; their sum is then the block's output less the shared expert's.
+                if isinstance(getattr(block, "fc2_latent_proj", torch.nn.Identity()), torch.nn.Identity):
+                    save(f"layer{l}.ffn.routed", out_tensor(res))
             hooks.append(experts.register_forward_hook(fused, with_kwargs=True))
         if fam.record == "deepseek" or kind == "deepseek_v3":
             def gate(mod, args, res, l=l):
@@ -157,12 +175,15 @@ def record(kind, out_dir):
         h.remove()
 
     for l in range(len(layers)):
+        if out.pop(f"_beside{l}", False):
+            out[f"layer{l}.ffn.routed"] = out[f"layer{l}.ffn.y"].copy()
+            out[f"layer{l}.ffn.y"] = (out[f"layer{l}.ffn.y"] + out[f"layer{l}.ffn.shared"]).astype(np.float32)
         picks = out.pop(f"_picks{l}", None)
         if picks is not None:
             idx = np.array([sorted(picks[(l, t)]) for t in range(TOKENS)], dtype=np.int32)
             out[f"layer{l}.ffn.idx"] = idx
         gate = out.pop(f"_sgate{l}", None)
-        if f"layer{l}.ffn.routed" not in out and f"layer{l}.ffn.dense" not in out:
+        if f"layer{l}.ffn.y" in out and f"layer{l}.ffn.routed" not in out and f"layer{l}.ffn.dense" not in out:
             routed = out[f"layer{l}.ffn.y"].copy()
             if f"layer{l}.ffn.shared" in out:
                 s = out[f"layer{l}.ffn.shared"]

@@ -633,6 +633,97 @@ def undo_granite(g, cfg, name, x):
     return undo_llama(g, cfg, name, x)
 
 
+def undo_mamba2(g, l, rest):
+    """Mamba-2's A, which the converter stored as minus its exponential, and its dt bias; None for other names."""
+    if rest == "A_log":
+        return torch.log(-g(f"blk.{l}.ssm_a"))
+    if rest == "dt_bias":
+        return g(f"blk.{l}.ssm_dt.bias")
+    return None
+
+
+# TASK-50: Nemotron-H's names in each layer (a norm and one mixer), as the converter writes them.
+NEMOTRON_NAMES = {
+    "norm.weight": "attn_norm.weight", "mixer.in_proj.weight": "ssm_in.weight", "mixer.conv1d.weight": "ssm_conv1d.weight",
+    "mixer.conv1d.bias": "ssm_conv1d.bias", "mixer.D": "ssm_d", "mixer.norm.weight": "ssm_norm.weight",
+    "mixer.out_proj.weight": "ssm_out.weight", "mixer.q_proj.weight": "attn_q.weight", "mixer.k_proj.weight": "attn_k.weight",
+    "mixer.v_proj.weight": "attn_v.weight", "mixer.o_proj.weight": "attn_output.weight", "mixer.up_proj.weight": "ffn_up.weight",
+    "mixer.down_proj.weight": "ffn_down.weight", "mixer.gate.weight": "ffn_gate_inp.weight",
+    "mixer.gate.e_score_correction_bias": "exp_probs_b.bias", "mixer.shared_experts.up_proj.weight": "ffn_up_shexp.weight",
+    "mixer.shared_experts.down_proj.weight": "ffn_down_shexp.weight", "mixer.fc1_latent_proj.weight": "ffn_latent_down.weight",
+    "mixer.fc2_latent_proj.weight": "ffn_latent_up.weight",
+}
+
+
+def undo_nemotron(g, cfg, name, x):
+    m = re.match(r"model\.layers\.(\d+)\.(.+)$", name)
+    if m is None:
+        top = {"model.embeddings.weight": "token_embd.weight", "model.norm_f.weight": "output_norm.weight", "lm_head.weight": "output.weight"}
+        return g(top[name]) if name in top and top[name] in g else x
+    l, rest = m.groups()
+    a = undo_mamba2(g, l, rest.removeprefix("mixer."))
+    if a is not None:
+        return a
+    gname = f"blk.{l}.{NEMOTRON_NAMES[rest]}" if rest in NEMOTRON_NAMES else None
+    if gname in g:
+        x = g(gname)
+        # Bolt's NVFP4 Mamba projections carry one scale each, which llama.cpp applies to their outputs.
+        scale = gname.removesuffix(".weight") + ".scale"
+        if scale in g:
+            x = x * g(scale).reshape(())
+    # The converter permutes queries and keys as Llama's, though Nemotron-H's attention has no rope.
+    return undo_llama(g, cfg, name, x)
+
+
+def experts_nemotron(g, cfg, l, part, e):
+    """Nemotron's experts have no gate: an up and a down projection each."""
+    return g.expert(f"blk.{l}.ffn_{part.removesuffix('_proj')}_exps.weight", e)
+
+
+def puzzle_cfg(d):
+    """Bolt's puzzle config as transformers 5.23's nemotron_h: one config for the model, whose
+    MoE sizes are the largest layer's, and `block_configs` for each layer's own."""
+    blocks = d["block_configs"]
+    skip = ("block_configs", "mtp_block_configs", "blockwise_members", "auto_map", "quantization_config", "architectures",
+            "time_step_limit", "model_type", "mtp_layers_block_type", "num_local_experts", "num_experts")
+    base = {k: v for k, v in d.items() if k not in skip}
+    base["layers_block_type"] = [b["block_type"] for b in blocks]
+    moe = [b for b in blocks if b["block_type"] == "moe"]
+    base.update({k: max(b[k] for b in moe) for k in ("n_routed_experts", "moe_intermediate_size", "num_experts_per_tok")})
+    cfg = AutoConfig.for_model("nemotron_h", **base)
+    cfg.dtype = torch.float32
+    cfg.block_configs = blocks
+    return cfg
+
+
+def puzzle_model(cfg):
+    """transformers' NemotronHForCausalLM with each MoE layer rebuilt from its own block config, as NVIDIA's puzzle class does."""
+    import copy
+
+    model = transformers.NemotronHForCausalLM(cfg)
+    for l, b in enumerate(cfg.block_configs):
+        if b["block_type"] == "moe":
+            own = copy.deepcopy(cfg)
+            for k, v in b.items():
+                if k != "block_type":
+                    setattr(own, k, v)
+            model.model.layers[l] = type(model.model.layers[l])(own, layer_idx=l)
+    return model
+
+
+def undo_granite_hybrid(g, cfg, name, x):
+    """Granite 4's Mamba-2 layers, then Granite MoE's experts; its shared expert's [gate; up] the converter split."""
+    m = re.match(r"model\.layers\.(\d+)\.(.+)$", name)
+    if m:
+        l, rest = m.groups()
+        a = undo_mamba2(g, l, rest.removeprefix("mamba."))
+        if a is not None:
+            return a
+        if rest == "shared_mlp.input_linear.weight":
+            return torch.cat([g(f"blk.{l}.ffn_gate_shexp.weight"), g(f"blk.{l}.ffn_up_shexp.weight")])
+    return undo_granite(g, cfg, name, x)
+
+
 class LazyDbrxGlu(torch.nn.Module):
     """DBRX's experts' weights ([experts x hidden, d_model] each, w2 transposed), dequantized per expert on use."""
 
@@ -721,6 +812,9 @@ def record_nocache(model, cfg, prompts, gen):
     return out, gap
 
 
+MAMBA_TINY = dict(mamba_num_heads=8, mamba_head_dim=16, ssm_state_size=16, n_groups=2, chunk_size=4)
+
+
 class Family:
     """What one model family needs beyond the generic loader. `undo(g, cfg, name, x)` turns the GGUF
     tensor tensor_mapping found (x, or None) into the Hugging Face one; `experts(g, cfg, l, part, e)`
@@ -807,6 +901,28 @@ FAMILIES = {
                            tiny=dict(num_key_value_heads=4, n_routed_experts=16, num_experts_per_tok=3, n_group=4, topk_group=2,
                                      kv_lora_rank=32, qk_nope_head_dim=32, qk_rope_head_dim=8, v_head_dim=24,
                                      index_n_heads=16, index_head_dim=16, index_topk=4, first_k_dense_replace=1)),
+    # TASK-50: Mamba-2 hybrids. A chunk of 4 positions, so the prompts cross chunks in transformers' scan.
+    "nemotron_h": Family("5.23.0", undo=undo_nemotron, keep=list(range(6)),
+                         tiny=dict(MAMBA_TINY, hybrid_override_pattern="M-M*M-", head_dim=16, attention_head_dim=16),
+                         record=choice_gate_bias),
+    "nemotron_h_moe": Family("5.23.0", undo=undo_nemotron, experts=experts_nemotron, record=choice_gate_bias, tiny_bias=True,
+                             keep=list(range(6)), tiny=dict(MAMBA_TINY, hybrid_override_pattern="ME*EME", routed_scaling_factor=2.5,
+                                                            moe_shared_expert_intermediate_size=64)),
+    # Bolt: its MoE layers differ in expert count and width, as the real ones do, and run on a latent of 32.
+    # Its config's hidden_act (relu2, which mlp_hidden_act also gives) fails the converter's check for Granite's SiLU.
+    "nemotron_h_puzzle": Family("5.23.0", config=puzzle_cfg, model=puzzle_model, undo=undo_nemotron, experts=experts_nemotron,
+                                record=choice_gate_bias, tiny_bias=True, keep=list(range(6)),
+                                tiny=dict(MAMBA_TINY, moe_latent_size=32, moe_shared_expert_intermediate_size=64, n_routed_experts=12, hidden_act=None,
+                                          block_configs=[dict(block_type="mamba"),
+                                                         dict(block_type="moe", moe_intermediate_size=32, n_routed_experts=8, num_experts_per_tok=3),
+                                                         dict(block_type="attention"),
+                                                         dict(block_type="moe", moe_intermediate_size=48, n_routed_experts=12, num_experts_per_tok=3),
+                                                         dict(block_type="mamba"),
+                                                         dict(block_type="moe", moe_intermediate_size=40, n_routed_experts=10, num_experts_per_tok=3)])),
+    # One Mamba group, as Granite 4 has: transformers' PyTorch path normalizes over the whole width, llama.cpp per group.
+    "granitemoehybrid": Family(undo=undo_granite_hybrid, record="olmoe", keep=[0, 5, 6],
+                               tiny=dict(mamba_n_heads=8, mamba_d_head=16, mamba_d_state=16, mamba_n_groups=1, mamba_chunk_size=4,
+                                         shared_intermediate_size=64)),
 }
 
 
@@ -822,6 +938,9 @@ def glm_text_cfg(d):
 def family_config(d):
     """The family and transformers config for a config.json's contents (a whole one or its text part)."""
     kind = d.get("model_type", "").removesuffix("_text")
+    if kind == "nemotron_h":
+        # One model_type for dense, MoE and puzzle models, told apart as the converter does.
+        kind = "nemotron_h_puzzle" if "block_configs" in d else "nemotron_h_moe" if "num_experts_per_tok" in d else kind
     fam = FAMILIES.get(kind)
     if fam is None:
         fam = Family()
@@ -918,14 +1037,21 @@ def build_gguf(paths, config):
     return model.eval(), cfg, fam
 
 
+def ffn_of(layer):
+    """A layer's feed-forward block: its mlp, or Nemotron-H's mixer (TASK-50), which is one of four kinds."""
+    return getattr(layer, "mlp", None) or layer.mixer
+
+
 def record_gate(model, cfg, prompts, gen, choice):
     """Goldens for transformers 5 families whose mlp.gate returns (logits, weights, choices): each layer's
     output, each sparse layer's choices, and the smallest gap in the family's choice scores."""
     layers = model.model.layers
-    sparse = [l for l in range(cfg.num_hidden_layers) if hasattr(layers[l].mlp, "gate")]
-    gate = layers[sparse[0]].mlp.gate  # Hunyuan's config gives top-k per layer, its gate one number
-    k = gate.top_k
-    out = {"config": torch.tensor([len(prompts), cfg.num_hidden_layers, gate.num_experts, k,
+    moe = {l: ffn_of(layers[l]) for l in range(cfg.num_hidden_layers)}
+    sparse = [l for l in moe if hasattr(moe[l], "gate")]
+    # Hunyuan's config gives top-k per layer, its gate one number; Bolt's layers differ in expert count.
+    k = moe[sparse[0]].gate.top_k if sparse else 0
+    experts = max((moe[l].gate.num_experts for l in sparse), default=0)
+    out = {"config": torch.tensor([len(prompts), cfg.num_hidden_layers, experts, k,
                                    cfg.hidden_size, cfg.vocab_size], dtype=torch.int32)}
     seen = {"on": False}
     gaps = []
@@ -936,7 +1062,7 @@ def record_gate(model, cfg, prompts, gen, choice):
 
     def on_gate(l):
         def hook(mod, args, res):
-            mlp = layers[l].mlp
+            mlp = moe[l]
             if seen["on"]:
                 seen[("idx", l)] = res[2].clone()
                 seen["gap"] = min(seen.get("gap", float("inf")), gap_of(res[0], mlp, slice(None)))
@@ -954,7 +1080,7 @@ def record_gate(model, cfg, prompts, gen, choice):
                 seen[("hidden", l)] = (res[0] if isinstance(res, tuple) else res)[0].clone()
         return hook
 
-    hooks = [layers[l].mlp.gate.register_forward_hook(on_gate(l)) for l in sparse]
+    hooks = [moe[l].gate.register_forward_hook(on_gate(l)) for l in sparse]
     hooks += [layers[l].register_forward_hook(on_layer(l)) for l in range(cfg.num_hidden_layers)]
     with torch.no_grad():
         for p, ids in enumerate(prompts):
@@ -975,9 +1101,10 @@ def record_gate(model, cfg, prompts, gen, choice):
                 seen["gen"] = False
                 out[f"prompt{p}.gen_tokens"] = g.sequences[0, len(ids):].to(torch.int32).contiguous()
                 out[f"prompt{p}.gen_logits"] = torch.cat([x.float() for x in g.logits]).contiguous()
-                if len(gaps) != gen:
+                if sparse and len(gaps) != gen:
                     sys.exit(f"recorded {len(gaps)} router gaps for {gen} generated steps")
-                out[f"prompt{p}.gen_gaps"] = torch.tensor(gaps, dtype=torch.float32)
+                if sparse:
+                    out[f"prompt{p}.gen_gaps"] = torch.tensor(gaps, dtype=torch.float32)
     for h in hooks:
         h.remove()
     return out, seen.get("gap", float("inf"))
@@ -1030,8 +1157,9 @@ def shrink(d, fam, extra=None):
     """The real config with tiny sizes, keeping `fam.keep` of its layers (or the first two) and so its layer mix."""
     d = json.loads(json.dumps(d))
     text = d.get("text_config", d)
-    count = "num_hidden_layers" if "num_hidden_layers" in text else "n_layers"  # DBRX's name
-    n = text[count]
+    count = "n_layers" if "n_layers" in text else "num_hidden_layers"  # DBRX's name
+    # Bolt's config gives its layer count only as the length of its layer list.
+    n = text[count] if count in text else len(text["layers_block_type"])
     keep = fam.keep or list(range(n))[:2]
     def layers(c):
         for key, v in list(c.items()):
@@ -1104,12 +1232,30 @@ def tiny_vocab(self):
 
 pick = conv.get_model_class
 
+def per_layer_experts(inner):
+    # TASK-50: a puzzle model's MoE layers each have their own expert count; the converter merges by one.
+    def modify(self, data, name, bid):
+        blocks = self.hparams.get("block_configs") or []
+        own = blocks[bid].get("n_routed_experts") if bid is not None and bid < len(blocks) else None
+        if own is None:
+            yield from inner(self, data, name, bid)
+            return
+        keep = self.hparams["n_routed_experts"]
+        self.hparams["n_routed_experts"] = own
+        try:
+            yield from inner(self, data, name, bid)
+        finally:
+            self.hparams["n_routed_experts"] = keep
+    return modify
+
 def tiny_class(*args, **kwargs):
     cls = pick(*args, **kwargs)
     # A wrapper class (Mistral 3's) hands the work to a nested class, which needs the same changes.
     for c in [cls] + [v for v in vars(cls).values() if isinstance(v, type) and hasattr(v, "set_vocab")]:
         c.set_vocab = tiny_vocab
         c.no_mtp = True  # tiny models have no multi-token prediction layers
+    if "Puzzle" in cls.__name__:
+        cls.modify_tensors = per_layer_experts(cls.modify_tensors)
     return cls
 
 conv.get_model_class = tiny_class

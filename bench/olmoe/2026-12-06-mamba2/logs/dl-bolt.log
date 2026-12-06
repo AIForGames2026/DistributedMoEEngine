@@ -1,0 +1,6 @@
+Downloading 'NVIDIA-Nemotron-3.5-Bolt-74B-A9B-24GB.gguf' to 'models/t50/bolt/.cache/huggingface/download/i2a5fA4GaU8nClvYHxvMFihqOXc=.91d63363e782c8a3d5f4be42816eba8e0d42dd2530bd07a7d0d2dc440599af75.incomplete'
+Download complete. Moving file to models/t50/bolt/NVIDIA-Nemotron-3.5-Bolt-74B-A9B-24GB.gguf
+models/t50/bolt/NVIDIA-Nemotron-3.5-Bolt-74B-A9B-24GB.gguf
+DL_EXIT=0
+NVIDIA-Nemotron-3.5-Bolt-74B-A9B-24GB.gguf: sha256 ok
+DL_ALL_DONE

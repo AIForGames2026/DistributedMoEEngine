@@ -1,5 +1,5 @@
 //! Part tests (TASK-47). Each layer's attention block (GQA with its variants, Gated DeltaNet, KDA,
-//! both MLAs), router, routed experts, shared experts and dense block of the converter tiny models
+//! both MLAs, Mamba-2), router, routed experts, shared experts and dense block of the converter tiny models
 //! runs alone on transformers' input to it and is compared with transformers' output, from
 //! tools/ref/ref_parts.py. The parts run through `step`, whose `dump` hook swaps in each part's
 //! input, so no error carries from one part to the next. parts_gpu.zig runs the same on the GPU.
@@ -110,8 +110,9 @@ pub const Model = struct {
         var p: Probe = .{ .d = d, .k = k };
         for (0..layers) |l|
         {
-            p.attn_x[l] = self.fixture("layer{d}.attn.x", l).?.f32s();
-            p.ffn_x[l] = self.fixture("layer{d}.ffn.x", l).?.f32s();
+            // A Nemotron-H layer (TASK-50) has only one of the two.
+            p.attn_x[l] = if (self.fixture("layer{d}.attn.x", l)) |t| t.f32s() else &.{};
+            p.ffn_x[l] = if (self.fixture("layer{d}.ffn.x", l)) |t| t.f32s() else &.{};
             p.par_x[l] = if (self.fixture("layer{d}.par.x", l)) |t| t.f32s() else &.{};
         }
         probe = &p;
@@ -161,13 +162,15 @@ pub const Model = struct {
         {
             for (0..self.cfg.layers) |l|
             {
-                const want_attn = self.fixture("layer{d}.attn.y", l).?.f32s();
-                try self.check(label, sc, .attention, l, o.attn[l], want_attn, tolerance.attention * slack);
+                if (self.fixture("layer{d}.attn.y", l)) |t|
+                {
+                    try self.check(label, sc, .attention, l, o.attn[l], t.f32s(), tolerance.attention * slack);
+                }
                 if (self.fixture("layer{d}.par.y", l)) |t|
                 {
                     try self.check(label, sc, .parallel, l, o.par[l], t.f32s(), tolerance.ffn * slack);
                 }
-                const want_ffn = self.fixture("layer{d}.ffn.y", l).?.f32s();
+                const want_ffn = (self.fixture("layer{d}.ffn.y", l) orelse continue).f32s();
                 if (self.fixture("layer{d}.ffn.dense", l) != null)
                 {
                     try self.check(label, sc, .dense, l, o.mlp[l], want_ffn, tolerance.ffn * slack);
@@ -376,7 +379,7 @@ pub fn report() bool
 }
 
 /// The converter tiny model of every family; parts_gpu.zig adds the GPU-shaped ones.
-pub const stems = .{ "olmoe_conv", "qwen2_moe_conv", "qwen3_moe_conv", "mixtral_conv", "deepseek_v3_conv", "gpt_oss_conv", "qwen3_5_moe_conv", "qwen4_exp_conv", "glm5_next_conv", "dots1_conv", "glm4_moe_conv", "glm4_moe_47_conv", "qwen3_next_conv", "minimax_m2_conv", "hunyuan_v1_moe_conv", "ernie4_5_moe_conv", "mistral4_conv", "bailing_moe_v2_conv", "granitemoe_conv", "dbrx_conv", "phimoe_conv", "grok-1_conv", "arctic_conv", "deepseek_v2_conv", "deepseek_v32_conv" };
+pub const stems = .{ "olmoe_conv", "qwen2_moe_conv", "qwen3_moe_conv", "mixtral_conv", "deepseek_v3_conv", "gpt_oss_conv", "qwen3_5_moe_conv", "qwen4_exp_conv", "glm5_next_conv", "dots1_conv", "glm4_moe_conv", "glm4_moe_47_conv", "qwen3_next_conv", "minimax_m2_conv", "hunyuan_v1_moe_conv", "ernie4_5_moe_conv", "mistral4_conv", "bailing_moe_v2_conv", "granitemoe_conv", "dbrx_conv", "phimoe_conv", "grok-1_conv", "arctic_conv", "deepseek_v2_conv", "deepseek_v32_conv", "nemotron_h_moe_conv", "nemotron_h_puzzle_conv", "granitemoehybrid_conv" };
 
 test "each part of every family matches transformers' module on its own inputs (tools/ref/ref_parts.py)"
 {

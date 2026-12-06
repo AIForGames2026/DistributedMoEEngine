@@ -98,13 +98,14 @@ pub const Placement = struct {
     }
 
     /// Today's split for `ranks` processes: equal contiguous ranges of expert
-    /// indexes, the same in every layer, all held in memory.
-    pub fn even(a: std.mem.Allocator, ranks: usize, layers: usize, experts: usize) !Placement
+    /// indexes, the same in every layer, all held in memory. `sizes` gives each layer's
+    /// expert count where layers differ (Bolt, TASK-50).
+    pub fn even(a: std.mem.Allocator, ranks: usize, layers: usize, experts: usize, sizes: ?[]const u32) !Placement
     {
         const p = try alloc(a, ranks, layers, experts);
         for (p.owner, 0..) |*o, k|
         {
-            o.* = @intCast((k % experts) * ranks / experts);
+            o.* = evenOwner(k % experts, if (sizes) |s| s[k / experts] else experts, experts, ranks);
         }
         return p;
     }
@@ -339,6 +340,28 @@ pub const Placement = struct {
 };
 
 /// Owners as text, one character per (layer, expert): '0' plus the rank. Share records and commands carry them.
+/// The even split's owner of `expert` in a layer of `size` experts; experts past it, or in a layer with none, by `experts`.
+fn evenOwner(expert: usize, size: usize, experts: usize, ranks: usize) u8
+{
+    const of = if (expert < size) size else experts;
+    return @intCast(expert * ranks / of);
+}
+
+/// Each layer's expert count from the bytes of its experts: those holding any.
+pub fn sizesOf(a: std.mem.Allocator, m: Model) ![]u32
+{
+    const out = try a.alloc(u32, m.layers);
+    for (out, 0..) |*s, l|
+    {
+        s.* = 0;
+        for (m.bytes[l * m.experts ..][0..m.experts]) |b|
+        {
+            s.* += @intFromBool(b > 0);
+        }
+    }
+    return out;
+}
+
 pub fn encodeOwners(a: std.mem.Allocator, owner: []const u8) ![]u8
 {
     const out = try a.alloc(u8, owner.len);
@@ -540,9 +563,11 @@ fn planOnce(a: std.mem.Allocator, m: Model, rooms: []const Room, o: Options, res
         p.tier[k] = .vram;
     }
     const owners: ?[]const u8 = if (o.owners) |w| w else if (o.policy == .equal) blk: {
+        const sizes = try sizesOf(a, m);
+        defer a.free(sizes);
         for (keys) |k|
         {
-            p.owner[k] = @intCast((k % m.experts) * rooms.len / m.experts);
+            p.owner[k] = evenOwner(k % m.experts, sizes[k / m.experts], m.experts, rooms.len);
         }
         break :blk p.owner;
     } else null;
@@ -844,7 +869,7 @@ pub fn writeUse(w: *std.Io.Writer, use: []const u64, layers: usize, experts: usi
 
 test "placements round-trip, and the older manifest still reads" {
     const a = std.testing.allocator;
-    var p = try Placement.even(a, 3, 2, 8);
+    var p = try Placement.even(a, 3, 2, 8, null);
     defer p.deinit(a);
     try std.testing.expectEqualSlices(u8, &.{ 0, 0, 0, 1, 1, 1, 2, 2 }, p.row(1));
     p.tier[9] = .nvme;

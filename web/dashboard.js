@@ -56,6 +56,11 @@ function showLogin() {
   $("login").hidden = false;
   $("app").hidden = true;
   $("settingsview").hidden = true;
+  $("searchview").hidden = true;
+  $("tabs").hidden = true;
+  $("dlbtn").hidden = true;
+  $("dlpanel").hidden = true;
+  document.body.classList.remove("searching");
   $("status").hidden = true;
   $("logout").hidden = true;
   $("settingsbtn").hidden = true;
@@ -76,6 +81,8 @@ function showApp() {
   $("status").hidden = false;
   $("logout").hidden = false;
   $("settingsbtn").hidden = false;
+  $("tabs").hidden = false;
+  $("dlbtn").hidden = false;
   if (!polling) {
     polling = setInterval(refresh, 1000);
   }
@@ -83,11 +90,25 @@ function showApp() {
   refresh();
 }
 
-// The Settings view lives at #settings, so the tray can open it directly.
+// The Settings view lives at #settings, so the tray can open it directly, and Model Search at #search.
 function showView() {
   const settings = location.hash === "#settings";
-  $("app").hidden = settings;
+  const searching = location.hash === "#search";
+  $("app").hidden = settings || searching;
   $("settingsview").hidden = !settings;
+  $("searchview").hidden = !searching;
+  document.body.classList.toggle("searching", searching);
+  for (const a of document.querySelectorAll("#tabs a")) {
+    const on = !settings && (a.hash === "#search") === searching;
+    if (on) {
+      a.setAttribute("aria-current", "page");
+    } else {
+      a.removeAttribute("aria-current");
+    }
+  }
+  if (searching && typeof openSearch === "function") {
+    openSearch();
+  }
   $("settingsbtn").textContent = settings ? "Back to the dashboard" : "Settings";
   if (settings) {
     loadSettings();
@@ -177,7 +198,7 @@ async function loadSettings() {
 }
 
 // The clipboard API needs a secure page (localhost counts); over plain HTTP elsewhere, copy through a hidden field.
-async function copyText(text, what) {
+async function copyPlain(text) {
   try {
     await navigator.clipboard.writeText(text);
   } catch (e) {
@@ -188,6 +209,10 @@ async function copyText(text, what) {
     document.execCommand("copy");
     t.remove();
   }
+}
+
+async function copyText(text, what) {
+  await copyPlain(text);
   $("copied").textContent = `Copied the ${what}. Treat it like a password.`;
 }
 
@@ -267,6 +292,9 @@ function render(s) {
   renderRebalance(s);
   fillLogsNodes(s);
   renderHandoff(s.handoff);
+  if (typeof renderSearch === "function") {
+    renderSearch(s);
+  }
 }
 
 function renderHandoff(h) {

@@ -161,6 +161,26 @@ fn formatOf(d: safetensors.DType) ?quant.Format
     };
 }
 
+/// Whether the engine runs a checkpoint of this `model_type`.
+pub fn runsType(model_type: []const u8) bool
+{
+    for (&families) |*f|
+    {
+        if (std.mem.eql(u8, f.model_type, model_type))
+        {
+            return f.tested;
+        }
+    }
+    return false;
+}
+
+/// Whether the engine reads weights quantized this way.
+pub fn readsQuant(method: []const u8, algo: []const u8) bool
+{
+    const nvfp4 = std.mem.eql(u8, method, "modelopt") and std.mem.eql(u8, algo, "NVFP4");
+    return std.mem.eql(u8, method, "fp8") or std.mem.eql(u8, method, "mxfp4") or nvfp4;
+}
+
 /// Opens the checkpoint folder `dir`, whose shards `file` holds open.
 pub fn open(gpa: std.mem.Allocator, dir: []const u8, file: mf.File) !Opened
 {
@@ -207,8 +227,7 @@ pub fn open(gpa: std.mem.Allocator, dir: []const u8, file: mf.File) !Opened
     if (cfg.object("quantization_config")) |q|
     {
         const method = q.string("quant_method") orelse "";
-        const nvfp4 = std.mem.eql(u8, method, "modelopt") and std.mem.eql(u8, q.string("quant_algo") orelse "", "NVFP4");
-        if (!(std.mem.eql(u8, method, "fp8") or std.mem.eql(u8, method, "mxfp4") or nvfp4))
+        if (!readsQuant(method, q.string("quant_algo") orelse ""))
         {
             std.debug.print("{s}: quantization {s} is not one the engine reads (fp8, mxfp4, ModelOpt NVFP4)\n", .{ dir, method });
             return error.UnsupportedModel;

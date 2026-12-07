@@ -60,6 +60,7 @@ const settings_file = @import("settings.zig");
 const share = @import("share.zig");
 const share_node = @import("share_node.zig");
 const fetch = @import("fetch.zig");
+const hub = @import("hub.zig");
 const mf = @import("model_file.zig");
 const loader = @import("loader.zig");
 const placement = @import("placement.zig");
@@ -72,6 +73,7 @@ const selfbuild = @import("selfbuild.zig");
 
 const page_html = @embedFile("dashboard.html");
 const page_js = @embedFile("dashboard.js");
+const search_js = @embedFile("search.js");
 
 const max_nodes = 32;
 const max_conns = 64;
@@ -438,6 +440,7 @@ pub fn main(gpa: std.mem.Allocator, args: []const []const u8) !void
         if (trimmed.len > 0)
         {
             hf_token = trimmed;
+            hf_token_path = token_path;
             std.debug.print("dashboard: a Hugging Face token from {s} is used for gated models\n", .{token_path});
         }
     }
@@ -1023,6 +1026,10 @@ fn handle(a: std.mem.Allocator, fd: sock.Fd) !void
     {
         return sendSimple(fd, 200, "text/javascript; charset=utf-8", page_js, "");
     }
+    if (std.mem.eql(u8, path, "/search.js") and get)
+    {
+        return sendSimple(fd, 200, "text/javascript; charset=utf-8", search_js, "");
+    }
     if (std.mem.eql(u8, path, "/health"))
     {
         return sendSimple(fd, 200, "application/json", "{\"status\":\"ok\"}", "");
@@ -1152,6 +1159,10 @@ fn handle(a: std.mem.Allocator, fd: sock.Fd) !void
     {
         return saveSettings(a, fd, body);
     }
+    if (std.mem.startsWith(u8, path, "/api/hub/"))
+    {
+        return hubRequest(a, fd, path["/api/hub/".len..], body);
+    }
     if (std.mem.eql(u8, path, "/api/shares"))
     {
         return startShare(a, fd, body);
@@ -1201,6 +1212,34 @@ fn handle(a: std.mem.Allocator, fd: sock.Fd) !void
         return sendSimple(fd, 202, "application/json", "{\"ok\":true}", "");
     }
     return apiError(fd, 404, "Not found.");
+}
+
+/// Model Search's requests (TASK-79).
+fn hubRequest(a: std.mem.Allocator, fd: sock.Fd, what: []const u8, body: []const u8) !void
+{
+    state.lock();
+    const models = opts_global.models;
+    state.unlock();
+    const answer = if (std.mem.eql(u8, what, "search"))
+        hub.search(a, body, hf_token)
+    else if (std.mem.eql(u8, what, "probe"))
+        hub.probe(a, body, hf_token)
+    else if (std.mem.eql(u8, what, "model"))
+        hub.model(a, body, hf_token)
+    else if (std.mem.eql(u8, what, "check"))
+        hub.check(a, body, engine_path, opts_global.log_dir, if (hf_token != null) hf_token_path else null)
+    else if (std.mem.eql(u8, what, "download"))
+        hub.download(a, body, models, hf_token)
+    else if (std.mem.eql(u8, what, "control"))
+        hub.control(a, body)
+    else
+        return apiError(fd, 404, "Not found.");
+    const r = answer catch |err|
+    {
+        std.debug.print("dashboard: model search: {t}\n", .{err});
+        return apiError(fd, 500, "Model search failed.");
+    };
+    return sendSimple(fd, r.status, "application/json", r.body, "");
 }
 
 /// The API key `/v1` needs right now, if any.
@@ -2593,6 +2632,8 @@ fn stateJson(a: std.mem.Allocator) ![]const u8
     try node_agent.writeTiers(a, &out, models_dir, .{});
     try out.append(a, '}');
     try selfbuild.writeJson(a, &out, false);
+    try out.appendSlice(a, ",\"downloads\":");
+    try hub.writeJson(a, &out);
     try out.print(a, ",\"managed\":{},\"api_key\":{},\"gpu_build\":{},\"gpu_default\":{},\"node_port\":{d},\"passphrase_set\":{},\"nodes\":[", .{ opts_global.settings_path != null, keyed, build_options.gpu, gpu_default, opts_global.node_port, has_pass });
     const router_log = try std.fmt.allocPrint(a, "{s}/router.log", .{opts_global.log_dir});
     state.lock();
@@ -3177,6 +3218,7 @@ const ShareRun = struct {
 
 var share_run: ?*ShareRun = null;
 var hf_token: ?[]const u8 = null;
+var hf_token_path: []const u8 = "";
 
 fn startShare(a: std.mem.Allocator, fd: sock.Fd, body: []const u8) !void
 {

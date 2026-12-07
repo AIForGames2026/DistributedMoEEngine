@@ -245,6 +245,10 @@ pub fn main(init: std.process.Init) !void {
         {
             return @import("udp_bench.zig").main(init.gpa, all.items[2..]);
         }
+        if (all.items.len >= 2 and std.mem.eql(u8, all.items[1], "hub-check"))
+        {
+            return @import("hub.zig").checkMain(all.items[2..]);
+        }
         if (all.items.len >= 2 and std.mem.eql(u8, all.items[1], "setup"))
         {
             return @import("setup.zig").main(init.gpa, all.items[2..]);

@@ -52,6 +52,8 @@ Click the tray icon to reopen the dashboard; its menu has Settings, the admin to
 4. On each, run `zig-out/bin/tfswarm node --dashboard <dashboard IP> --models ~/models --secret-file node.secret`.
 5. On the dashboard, approve each machine, tick it under Model, and press Load.
 
+To get a model, open the dashboard's Model Search tab: it lists the Hugging Face models this engine runs and downloads them.
+
 Chat on the page, or point any OpenAI-compatible client at `http://<dashboard>:8080/v1`. The dashboard uses plain HTTP, so keep it on a private network. Every option, and running it from PowerShell, is in [Building and running everything](docs/BUILDING.md).
 
 ## Documentation

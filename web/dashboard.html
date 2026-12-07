@@ -94,6 +94,96 @@ iframe { width: 100%; height: 560px; border: 1px solid var(--line); border-radiu
 main.single { grid-template-columns: minmax(0, 1fr); max-width: 760px; }
 .secrets { display: flex; flex-direction: column; gap: 10px; }
 .secret { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+#tabs { display: flex; gap: 4px; }
+#tabs a { color: var(--muted); text-decoration: none; padding: 5px 12px; border-radius: 8px; }
+#tabs a:hover { color: var(--ink); }
+#tabs a[aria-current] { color: var(--ink); background: var(--soft); font-weight: 600; }
+.dlwrap { position: relative; }
+#dlpanel { position: absolute; right: 0; top: calc(100% + 8px); width: min(420px, 92vw); max-height: 70vh; overflow: auto; background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 14px 16px; box-shadow: 0 10px 30px rgb(0 0 0 / 0.25); }
+#dlpanel h2 { font-size: 14px; margin: 0 0 8px; }
+#dlfilter { width: 100%; margin-bottom: 4px; }
+#dlpanel h3 { display: flex; justify-content: space-between; align-items: center; font-size: 13px; font-weight: 500; margin: 8px 0; }
+.dl { padding: 8px 0; border-top: 1px solid var(--line); }
+.dl progress { width: 100%; height: 6px; accent-color: var(--accent); }
+.line { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.line > :first-child { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.line .what { white-space: normal; }
+.line .fixed { flex: none; }
+.line.sub { color: var(--muted); font-size: 12px; }
+.pill { flex: none; padding: 0 8px; border-radius: 999px; border: 1px solid var(--line); font-size: 12px; color: var(--muted); white-space: nowrap; }
+.grow { flex: 1; }
+body.searching { height: 100vh; display: flex; flex-direction: column; overflow: hidden; }
+#searchview { flex: 1; min-height: 0; width: 100%; max-width: none; margin: 0; padding: 0; gap: 0; grid-template-columns: 210px minmax(280px, 400px) minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); }
+#searchview, #dlpanel { color-scheme: light dark; }
+#hubside { padding: 16px; border-right: 1px solid var(--line); overflow: auto; }
+#hubside h3 { margin: 20px 0 8px; font-size: 11px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); }
+#hubside h3:first-child { margin-top: 0; }
+#hubside label { display: flex; gap: 8px; align-items: baseline; padding: 3px 0; }
+#hubside .note { color: var(--muted); font-size: 12px; margin: 0 0 4px 22px; }
+#hubsort button { display: flex; width: 100%; justify-content: space-between; border: 0; background: none; padding: 5px 8px; text-align: left; }
+#hubsort button:hover { background: var(--soft); }
+#hubsort button[aria-pressed=true] { font-weight: 600; background: var(--soft); }
+#hubsort button[aria-pressed=true]::after { content: "\2713"; }
+#hubmid { display: flex; flex-direction: column; min-height: 0; border-right: 1px solid var(--line); background: var(--panel); }
+.hubbox { position: relative; margin: 14px 14px 8px; }
+.hubbox input { width: 100%; padding: 8px 32px 8px 12px; }
+.hubbox button { position: absolute; right: 4px; top: 50%; transform: translateY(-50%); border: 0; background: none; padding: 4px 8px; color: var(--muted); }
+.hubtop { padding: 0 14px 6px; font-weight: 600; font-size: 13px; }
+#hublist { flex: 1; min-height: 0; overflow: auto; padding: 0 8px 12px; outline-offset: -2px; }
+.hubrow { padding: 8px 10px; border-radius: 8px; cursor: pointer; }
+.hubrow:hover { background: var(--soft); }
+.hubrow.on { background: var(--accent); color: var(--accent-ink); }
+.hubrow.on .sub, .hubrow.on .pill, .hubrow.on .why { color: inherit; border-color: currentColor; }
+.hubrow.off:not(.on) b { color: var(--muted); }
+.why { color: var(--warn); font-size: 12px; }
+.hubnote { padding: 16px 10px; color: var(--muted); }
+.hubnote.error { color: var(--bad); }
+#hublist .more { width: 100%; margin-top: 8px; }
+#hubpage { overflow: auto; padding: 18px 24px 40px; min-width: 0; }
+#hubpage > * { max-width: 900px; }
+.hubhead { display: flex; gap: 10px; align-items: center; margin-bottom: 10px; }
+.hubhead h2 { font-size: 18px; margin: 0; overflow-wrap: anywhere; }
+a.button { color: var(--ink); text-decoration: none; border: 1px solid var(--line); border-radius: 8px; padding: 2px 10px; font-size: 12px; }
+.chips { display: flex; flex-wrap: wrap; gap: 8px; margin: 14px 0; }
+.chips div { display: flex; gap: 8px; border: 1px solid var(--line); border-radius: 8px; padding: 3px 10px; font-size: 12px; }
+.chips span { color: var(--muted); }
+#hubchoice { margin-bottom: 18px; position: relative; }
+#hubchoice h3 { margin: 0 0 10px; font-size: 14px; }
+#hubpick { display: flex; width: 100%; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 10px; text-align: left; }
+.opt { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.opt .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tag { flex: none; border: 1px solid var(--line); border-radius: 5px; padding: 0 6px; font-size: 11px; color: var(--muted); }
+.tag.strong { color: var(--ink); background: var(--soft); }
+.tag.best { color: var(--ok); border-color: currentColor; }
+#huboptions { position: absolute; z-index: 1; left: 16px; right: 16px; max-height: 360px; overflow: auto; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 6px; margin-top: -6px; box-shadow: 0 10px 30px rgb(0 0 0 / 0.25); }
+#huboptions .head { padding: 4px 8px; font-size: 12px; }
+#huboptions button { display: flex; width: 100%; align-items: center; gap: 8px; border: 0; background: none; padding: 6px 8px; text-align: left; }
+#huboptions button:hover { background: var(--soft); }
+#huboptions button.off .opt, #huboptions button.off .bytes { opacity: 0.5; }
+#huboptions .mark { flex: none; width: 1em; }
+#huboptions .bytes { flex: none; min-width: 72px; text-align: right; color: var(--muted); }
+.fit { font-size: 12px; border-radius: 6px; padding: 2px 8px; border: 1px solid currentColor; }
+.fit.dotonly { flex: none; width: 8px; height: 8px; padding: 0; border-radius: 50%; background: currentColor; }
+.fit.ok, .verdict.ok { color: var(--ok); }
+.fit.info { color: var(--accent); }
+.fit.warn, .verdict.warn { color: var(--warn); }
+.verdict { margin-top: 10px; font-size: 13px; color: var(--muted); }
+.verdict.ok::before { content: "\2713  "; }
+.verdict.bad { color: var(--bad); }
+.verdict.bad::before { content: "\2715  "; }
+.readme { overflow-wrap: anywhere; line-height: 1.6; }
+.readme a { color: var(--accent); }
+.readme code { background: var(--soft); border-radius: 4px; padding: 1px 4px; font-size: 12px; }
+.readme pre { max-height: none; white-space: pre; word-break: normal; overflow-x: auto; }
+.readme table { width: auto; }
+.readme blockquote { margin: 10px 0; padding: 2px 12px; border-left: 3px solid var(--line); color: var(--muted); }
+.readme hr { border: 0; border-top: 1px solid var(--line); }
+@media (max-width: 900px) {
+  body.searching { height: auto; display: block; overflow: visible; }
+  #searchview { grid-template-columns: minmax(0, 1fr); grid-template-rows: none; }
+  #hubside { border-right: 0; }
+  #hublist { max-height: 45vh; }
+}
 @media (max-width: 1000px) {
   main { grid-template-columns: minmax(0, 1fr); }
 }
@@ -102,8 +192,20 @@ main.single { grid-template-columns: minmax(0, 1fr); max-width: 760px; }
 <body>
 <header>
   <h1>TFSwarm Operator</h1>
+  <nav id="tabs" aria-label="Views" hidden><a href="#">Dashboard</a><a href="#search">Model Search</a></nav>
   <div class="status" id="status" hidden><span class="dot" id="statusdot"></span><b id="statusstate"></b><span id="statusmsg"></span></div>
   <div class="grow"></div>
+  <div class="dlwrap">
+    <button id="dlbtn" class="small" aria-expanded="false" hidden>Downloads</button>
+    <div id="dlpanel" hidden>
+      <h2>Downloads</h2>
+      <div id="dlerror" class="error"></div>
+      <input id="dlfilter" type="text" spellcheck="false" autocomplete="off" placeholder="Filter downloads..." aria-label="Filter downloads">
+      <div id="dlgoing"><h3>Ongoing</h3><div id="dllist"></div></div>
+      <div id="dlover"><h3>Completed <button id="dlclear" type="button" class="small">Clear</button></h3><div id="dldone"></div></div>
+      <div id="dlempty" class="muted">Models you download from Model Search show here.</div>
+    </div>
+  </div>
   <button id="settingsbtn" class="small" hidden>Settings</button>
   <button id="logout" class="small" hidden>Sign out</button>
 </header>
@@ -334,6 +436,37 @@ main.single { grid-template-columns: minmax(0, 1fr); max-width: 760px; }
     </div>
   </section>
 </main>
+
+<main id="searchview" hidden>
+  <div id="hubside">
+    <h3>Compatibility</h3>
+    <label><input id="hub-runs" type="checkbox"> Runs on TFSwarm</label>
+    <div class="note">Hides models it cannot run</div>
+    <h3>Format</h3>
+    <label><input id="hub-gguf" type="checkbox"> GGUF</label>
+    <label><input id="hub-safetensors" type="checkbox"> Safetensors</label>
+    <h3>Hardware</h3>
+    <label><input id="hub-fits" type="checkbox"> Fits in memory</label>
+    <div class="note" id="hubcap"></div>
+    <h3>Sort by</h3>
+    <div id="hubsort">
+      <button type="button" data-sort="match">Best Match</button>
+      <button type="button" data-sort="likes">Most Likes</button>
+      <button type="button" data-sort="downloads">Most Downloads</button>
+      <button type="button" data-sort="updated">Recently Updated</button>
+    </div>
+  </div>
+  <div id="hubmid">
+    <div class="hubbox">
+      <input id="hubquery" type="text" spellcheck="false" autocomplete="off" placeholder="Search Hugging Face by name or author..." aria-label="Search models" aria-controls="hublist">
+      <button id="hubclear" type="button" title="Clear" aria-label="Clear" hidden>&#10005;</button>
+    </div>
+    <div class="line hubtop"><span id="hubtitle" aria-live="polite">Popular models</span><button id="hubrefresh" class="small" type="button">Refresh</button></div>
+    <div id="hublist" role="listbox" tabindex="0" aria-label="Models"></div>
+  </div>
+  <div id="hubpage"></div>
+</main>
 <script src="/dashboard.js"></script>
+<script src="/search.js"></script>
 </body>
 </html>

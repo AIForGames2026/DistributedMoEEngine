@@ -1,0 +1,34 @@
+load: non-expert weights and 6048 of 12096 experts held, 95.75 GB in 20.72 s, expert CRC32C OK
+gpu: NVIDIA GB10 (compute 12.1), weights used in place (shared memory) (95.75 GB in 2.47 s)
+rdma: context 8192 tokens + 64 generated, chunks of 2048; KV cache all in memory, f32, 22528 bytes per token: 0.19 GB in memory (all of it would be 0.19 GB), GPU attention on
+rdma: prefill 2048 of 8192 positions, 69.7 s
+rdma: prefill 4096 of 8192 positions, 138.7 s
+rdma: prefill 6144 of 8192 positions, 207.7 s
+rdma: prefill time: projections 0.0 s, QK norm and rope 0.0 s, attention 11.9 s, Gated DeltaNet 22.6 s, output 3.6 s, router 2.3 s, experts 234.8 s, LM head 0.0 s
+rdma: decode time: projections 0.0 s, QK norm and rope 0.0 s, attention 1.1 s, Gated DeltaNet 2.7 s, output 0.4 s, router 0.1 s, experts 4.0 s, LM head 0.3 s
+rdma: time to first token 276.933 s (30 tokens/s prefill); decode 0.137 s per token (7.32 tokens/s) over 63 steps from position 8192; resident memory 98617 MB
+rdma: 1383087 expert calls sent to 1 peer, 1390593 run locally; payload fp8_e4m3
+rdma: heap: 358 allocations, 358 frees, peak 7240.8 MB, 0 bytes still allocated at exit (balanced)
+	Command being timed: "/home/admin/lukehinojosa/zig-out-t54/bin/tfswarm rdma-router models/glm53-flash/GLM-5.3-Flash-Q4_K-00002-of-00002.gguf --peer rdma:192.168.197.13:48125@rocep1s0f0 --gpu --tokens models/glm53-flash/repo.tokens --context 8192 --generate 64 --chunk 2048 --max-step 2048"
+	User time (seconds): 322.60
+	System time (seconds): 8.97
+	Percent of CPU this job got: 106%
+	Elapsed (wall clock) time (h:mm:ss or m:ss): 5:12.48
+	Average shared text size (kbytes): 0
+	Average unshared data size (kbytes): 0
+	Average stack size (kbytes): 0
+	Average total size (kbytes): 0
+	Maximum resident set size (kbytes): 97009644
+	Average resident set size (kbytes): 0
+	Major (requiring I/O) page faults: 0
+	Minor (reclaiming a frame) page faults: 63788341
+	Voluntary context switches: 116034
+	Involuntary context switches: 4240
+	Swaps: 0
+	File system inputs: 187010408
+	File system outputs: 40
+	Socket messages sent: 0
+	Socket messages received: 0
+	Signals delivered: 0
+	Page size (bytes): 4096
+	Exit status: 0

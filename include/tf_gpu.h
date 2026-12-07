@@ -98,6 +98,68 @@ int tf_gpu_experts(tf_gpu *g, int groups, const uint64_t *gate, const uint64_t *
                    const int *first, const int *src, const int *inv, const float *w, const float *x, int n, int k,
                    int d, int f, float *y, int fmt, int fmt_down, float limit);
 
+/* tf_gpu_experts for gpt-oss (TASK-54): each expert's gate, up and down biases (f32) at the device
+ * addresses in bias (3 x groups), and its SwiGLU clamped at `limit`. */
+int tf_gpu_experts_oai(tf_gpu *g, int groups, const uint64_t *gate, const uint64_t *up, const uint64_t *down,
+                       const uint64_t *bias, const int *first, const int *src, const int *inv, const float *w, const float *x,
+                       int n, int k, int d, int f, float *y, int fmt, int fmt_down, float limit);
+
+/* A matrix for the calls below: its device address, weight format and shape. */
+typedef struct tf_gpu_mat {
+    uint64_t dev;
+    int format, rows, cols;
+} tf_gpu_mat;
+
+/* tf_gpu_attention for any head size that is a multiple of 4 (TASK-54), with optional sinks, window
+ * and cap on scores. The device keeps a copy of the sinks, so they must not change. */
+int tf_gpu_attention_any(tf_gpu *g, const float *q, int n, int pos0, int heads, int kv_heads, int kvd, float scale,
+                         const uint64_t *tiles_k, const uint64_t *tiles_v, int tiles, float *out, int fmt, int hd,
+                         const float *sinks, int window, float cap);
+
+/* One MLA layer's attention (TASK-54) for n tokens from pos0. With ih above 0, DSA first chooses
+ * each token's positions. */
+typedef struct tf_gpu_mla_job {
+    tf_gpu_mat k_b, v_b, out;
+    uint64_t k_step, v_step; /* bytes from one head's part of k_b or v_b to the next */
+    const float *q; /* n x heads x k, the rope part already rotated */
+    float *y;
+    const float *iq, *iw; /* DSA's queries and head weights per token */
+    int *kept; /* NULL, or n x top: the pools of tokens that choose */
+    uint64_t cache, pools; /* device addresses: the layer's rows (latent, then rotated key) and DSA's pooled keys */
+    int n, pos0, heads, k, rank, row;
+    int ih, idim, top, pool;
+    float scale;
+} tf_gpu_mla_job;
+
+int tf_gpu_mla(tf_gpu *g, const tf_gpu_mla_job *job);
+
+/* One KDA layer (TASK-54) on n normalized inputs x. The device keeps copies of conv, a, dt_bias and
+ * norm; state is a device address, moved on in place. */
+typedef struct tf_gpu_kda_job {
+    tf_gpu_mat q, k, v, f_a, f_b, g_a, g_b, beta, out;
+    const float *conv, *a, *dt_bias, *norm;
+    const float *x;
+    float *y;
+    uint64_t state;
+    int n, heads, dk, taps;
+    float lower, eps;
+} tf_gpu_kda_job;
+
+int tf_gpu_kda(tf_gpu *g, const tf_gpu_kda_job *job);
+
+/* One Mamba-2 layer (TASK-54), likewise. */
+typedef struct tf_gpu_mamba_job {
+    tf_gpu_mat in, out;
+    const float *conv, *conv_b, *dt_bias, *a, *d, *norm;
+    const float *x;
+    float *y;
+    uint64_t state;
+    int n, heads, dim, ns, groups, taps;
+    float in_scale, dt_min, eps;
+} tf_gpu_mamba_job;
+
+int tf_gpu_mamba(tf_gpu *g, const tf_gpu_mamba_job *job);
+
 /* Attention kernel: 1 first, 2 wide, 3 and 4 tensor cores (64 or 128 rows), 5 decode,
  * 0 chosen by shape (default; TF_ATT_KERNEL sets it). Returns the previous choice. */
 int tf_gpu_set_attention_kernel(tf_gpu *g, int which);

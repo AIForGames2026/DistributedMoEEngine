@@ -36,11 +36,12 @@ The golden is Meituan's code on the GGUF's dequantized weights, in float32, over
 
 | Run | Prompt logits, worst | Top-1 | Expert choices same | Generated tokens same | Decode, prompt included |
 |---|---|---|---|---|---|
-| One process, GPU | 1.66e-4 | 39 of 39 | 6,552 of 6,552 | 96 of 96 | 13.2 to 14.7 tokens/s |
-| One process, CPU | 2.21e-4 | 39 of 39 | 6,552 of 6,552 | 96 of 96 | 0.4 tokens/s |
-| Split over three, GPU | 1.66e-4 | 39 of 39 | 6,552 of 6,552 | 96 of 96 | 10.5 to 12.4 tokens/s |
+| One process, GPU | 1.66e-4 | 39 of 39 | 6,552 of 6,552 | 96 of 96 | 15.6 to 16.9 tokens/s |
+| One process, CPU | 2.21e-4 | 39 of 39 | 6,552 of 6,552 | 96 of 96 | 2.6 tokens/s |
+| Split over three, GPU | 1.66e-4 | 39 of 39 | 6,552 of 6,552 | 96 of 96 | 15.0 to 16.7 tokens/s |
 
 - **Generated tokens' logits:** worst 1.80e-3.
+- **Speeds corrected Dec 7 (TASK-54):** the speeds first given here were lower (0.4 tokens/s on the CPU), because that build had no `-Doptimize=ReleaseFast`. These are from a release build of the same commit (`../2026-12-07-gpu-kernels/logs/redo.txt`). The logs kept here are the first ones; their accuracy results are unchanged.
 - **Zero-compute experts** are 939 of the 6,552 choices (14%).
 - **The n-gram reset** is exercised: the first prompt's generated text holds end-of-text tokens.
 - **Near-ties:** the smallest gap between the last chosen expert and the next is 1.0e-8. No choice differs.
@@ -73,7 +74,7 @@ The golden is Meituan's code on the GGUF's dequantized weights, in float32, over
 
 - **Tokenizer:** 535 of 535 texts identical, with intact round trips (`logs/tok-lite.log`).
 - **Chat template:** 140 of 140 prompts match transformers 4.57, token ids included (`logs/chattemplate-4.57.log`).
-- **Live chat:** the scripted three-turn chat on `gx10-02`'s GPU, at 6.7 to 12.7 tokens/s, with coherent replies (`logs/chat-lite.txt`). The second and third turns reuse part of the prompt.
+- **Live chat:** the scripted three-turn chat on `gx10-02`'s GPU, at 17.4 to 17.8 tokens/s, with coherent replies (`logs/chat-lite.txt`). The second and third turns reuse part of the prompt.
 
 ## Same results for existing families
 
@@ -83,7 +84,7 @@ The golden is Meituan's code on the GGUF's dequantized weights, in float32, over
 
 - **MiniMax-M1 and LongCat-Flash themselves** are too large for one Spark. MiniMax's tokenizer is not added.
 - **Long context:** checked at the golden prompts' lengths and the chat's.
-- **The GPU:** lightning attention and MLA run on the CPU, with their matrix products on the GPU (TASK-54).
+- **The GPU:** lightning attention and MLA run on the CPU, with their matrix products on the GPU. TASK-54 has since moved MLA to the GPU.
 
 ## Tests
 

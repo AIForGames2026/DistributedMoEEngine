@@ -1,0 +1,17 @@
+load: non-expert weights and 256 of 256 experts held, 27.52 GB in 5.93 s, expert CRC32C OK
+gpu: NVIDIA GB10 (compute 12.1), weights used in place (shared memory) (27.52 GB in 0.71 s)
+local: prompt 0 (5 tokens, 149 ms): logits max err 8.99e-5 (last 5 positions), top-1 5/5, hidden max err 4.58e-4, experts chosen 160/160 same (100.000%), QSA blocks 0/0 same (100.000%) ok
+local: prompt 1 (22 tokens, 379 ms): logits max err 1.70e-4 (last 22 positions), top-1 22/22, hidden max err 1.46e-3, experts chosen 704/704 same (100.000%), QSA blocks 0/0 same (100.000%) ok
+local: prompt 2 (17 tokens, 315 ms): logits max err 2.37e-4 (last 17 positions), top-1 17/17, hidden max err 1.33e-3, experts chosen 544/544 same (100.000%), QSA blocks 0/0 same (100.000%) ok
+local: PASS: Jamba logits within 1e-2 of the PyTorch reference (worst 2.37e-4), every top-1 token identical
+local: generate prompt 0: 32 tokens in 2.14 s (14.9 tokens/s, prompt included)
+local:   tokens: 7754 62959 1808 5571 1836 10244 1865 13270 62959 1808 5571 1836 1808 3846 4282 1865 6313 62959 1808 5571 1836 1946 3846 4282 1865 6313 62959 1808 5571 1836 1946 3846
+local:   same as transformers' generate(): 32/32 tokens, logits max err 1.65e-4 at step 9 ok
+local: generate prompt 1: 32 tokens in 2.39 s (13.4 tokens/s, prompt included)
+local:   tokens: 62934 1554 2534 3068 1847 1554 2534 3068 1847 1554 2534 3068 1847 1554 2534 3068 1847 1554 2534 3068 1847 1554 2534 3068 1847 1554 2534 3068 1847 1554 2534 3068
+local:   same as transformers' generate(): 32/32 tokens, logits max err 1.83e-4 at step 18 ok
+local: generate prompt 2: 32 tokens in 2.37 s (13.5 tokens/s, prompt included)
+local:   tokens: 2074 1986 7722 1895 1831 1808 2809 62959 1554 62959 518 62959 518 62959 518 62959 1554 62959 1554 62959 1554 62959 1554 62959 1554 62959 1554 62959 1554 62959 1554 62959
+local:   same as transformers' generate(): 32/32 tokens, logits max err 3.93e-4 at step 18 ok
+local: PASS: generated tokens match transformers' generate(), logits within 1e-2 where held to it
+local: heap: 483 allocations, 483 frees, peak 143.8 MB, 0 bytes still allocated at exit (balanced)

@@ -1,0 +1,34 @@
+jamba-local-gpu: local: PASS: Jamba logits within 1e-2 of the PyTorch reference (worst 2.37e-4), every top-1 token identical local: PASS: generated tokens match transformers' generate(), logits within 1e-2 where held to it 
+jamba-local-cpu: local: PASS: Jamba logits within 1e-2 of the PyTorch reference (worst 2.92e-4), every top-1 token identical local: PASS: generated tokens match transformers' generate(), logits within 1e-2 where held to it 
+jamba-shm3-gpu: shm: PASS: Jamba logits within 1e-2 of the PyTorch reference (worst 2.37e-4), every top-1 token identical shm: PASS: generated tokens match transformers' generate(), logits within 1e-2 where held to it 
+CHECK_DONE
+chat-jamba exit 0
+lite-local-gpu: local: PASS: LongCat-Flash-Lite logits within 1e-2 of the PyTorch reference (worst 1.66e-4), every top-1 token identical local: PASS: generated tokens match transformers' generate(), logits within 1e-2 where held to it 
+lite-local-cpu: local: PASS: LongCat-Flash-Lite logits within 1e-2 of the PyTorch reference (worst 2.21e-4), every top-1 token identical local: PASS: generated tokens match transformers' generate(), logits within 1e-2 where held to it 
+lite-shm3-gpu: shm: PASS: LongCat-Flash-Lite logits within 1e-2 of the PyTorch reference (worst 1.66e-4), every top-1 token identical shm: PASS: generated tokens match transformers' generate(), logits within 1e-2 where held to it 
+CHECK_DONE
+chat-lite exit 0
+final/redo52/chat-jamba.server.log:local: request 1: 28 prompt tokens (0 reused), 102 generated in 7.09 s, first token 424 ms, 15.1 tokens/s decoding, finish stop
+final/redo52/chat-jamba.server.log:local: request 2: 153 prompt tokens (0 reused), 95 generated in 7.49 s, first token 1238 ms, 15.0 tokens/s decoding, finish stop
+final/redo52/chat-jamba.server.log:local: request 3: 265 prompt tokens (0 reused), 40 generated in 4.31 s, first token 1722 ms, 15.1 tokens/s decoding, finish stop
+final/redo52/jamba-local-cpu.log:local: generate prompt 0: 32 tokens in 13.81 s (2.3 tokens/s, prompt included)
+final/redo52/jamba-local-cpu.log:local: generate prompt 1: 32 tokens in 15.15 s (2.1 tokens/s, prompt included)
+final/redo52/jamba-local-cpu.log:local: generate prompt 2: 32 tokens in 14.74 s (2.2 tokens/s, prompt included)
+final/redo52/jamba-local-gpu.log:local: generate prompt 0: 32 tokens in 2.18 s (14.7 tokens/s, prompt included)
+final/redo52/jamba-local-gpu.log:local: generate prompt 1: 32 tokens in 2.41 s (13.3 tokens/s, prompt included)
+final/redo52/jamba-local-gpu.log:local: generate prompt 2: 32 tokens in 2.39 s (13.4 tokens/s, prompt included)
+final/redo52/jamba-shm3-gpu.log:shm: generate prompt 0: 32 tokens in 2.21 s (14.5 tokens/s, prompt included)
+final/redo52/jamba-shm3-gpu.log:shm: generate prompt 1: 32 tokens in 2.47 s (12.9 tokens/s, prompt included)
+final/redo52/jamba-shm3-gpu.log:shm: generate prompt 2: 32 tokens in 2.40 s (13.3 tokens/s, prompt included)
+final/redo53/chat-lite.server.log:local: request 1: 27 prompt tokens (0 reused), 93 generated in 5.58 s, first token 344 ms, 17.6 tokens/s decoding, finish stop
+final/redo53/chat-lite.server.log:local: request 2: 140 prompt tokens (18 reused), 78 generated in 5.19 s, first token 767 ms, 17.4 tokens/s decoding, finish stop
+final/redo53/chat-lite.server.log:local: request 3: 231 prompt tokens (131 reused), 51 generated in 3.52 s, first token 706 ms, 17.8 tokens/s decoding, finish stop
+final/redo53/lite-local-cpu.log:local: generate prompt 0: 32 tokens in 12.46 s (2.6 tokens/s, prompt included)
+final/redo53/lite-local-cpu.log:local: generate prompt 1: 32 tokens in 12.41 s (2.6 tokens/s, prompt included)
+final/redo53/lite-local-cpu.log:local: generate prompt 2: 32 tokens in 12.53 s (2.6 tokens/s, prompt included)
+final/redo53/lite-local-gpu.log:local: generate prompt 0: 32 tokens in 1.90 s (16.9 tokens/s, prompt included)
+final/redo53/lite-local-gpu.log:local: generate prompt 1: 32 tokens in 2.05 s (15.6 tokens/s, prompt included)
+final/redo53/lite-local-gpu.log:local: generate prompt 2: 32 tokens in 2.02 s (15.9 tokens/s, prompt included)
+final/redo53/lite-shm3-gpu.log:shm: generate prompt 0: 32 tokens in 1.92 s (16.7 tokens/s, prompt included)
+final/redo53/lite-shm3-gpu.log:shm: generate prompt 1: 32 tokens in 2.13 s (15.0 tokens/s, prompt included)
+final/redo53/lite-shm3-gpu.log:shm: generate prompt 2: 32 tokens in 2.10 s (15.3 tokens/s, prompt included)

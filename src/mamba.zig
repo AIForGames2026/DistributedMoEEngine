@@ -1,5 +1,5 @@
 //! Mamba-2 (TASK-50), the state-space mixer of Nemotron-H and Granite 4, and Mamba-1 (TASK-52), Jamba's,
-//! on the CPU, written from transformers' mixers. The state sits in the recurrent-state slots the Gated DeltaNet uses.
+//! written from transformers' mixers. The state sits in the recurrent-state slots the Gated DeltaNet uses.
 const std = @import("std");
 const olmoe = @import("olmoe.zig");
 const pool = @import("pool.zig");
@@ -78,12 +78,21 @@ fn convAt(cfg: Config) usize
 }
 
 /// Runs one Mamba layer on `n` tokens of `x`, moving `state` on, and writes its output to `out`.
-pub fn run(b: *const Buffers, cfg: Config, w: Weights, state: []f32, x: []const f32, n: usize, out: []f32, scratch: []f32) void
+/// On a GPU that can read the state at `state_dev`, a Mamba-2 layer runs there.
+pub fn run(b: *const Buffers, cfg: Config, w: Weights, state: []f32, state_dev: u64, x: []const f32, n: usize, out: []f32, scratch: []f32) void
 {
     if (cfg.mamba_dt_rank != 0)
     {
         run1(b, cfg, w, state, x, n, out, scratch);
         return;
+    }
+    if (olmoe.gpu_mamba) |onGpu|
+    {
+        if (state_dev != 0 and onGpu(.{ .cfg = cfg, .w = w, .state_dev = state_dev, .x = x, .n = n, .out = out }))
+        {
+            scale(out[0 .. n * cfg.d_model], w.out_scale);
+            return;
+        }
     }
     const inner = cfg.mambaInner();
     const cd = cfg.convDim();

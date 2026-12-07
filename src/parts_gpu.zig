@@ -12,51 +12,52 @@ pub const tolerance_vs_cpu = 1e-4;
 /// The GPU against transformers: parts.tolerance times this.
 pub const slack = 5;
 
-/// The kernels a model's parts must reach; matmuls always.
-const Need = struct { attention: bool = false, qsa: bool = false, delta_rule: bool = false, experts: bool = true };
+/// The kernels a model's parts must reach; matmuls always. `any` is attention for any head size (TASK-54).
+const Need = struct { attention: bool = false, qsa: bool = false, delta_rule: bool = false, experts: bool = true, any: bool = false, mla: bool = false, dsa: bool = false, kda: bool = false, mamba: bool = false, oai: bool = false };
 
-/// The GPU-shaped models (tools/ref/ref_hf.py --tiny --gpu) first, then every family's tiny model,
-/// whose heads the attention kernels do not take but whose matmuls and experts run there.
+/// The GPU-shaped models (tools/ref/ref_hf.py --tiny --gpu), whose heads fit the tuned attention
+/// kernels, then every family's tiny model, whose attention takes the kernels for any head size.
 const models = .{
     .{ "qwen3_moe_gpu", Need{ .attention = true } },
     .{ "qwen3_5_moe_gpu", Need{ .attention = true, .delta_rule = true } },
     .{ "qwen4_exp_gpu", Need{ .qsa = true, .delta_rule = true } },
     .{ "qwen3_next_gpu", Need{ .attention = true, .delta_rule = true } },
     .{ "llama4_gpu", Need{ .attention = true } },
-    .{ "olmoe_conv", Need{} },
-    .{ "qwen2_moe_conv", Need{} },
-    .{ "qwen3_moe_conv", Need{} },
-    .{ "mixtral_conv", Need{} },
-    .{ "deepseek_v3_conv", Need{} },
-    .{ "gpt_oss_conv", Need{ .experts = false } },
-    .{ "qwen3_5_moe_conv", Need{} },
+    .{ "glm5_next_gpu", Need{ .mla = true, .dsa = true, .kda = true } },
+    .{ "olmoe_conv", Need{ .any = true } },
+    .{ "qwen2_moe_conv", Need{ .any = true } },
+    .{ "qwen3_moe_conv", Need{ .any = true } },
+    .{ "mixtral_conv", Need{ .any = true } },
+    .{ "deepseek_v3_conv", Need{ .mla = true } },
+    .{ "gpt_oss_conv", Need{ .any = true, .oai = true } },
+    .{ "qwen3_5_moe_conv", Need{ .any = true } },
     .{ "qwen4_exp_conv", Need{} },
-    .{ "glm5_next_conv", Need{} },
-    .{ "dots1_conv", Need{} },
-    .{ "glm4_moe_conv", Need{} },
-    .{ "glm4_moe_47_conv", Need{} },
-    .{ "qwen3_next_conv", Need{} },
-    .{ "minimax_m2_conv", Need{} },
-    .{ "hunyuan_v1_moe_conv", Need{} },
-    .{ "ernie4_5_moe_conv", Need{} },
-    .{ "mistral4_conv", Need{} },
-    .{ "bailing_moe_v2_conv", Need{} },
-    .{ "granitemoe_conv", Need{} },
-    .{ "dbrx_conv", Need{} },
-    .{ "phimoe_conv", Need{} },
-    .{ "grok-1_conv", Need{ .experts = false } },
-    .{ "arctic_conv", Need{} },
-    .{ "deepseek_v2_conv", Need{} },
-    .{ "deepseek_v32_conv", Need{} },
-    .{ "nemotron_h_moe_conv", Need{} },
+    .{ "glm5_next_conv", Need{ .mla = true, .dsa = true } },
+    .{ "dots1_conv", Need{ .any = true } },
+    .{ "glm4_moe_conv", Need{ .any = true } },
+    .{ "glm4_moe_47_conv", Need{ .any = true } },
+    .{ "qwen3_next_conv", Need{ .any = true } },
+    .{ "minimax_m2_conv", Need{ .any = true } },
+    .{ "hunyuan_v1_moe_conv", Need{ .attention = true } },
+    .{ "ernie4_5_moe_conv", Need{ .any = true } },
+    .{ "mistral4_conv", Need{ .mla = true } },
+    .{ "bailing_moe_v2_conv", Need{ .any = true } },
+    .{ "granitemoe_conv", Need{ .any = true } },
+    .{ "dbrx_conv", Need{ .any = true } },
+    .{ "phimoe_conv", Need{ .any = true } },
+    .{ "grok-1_conv", Need{ .experts = false, .any = true } },
+    .{ "arctic_conv", Need{ .any = true } },
+    .{ "deepseek_v2_conv", Need{ .mla = true } },
+    .{ "deepseek_v32_conv", Need{ .mla = true, .dsa = true } },
+    .{ "nemotron_h_moe_conv", Need{ .any = true, .mamba = true } },
     // Its experts' widths are not multiples of 32, which the GPU's kernels need.
-    .{ "nemotron_h_puzzle_conv", Need{ .experts = false } },
-    .{ "granitemoehybrid_conv", Need{} },
-    .{ "llama4_conv", Need{} },
-    .{ "jamba_conv", Need{} },
-    .{ "longcat_flash_conv", Need{} },
-    .{ "longcat_flash_ngram_conv", Need{} },
-    .{ "minimax_m1_conv", Need{} },
+    .{ "nemotron_h_puzzle_conv", Need{ .experts = false, .any = true, .mamba = true } },
+    .{ "granitemoehybrid_conv", Need{ .any = true, .mamba = true } },
+    .{ "llama4_conv", Need{ .any = true } },
+    .{ "jamba_conv", Need{ .any = true } },
+    .{ "longcat_flash_conv", Need{ .mla = true } },
+    .{ "longcat_flash_ngram_conv", Need{ .mla = true } },
+    .{ "minimax_m1_conv", Need{ .any = true } },
 };
 
 const Hooks = struct {
@@ -66,6 +67,9 @@ const Hooks = struct {
     attention: @TypeOf(olmoe.gpu_attention),
     delta_rule: @TypeOf(olmoe.gpu_delta_rule),
     qsa: @TypeOf(olmoe.gpu_qsa),
+    mla: @TypeOf(olmoe.gpu_mla),
+    kda: @TypeOf(olmoe.gpu_kda),
+    mamba: @TypeOf(olmoe.gpu_mamba),
     register: @TypeOf(olmoe.gpu_register),
     unregister: @TypeOf(olmoe.gpu_unregister),
     adopt: @TypeOf(olmoe.gpu_adopt),
@@ -79,6 +83,9 @@ const Hooks = struct {
             .attention = olmoe.gpu_attention,
             .delta_rule = olmoe.gpu_delta_rule,
             .qsa = olmoe.gpu_qsa,
+            .mla = olmoe.gpu_mla,
+            .kda = olmoe.gpu_kda,
+            .mamba = olmoe.gpu_mamba,
             .register = olmoe.gpu_register,
             .unregister = olmoe.gpu_unregister,
             .adopt = olmoe.gpu_adopt,
@@ -89,6 +96,9 @@ const Hooks = struct {
         olmoe.gpu_attention = null;
         olmoe.gpu_delta_rule = null;
         olmoe.gpu_qsa = null;
+        olmoe.gpu_mla = null;
+        olmoe.gpu_kda = null;
+        olmoe.gpu_mamba = null;
         olmoe.gpu_register = null;
         olmoe.gpu_unregister = null;
         olmoe.gpu_adopt = null;
@@ -103,6 +113,9 @@ const Hooks = struct {
         olmoe.gpu_attention = h.attention;
         olmoe.gpu_delta_rule = h.delta_rule;
         olmoe.gpu_qsa = h.qsa;
+        olmoe.gpu_mla = h.mla;
+        olmoe.gpu_kda = h.kda;
+        olmoe.gpu_mamba = h.mamba;
         olmoe.gpu_register = h.register;
         olmoe.gpu_unregister = h.unregister;
         olmoe.gpu_adopt = h.adopt;
@@ -130,9 +143,11 @@ fn checkModel(comptime stem: []const u8, need: Need) !void
     const ran = gpu.ran;
     const second = try model.run(gpa, a);
 
-    std.debug.print("parts-gpu: {s}: kernels ran {d} matmuls, {d} fused, {d} expert groups, {d} attention, {d} QSA, {d} delta rule\n", .{ stem, ran.matmul, ran.matmuls, ran.experts, ran.attention, ran.qsa, ran.delta_rule });
+    std.debug.print("parts-gpu: {s}: kernels ran {d} matmuls, {d} fused, {d} expert groups, {d} attention, {d} QSA, {d} delta rule, {d} any-size attention, {d} MLA ({d} choosing), {d} KDA, {d} Mamba-2, {d} biased expert groups\n", .{ stem, ran.matmul, ran.matmuls, ran.experts, ran.attention, ran.qsa, ran.delta_rule, ran.attention_any, ran.mla, ran.dsa, ran.kda, ran.mamba, ran.experts_oai });
     const missing = (ran.matmul + ran.matmuls == 0) or (need.experts and ran.experts == 0) or (need.attention and ran.attention == 0) or
-        (need.qsa and ran.qsa == 0) or (need.delta_rule and ran.delta_rule == 0);
+        (need.qsa and ran.qsa == 0) or (need.delta_rule and ran.delta_rule == 0) or
+        (need.any and ran.attention_any == 0) or (need.mla and ran.mla == 0) or (need.dsa and ran.dsa == 0) or
+        (need.kda and ran.kda == 0) or (need.mamba and ran.mamba == 0) or (need.oai and ran.experts_oai == 0);
     if (missing)
     {
         std.debug.print("parts-gpu: {s}: a part that has a kernel ran on the CPU\n", .{stem});

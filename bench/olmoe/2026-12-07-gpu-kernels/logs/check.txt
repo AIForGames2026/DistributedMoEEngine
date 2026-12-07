@@ -1,0 +1,12 @@
+moonlight: exit 0 local: PASS: DeepSeek V3 logits within 1e-2 of the PyTorch reference (worst 6.24e-4), every top-1 token identical|local: PASS: generated tokens match transformers' generate(), logits within 1e-2 where held to it|
+gptoss: exit 0 local: PASS: gpt-oss logits within 1e-2 of the PyTorch reference (worst 1.27e-4), every top-1 token identical|local: PASS: generated tokens match transformers' generate(), logits within 1e-2 where held to it|
+gptoss-cache: exit 0 local: PASS: gpt-oss logits within 1e-2 of the PyTorch reference (worst 1.27e-4), every top-1 token identical|local: PASS: generated tokens match transformers' generate(), logits within 1e-2 where held to it|
+gptoss-cache-cpu: exit 0 local: PASS: gpt-oss logits within 1e-2 of the PyTorch reference (worst 1.22e-4), every top-1 token identical|local: PASS: generated tokens match transformers' generate(), logits within 1e-2 where held to it|
+v2lite: exit 0 local: PASS: DeepSeek V2 logits within 1e-2 of the PyTorch reference (worst 1.96e-4), every top-1 token identical|local: PASS: generated tokens match transformers' generate(), logits within 1e-2 where held to it|
+granite4h: exit 0 local: PASS: Granite 4 logits within 1e-2 of the PyTorch reference (worst 7.82e-5), every top-1 token identical|local: PASS: generated tokens match transformers' generate(), logits within 1e-2 where held to it|
+granite31: exit 0 local: PASS: Granite MoE logits within 1e-2 of the PyTorch reference (worst 7.20e-5), every top-1 token identical|local: PASS: generated tokens match transformers' generate(), logits within 1e-2 where held to it|
+phi35: exit 0 local: PASS: Phi-3.5-MoE logits within 1e-2 of the PyTorch reference (worst 8.77e-5), every top-1 token identical|local: PASS: generated tokens match transformers' generate(), logits within 1e-2 where held to it|
+bolt: exit 0 local: PASS: Nemotron-H logits within 1e-2 of the PyTorch reference (worst 2.48e-4), every top-1 token identical|local: PASS: generated tokens match transformers' generate(), logits within 1e-2 where held to it|
+lite: exit 0 local: PASS: LongCat-Flash-Lite logits within 1e-2 of the PyTorch reference (worst 1.87e-4), every top-1 token identical|local: PASS: generated tokens match transformers' generate(), logits within 1e-2 where held to it|
+jamba: exit 0 local: PASS: Jamba logits within 1e-2 of the PyTorch reference (worst 2.37e-4), every top-1 token identical|local: PASS: generated tokens match transformers' generate(), logits within 1e-2 where held to it|
+CHECK_DONE

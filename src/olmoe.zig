@@ -562,6 +562,60 @@ pub const QsaJob = struct {
     kept: []i32,
 };
 
+/// Set with a GPU (TASK-54): one MLA layer's attention there, from its queries to its output, or false.
+pub var gpu_mla: ?*const fn (job: MlaJob) bool = null;
+/// Set with a GPU (TASK-54): a whole KDA or Mamba-2 layer there, moving its state on, or false.
+pub var gpu_kda: ?*const fn (job: KdaJob) bool = null;
+pub var gpu_mamba: ?*const fn (job: MambaJob) bool = null;
+
+/// One MLA layer's attention for `n` tokens from `pos0`: rotated queries over the layer's cached rows.
+/// With DSA, `kept` (or empty) takes the pools of the tokens that choose.
+pub const MlaJob = struct {
+    k_b: Mat,
+    v_b: Mat,
+    out: Mat,
+    q: []const f32,
+    y: []f32,
+    n: usize,
+    pos0: usize,
+    heads: usize,
+    k: usize,
+    rank: usize,
+    row: usize,
+    scale: f32,
+    cache_dev: u64,
+    dsa: ?Dsa = null,
+
+    pub const Dsa = struct {
+        iq: []const f32,
+        iw: []const f32,
+        heads: usize,
+        dim: usize,
+        top: usize,
+        pool: usize,
+        pools_dev: u64,
+        kept: []i32,
+    };
+};
+
+pub const KdaJob = struct {
+    cfg: Config,
+    w: glm53.Kda,
+    state_dev: u64,
+    x: []const f32,
+    n: usize,
+    out: []f32,
+};
+
+pub const MambaJob = struct {
+    cfg: Config,
+    w: mamba.Weights,
+    state_dev: u64,
+    x: []const f32,
+    n: usize,
+    out: []f32,
+};
+
 /// Time spent in each part of `step`, summed over every call (TASK-12).
 pub const Profile = struct {
     projections: u64 = 0,
@@ -607,6 +661,10 @@ pub const AttentionJob = struct {
     format: KvFormat = .f32,
     /// Values per head: `head_dim`, or 256 for Qwen3.5 (TASK-29).
     hd: usize = head_dim,
+    /// Each head's sink logit, or empty; a sliding window and a cap on scores, 0 for none (TASK-54).
+    sinks: []const f32 = &.{},
+    window: usize = 0,
+    softcap: f32 = 0,
 
     pub const tile_positions = 32;
     pub const head_dim = 128;
@@ -614,7 +672,7 @@ pub const AttentionJob = struct {
     /// Head sizes the GPU kernels handle.
     pub fn gpuHeadDim(hd: usize) bool
     {
-        return hd == head_dim or hd == 256;
+        return hd % 4 == 0;
     }
 
     /// How many blocks share the tiles: enough to fill the GPU when there
@@ -1499,10 +1557,12 @@ pub const Expert = struct {
         }
     }
 
-    /// Whether the GPU's expert kernels can run it: no biases or gpt-oss activation, and a gate.
-    pub fn plain(self: Expert) bool
+    /// Whether the GPU's expert kernels can run it: no GELU, and biases only with gpt-oss's SwiGLU.
+    pub fn onGpu(self: Expert) bool
     {
-        return self.gate_b.len == 0 and self.down_b.len == 0 and !swiglu_oai and !expert_gelu;
+        const biased = self.gate_b.len > 0 and self.up_b.len > 0 and self.down_b.len > 0;
+        const plain = self.gate_b.len == 0 and self.up_b.len == 0 and self.down_b.len == 0;
+        return !expert_gelu and if (swiglu_oai) biased else plain;
     }
 
     /// Nemotron-H's experts (TASK-50): an up and a down projection with a squared ReLU between.
@@ -2489,6 +2549,8 @@ pub const KvCache = struct {
     qsa_dim: usize = 0,
     /// Device address of `qsa` when a GPU reads it in place, else 0.
     dev_qsa: u64 = 0,
+    /// The same for `dsa`.
+    dev_dsa: u64 = 0,
     /// DSA (TASK-32), per MLA layer: each position's indexer key and pooling gate, then each
     /// complete pool's key, `dsa_floats` apiece.
     dsa: []f32 = &.{},
@@ -2572,6 +2634,10 @@ pub const KvCache = struct {
             {
                 self.dev_qsa = reg(std.mem.sliceAsBytes(self.qsa)) orelse 0;
             }
+            if (self.dsa.len > 0 and gpu_mla != null)
+            {
+                self.dev_dsa = reg(std.mem.sliceAsBytes(self.dsa)) orelse 0;
+            }
         }
     }
 
@@ -2586,6 +2652,10 @@ pub const KvCache = struct {
             if (self.dev_qsa != 0)
             {
                 un(std.mem.sliceAsBytes(self.qsa));
+            }
+            if (self.dev_dsa != 0)
+            {
+                un(std.mem.sliceAsBytes(self.dsa));
             }
         }
         big_allocator.free(self.state);
@@ -2635,9 +2705,14 @@ pub const KvCache = struct {
         errdefer self.freeExtras();
         if (gpu_register) |reg|
         {
-            if (AttentionJob.gpuHeadDim(cfg.head_dim) and v.len > 0)
+            if (AttentionJob.gpuHeadDim(cfg.head_dim) and k.len > 0)
             {
-                if (reg(k)) |dk|
+                if (v.len == 0)
+                {
+                    // MLA reads only its latents.
+                    self.dev_k = if (gpu_mla != null) reg(k) orelse 0 else 0;
+                }
+                else if (reg(k)) |dk|
                 {
                     if (reg(v)) |dv|
                     {
@@ -2668,7 +2743,10 @@ pub const KvCache = struct {
             if (gpu_unregister) |un|
             {
                 un(self.k);
-                un(self.v);
+                if (self.dev_v != 0)
+                {
+                    un(self.v);
+                }
             }
         }
         freePages(self.k);
@@ -2736,6 +2814,22 @@ pub const KvCache = struct {
     pub fn dsaPools(self: KvCache, layer: usize) []f32
     {
         return self.dsa[layer * self.dsa_floats + 2 * self.cap * self.dsa_dim ..][0 .. self.cap / self.dsa_pool * self.dsa_dim];
+    }
+
+    /// Device addresses of an MLA layer's rows, its indexer keys and its pools' keys, or 0 without a GPU.
+    pub fn rowsDev(self: KvCache, layer: usize) u64
+    {
+        return if (self.dev_k == 0) 0 else self.dev_k + layer * self.layer_bytes[0];
+    }
+
+    pub fn dsaKeysDev(self: KvCache, layer: usize) u64
+    {
+        return if (self.dev_dsa == 0) 0 else self.dev_dsa + layer * self.dsa_floats * @sizeOf(f32);
+    }
+
+    pub fn dsaPoolsDev(self: KvCache, layer: usize) u64
+    {
+        return if (self.dev_dsa == 0) 0 else self.dsaKeysDev(layer) + 2 * self.cap * self.dsa_dim * @sizeOf(f32);
     }
 
     /// The state of the `index`-th Gated DeltaNet layer.
@@ -3060,7 +3154,8 @@ pub fn step(gpa: std.mem.Allocator, w: *const Weights, moe: Moe, cache: *KvCache
             }
             if (l.mamba) |mw|
             {
-                mamba.run(&mamba_bufs, cfg, mw, cache.recurrentState(cfg.recurrentIndex(li)), x, n, tmp, scratch);
+                const ri = cfg.recurrentIndex(li);
+                mamba.run(&mamba_bufs, cfg, mw, cache.recurrentState(ri), cache.recurrentStateDev(ri), x, n, tmp, scratch);
                 Profile.lap(&profile.recurrent, &pt);
             }
             else if (l.lightning) |lw|
@@ -3076,7 +3171,8 @@ pub fn step(gpa: std.mem.Allocator, w: *const Weights, moe: Moe, cache: *KvCache
             }
             else if (l.kda) |kw|
             {
-                glm53.kda(&glm_bufs.?, cfg, kw, cache.recurrentState(cfg.recurrentIndex(li)), x, n, tmp, scratch);
+                const ri = cfg.recurrentIndex(li);
+                glm53.kda(&glm_bufs.?, cfg, kw, cache.recurrentState(ri), cache.recurrentStateDev(ri), x, n, tmp, scratch);
                 Profile.lap(&profile.recurrent, &pt);
             }
             else if (l.mla_dsa) |mw|
@@ -3556,8 +3652,6 @@ const Attention = struct {
             @memset(kept, -1);
         }
         Profile.lap(&profile.qk_rope, pt);
-        // Sinks, windows and capped scores run on the CPU only.
-        const plain_softmax = cfg.attn_softcap == 0 and if (l.extras) |ex| ex.sinks.len == 0 and ex.window == 0 else true;
         var on_gpu = false;
         if (sparse)
         {
@@ -3603,7 +3697,7 @@ const Attention = struct {
             on_gpu = true; // `att` is done, so the dense loops below are skipped
 
         }
-        else if (gpu_attention != null and plain_softmax and chunk % AttentionJob.tile_positions == 0 and (cache.dev_k != 0 or cache.tier != null))
+        else if (gpu_attention != null and chunk % AttentionJob.tile_positions == 0 and (cache.dev_k != 0 or cache.tier != null))
         {
             if (cache.tier) |tr|
             {
@@ -3637,6 +3731,9 @@ const Attention = struct {
                     .out = att[t0 * qd ..][0 .. m * qd],
                     .format = cache.format,
                     .hd = cfg.head_dim,
+                    .sinks = if (l.extras) |ex| ex.sinks else &.{},
+                    .window = if (l.extras) |ex| ex.window else 0,
+                    .softcap = cfg.attn_softcap,
                 });
                 t0 = t1;
             }

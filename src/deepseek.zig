@@ -405,11 +405,39 @@ pub fn mla(b: *const Buffers, cfg: Config, w: Mla, rope: *const olmoe.Rope, cs: 
         for (0..heads) |hh|
         {
             const qh = q[(t * heads + hh) * cfg.mla_k ..][0..cfg.mla_k];
-            @memcpy(b.nope[(t * heads + hh) * nope ..][0..nope], qh[0..nope]);
             rope.applyAt(qh[nope..][0..r], 1, r, cs[t * half ..][0..half], sn[t * half ..][0..half]);
         }
     }
     cache.store(li, pos0, n, rows, &.{});
+    if (w.ix) |ix|
+    {
+        index(b, cfg, ix, rope, cs, sn, cache, li, x, n, pos0, scratch);
+    }
+    if (olmoe.gpu_mla) |run|
+    {
+        if (cfg.attn_temp != 0)
+        {
+            for (0..n) |t|
+            {
+                scale(q[t * heads * cfg.mla_k ..][0 .. heads * cfg.mla_k], cfg.queryScale(pos0 + t));
+            }
+        }
+        const dsa: ?olmoe.MlaJob.Dsa = if (w.ix != null) .{ .iq = b.iq, .iw = b.iw, .heads = cfg.dsa_heads, .dim = cfg.dsa_dim, .top = cfg.dsaTop(), .pool = cfg.dsa_pool, .pools_dev = cache.dsaKeysDev(li), .kept = kept } else null;
+        if (run(.{ .k_b = w.k_b, .v_b = w.v_b, .out = w.out, .q = q, .y = out, .n = n, .pos0 = pos0, .heads = heads, .k = cfg.mla_k, .rank = kvr, .row = row, .scale = cfg.attn_scale, .cache_dev = cache.rowsDev(li), .dsa = dsa }))
+        {
+            return;
+        }
+    }
+    const scaled = cfg.attn_temp != 0 and olmoe.gpu_mla != null;
+    if (w.ix != null)
+    {
+        // With pools of one token, the pools are the keys themselves.
+        pool.parallelFor(glm53.tokenThreads(n), n, glm53.Choose{ .cfg = cfg, .iq = b.iq, .iw = b.iw, .pools = cache.dsaKeys(li), .pos0 = pos0, .pos = b.pos, .count = b.count, .kept = kept }, glm53.Choose.run);
+    }
+    for (0..n * heads) |i|
+    {
+        @memcpy(b.nope[i * nope ..][0..nope], q[i * cfg.mla_k ..][0..nope]);
+    }
     // Each head's query against the latent: its key projection folded into the query.
     glm53.perHead(w.k_b, heads, kvr, b.nope, n, b.absorbed, b.gather, b.gather_out, scratch);
     for (0..n * heads) |i|
@@ -418,7 +446,7 @@ pub fn mla(b: *const Buffers, cfg: Config, w: Mla, rope: *const olmoe.Rope, cs: 
         @memcpy(dst[0..kvr], b.absorbed[i * kvr ..][0..kvr]);
         @memcpy(dst[kvr..][0..r], q[i * cfg.mla_k + nope ..][0..r]);
     }
-    if (cfg.attn_temp != 0)
+    if (cfg.attn_temp != 0 and !scaled)
     {
         for (0..n) |t|
         {
@@ -428,10 +456,6 @@ pub fn mla(b: *const Buffers, cfg: Config, w: Mla, rope: *const olmoe.Rope, cs: 
                 v.* *= s;
             }
         }
-    }
-    if (w.ix) |ix|
-    {
-        index(b, cfg, ix, rope, cs, sn, cache, li, x, n, pos0, kept, scratch);
     }
     const groups = heads / headGroup(heads);
     pool.parallelFor(olmoe.cpuThreads(), n * groups, Attend{ .cfg = cfg, .q = b.qfull, .rows = cache.keysF32(li), .pos0 = pos0, .lsum = b.lsum, .pos = b.pos, .count = b.count }, Attend.run);
@@ -448,10 +472,10 @@ fn scale(v: []f32, s: f32) void
     }
 }
 
-/// DeepSeek V3.2's indexer on `n` tokens: their keys go into the cache's layer `li`, and each
-/// token's chosen positions into `b.pos` and `b.count`. The indexer rotates the first rope
+/// DeepSeek V3.2's indexer on `n` tokens: their keys go into the cache's layer `li`, and their
+/// queries and head weights into `b.iq` and `b.iw`. The indexer rotates the first rope
 /// dimensions of each head as two halves, where MLA rotates adjacent pairs.
-fn index(b: *const Buffers, cfg: Config, ix: Indexer, rope: *const olmoe.Rope, cs: []const f32, sn: []const f32, cache: *olmoe.KvCache, li: usize, x: []const f32, n: usize, pos0: usize, kept: []i32, scratch: []f32) void
+fn index(b: *const Buffers, cfg: Config, ix: Indexer, rope: *const olmoe.Rope, cs: []const f32, sn: []const f32, cache: *olmoe.KvCache, li: usize, x: []const f32, n: usize, pos0: usize, scratch: []f32) void
 {
     const dim = cfg.dsa_dim;
     const ih = cfg.dsa_heads;
@@ -471,8 +495,6 @@ fn index(b: *const Buffers, cfg: Config, ix: Indexer, rope: *const olmoe.Rope, c
     }
     const keys = cache.dsaKeys(li);
     @memcpy(keys[pos0 * dim ..][0 .. n * dim], ik);
-    // With pools of one token, the pools are the keys themselves.
-    pool.parallelFor(glm53.tokenThreads(n), n, glm53.Choose{ .cfg = cfg, .iq = b.iq, .iw = b.iw, .pools = keys, .pos0 = pos0, .pos = b.pos, .count = b.count, .kept = kept }, glm53.Choose.run);
 }
 
 /// Heads that attend together, reading each cached row once: up to 8.

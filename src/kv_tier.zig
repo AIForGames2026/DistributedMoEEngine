@@ -89,7 +89,7 @@ pub const TierCache = struct {
     {
         if (!olmoe.AttentionJob.gpuHeadDim(cfg.head_dim) or olmoe.gpu_register == null or olmoe.gpu_attention == null)
         {
-            std.debug.print("kv offload: needs GPU attention (--gpu) and 128- or 256-wide heads\n", .{});
+            std.debug.print("kv offload: needs GPU attention (--gpu)\n", .{});
             return error.OffloadNeedsGpu;
         }
         const pages = std.heap.page_allocator;

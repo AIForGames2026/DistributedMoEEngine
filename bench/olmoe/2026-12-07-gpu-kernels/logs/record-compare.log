@@ -1,0 +1,56 @@
+tiny-olmoe-cpu: local: PASS: all 16 generated tokens and their logits match /home/admin/lukehinojosa/bench-t48/base/tiny-olmoe-cpu.bin bit for bit 
+tiny-olmoe-gpu: local: FAIL: generated tokens match (16 of 16 the same before the first difference), logits differ (by up to 1.61e-6 through it) compared with /home/admin/lukehinojosa/bench-t48/base/tiny-olmoe-gpu.bin error: CompareFailed 
+tiny-olmoe-shm3: shm: FAIL: generated tokens match (16 of 16 the same before the first difference), logits differ (by up to 1.61e-6 through it) compared with /home/admin/lukehinojosa/bench-t48/base/tiny-olmoe-shm3.bin error: CompareFailed 
+tiny-olmoe-ahead: local: FAIL: generated tokens match (16 of 16 the same before the first difference), logits differ (by up to 1.61e-6 through it) compared with /home/admin/lukehinojosa/bench-t48/base/tiny-olmoe-gpu.bin error: CompareFailed 
+tiny-qwen3-cpu: local: PASS: all 16 generated tokens and their logits match /home/admin/lukehinojosa/bench-t48/base/tiny-qwen3-cpu.bin bit for bit 
+tiny-qwen3-gpu: local: FAIL: generated tokens match (16 of 16 the same before the first difference), logits differ (by up to 1.67e-6 through it) compared with /home/admin/lukehinojosa/bench-t48/base/tiny-qwen3-gpu.bin error: CompareFailed 
+tiny-qwen3-shm3: shm: FAIL: generated tokens match (16 of 16 the same before the first difference), logits differ (by up to 1.67e-6 through it) compared with /home/admin/lukehinojosa/bench-t48/base/tiny-qwen3-shm3.bin error: CompareFailed 
+tiny-qwen3-ahead: local: FAIL: generated tokens match (16 of 16 the same before the first difference), logits differ (by up to 1.67e-6 through it) compared with /home/admin/lukehinojosa/bench-t48/base/tiny-qwen3-gpu.bin error: CompareFailed 
+tiny-qwen35-cpu: local: PASS: all 16 generated tokens and their logits match /home/admin/lukehinojosa/bench-t48/base/tiny-qwen35-cpu.bin bit for bit 
+tiny-qwen35-gpu: local: FAIL: generated tokens match (16 of 16 the same before the first difference), logits differ (by up to 8.94e-7 through it) compared with /home/admin/lukehinojosa/bench-t48/base/tiny-qwen35-gpu.bin error: CompareFailed 
+tiny-qwen35-shm3: shm: FAIL: generated tokens match (16 of 16 the same before the first difference), logits differ (by up to 8.94e-7 through it) compared with /home/admin/lukehinojosa/bench-t48/base/tiny-qwen35-shm3.bin error: CompareFailed 
+tiny-qwen35-ahead: local: FAIL: generated tokens match (16 of 16 the same before the first difference), logits differ (by up to 8.94e-7 through it) compared with /home/admin/lukehinojosa/bench-t48/base/tiny-qwen35-gpu.bin error: CompareFailed 
+tiny-qwen38-cpu: local: PASS: all 16 generated tokens and their logits match /home/admin/lukehinojosa/bench-t48/base/tiny-qwen38-cpu.bin bit for bit 
+tiny-qwen38-gpu: local: PASS: all 16 generated tokens and their logits match /home/admin/lukehinojosa/bench-t48/base/tiny-qwen38-gpu.bin bit for bit 
+tiny-qwen38-shm3: shm: PASS: all 16 generated tokens and their logits match /home/admin/lukehinojosa/bench-t48/base/tiny-qwen38-shm3.bin bit for bit 
+tiny-qwen38-ahead: local: PASS: all 16 generated tokens and their logits match /home/admin/lukehinojosa/bench-t48/base/tiny-qwen38-gpu.bin bit for bit 
+tiny-glm53-cpu: local: PASS: all 16 generated tokens and their logits match /home/admin/lukehinojosa/bench-t48/base/tiny-glm53-cpu.bin bit for bit 
+tiny-glm53-gpu: local: FAIL: generated tokens match (16 of 16 the same before the first difference), logits differ (by up to 2.03e-6 through it) compared with /home/admin/lukehinojosa/bench-t48/base/tiny-glm53-gpu.bin error: CompareFailed 
+tiny-glm53-shm3: shm: FAIL: generated tokens match (16 of 16 the same before the first difference), logits differ (by up to 2.03e-6 through it) compared with /home/admin/lukehinojosa/bench-t48/base/tiny-glm53-shm3.bin error: CompareFailed 
+tiny-glm53-ahead: local: FAIL: generated tokens match (16 of 16 the same before the first difference), logits differ (by up to 2.03e-6 through it) compared with /home/admin/lukehinojosa/bench-t48/base/tiny-glm53-gpu.bin error: CompareFailed 
+tiny-mixtral-cpu: local: PASS: all 16 generated tokens and their logits match /home/admin/lukehinojosa/bench-t48/base/tiny-mixtral-cpu.bin bit for bit 
+tiny-mixtral-gpu: local: FAIL: generated tokens match (16 of 16 the same before the first difference), logits differ (by up to 1.55e-6 through it) compared with /home/admin/lukehinojosa/bench-t48/base/tiny-mixtral-gpu.bin error: CompareFailed 
+tiny-mixtral-shm3: shm: FAIL: generated tokens match (16 of 16 the same before the first difference), logits differ (by up to 1.55e-6 through it) compared with /home/admin/lukehinojosa/bench-t48/base/tiny-mixtral-shm3.bin error: CompareFailed 
+tiny-mixtral-ahead: local: FAIL: generated tokens match (16 of 16 the same before the first difference), logits differ (by up to 1.55e-6 through it) compared with /home/admin/lukehinojosa/bench-t48/base/tiny-mixtral-gpu.bin error: CompareFailed 
+tiny-deepseek-cpu: local: PASS: all 16 generated tokens and their logits match /home/admin/lukehinojosa/bench-t48/base/tiny-deepseek-cpu.bin bit for bit 
+tiny-deepseek-gpu: local: FAIL: generated tokens match (16 of 16 the same before the first difference), logits differ (by up to 1.97e-6 through it) compared with /home/admin/lukehinojosa/bench-t48/base/tiny-deepseek-gpu.bin error: CompareFailed 
+tiny-deepseek-shm3: shm: FAIL: generated tokens match (16 of 16 the same before the first difference), logits differ (by up to 1.97e-6 through it) compared with /home/admin/lukehinojosa/bench-t48/base/tiny-deepseek-shm3.bin error: CompareFailed 
+tiny-deepseek-ahead: local: FAIL: generated tokens match (16 of 16 the same before the first difference), logits differ (by up to 1.97e-6 through it) compared with /home/admin/lukehinojosa/bench-t48/base/tiny-deepseek-gpu.bin error: CompareFailed 
+tiny-gptoss-cpu: local: PASS: all 16 generated tokens and their logits match /home/admin/lukehinojosa/bench-t48/base/tiny-gptoss-cpu.bin bit for bit 
+tiny-gptoss-gpu: local: FAIL: generated tokens match (16 of 16 the same before the first difference), logits differ (by up to 2.74e-6 through it) compared with /home/admin/lukehinojosa/bench-t48/base/tiny-gptoss-gpu.bin error: CompareFailed 
+tiny-gptoss-shm3: shm: FAIL: generated tokens match (16 of 16 the same before the first difference), logits differ (by up to 2.62e-6 through it) compared with /home/admin/lukehinojosa/bench-t48/base/tiny-gptoss-shm3.bin error: CompareFailed 
+tiny-gptoss-ahead: local: FAIL: generated tokens match (16 of 16 the same before the first difference), logits differ (by up to 2.74e-6 through it) compared with /home/admin/lukehinojosa/bench-t48/base/tiny-gptoss-gpu.bin error: CompareFailed 
+olmoe-cpu: local: PASS: all 24 generated tokens and their logits match /home/admin/lukehinojosa/bench-t48/base/olmoe-cpu.bin bit for bit 
+olmoe-gpu: local: PASS: all 24 generated tokens and their logits match /home/admin/lukehinojosa/bench-t48/base/olmoe-gpu.bin bit for bit 
+olmoe-shm3: shm: PASS: all 24 generated tokens and their logits match /home/admin/lukehinojosa/bench-t48/base/olmoe-shm3.bin bit for bit 
+olmoe-ahead: local: PASS: all 24 generated tokens and their logits match /home/admin/lukehinojosa/bench-t48/base/olmoe-gpu.bin bit for bit 
+qwen3-cpu: local: PASS: all 24 generated tokens and their logits match /home/admin/lukehinojosa/bench-t48/base/qwen3-cpu.bin bit for bit 
+qwen3-gpu: local: PASS: all 24 generated tokens and their logits match /home/admin/lukehinojosa/bench-t48/base/qwen3-gpu.bin bit for bit 
+qwen3-shm3: shm: PASS: all 24 generated tokens and their logits match /home/admin/lukehinojosa/bench-t48/base/qwen3-shm3.bin bit for bit 
+qwen3-ahead: local: PASS: all 24 generated tokens and their logits match /home/admin/lukehinojosa/bench-t48/base/qwen3-gpu.bin bit for bit 
+qwen36-cpu: local: PASS: all 24 generated tokens and their logits match /home/admin/lukehinojosa/bench-t48/base/qwen36-cpu.bin bit for bit 
+qwen36-gpu: local: PASS: all 24 generated tokens and their logits match /home/admin/lukehinojosa/bench-t48/base/qwen36-gpu.bin bit for bit 
+qwen36-shm3: shm: PASS: all 24 generated tokens and their logits match /home/admin/lukehinojosa/bench-t48/base/qwen36-shm3.bin bit for bit 
+qwen36-ahead: local: PASS: all 24 generated tokens and their logits match /home/admin/lukehinojosa/bench-t48/base/qwen36-gpu.bin bit for bit 
+mixtral-cpu: local: PASS: all 24 generated tokens and their logits match /home/admin/lukehinojosa/bench-t48/base/mixtral-cpu.bin bit for bit 
+mixtral-gpu: local: PASS: all 24 generated tokens and their logits match /home/admin/lukehinojosa/bench-t48/base/mixtral-gpu.bin bit for bit 
+mixtral-shm3: shm: PASS: all 24 generated tokens and their logits match /home/admin/lukehinojosa/bench-t48/base/mixtral-shm3.bin bit for bit 
+mixtral-ahead: local: PASS: all 24 generated tokens and their logits match /home/admin/lukehinojosa/bench-t48/base/mixtral-gpu.bin bit for bit 
+moonlight-cpu: local: PASS: all 24 generated tokens and their logits match /home/admin/lukehinojosa/bench-t48/base/moonlight-cpu.bin bit for bit 
+moonlight-gpu: local: FAIL: generated tokens match (24 of 24 the same before the first difference), logits differ (by up to 9.35e-5 through it) compared with /home/admin/lukehinojosa/bench-t48/base/moonlight-gpu.bin error: CompareFailed 
+moonlight-shm3: shm: FAIL: generated tokens match (24 of 24 the same before the first difference), logits differ (by up to 9.35e-5 through it) compared with /home/admin/lukehinojosa/bench-t48/base/moonlight-shm3.bin error: CompareFailed 
+moonlight-ahead: local: FAIL: generated tokens match (24 of 24 the same before the first difference), logits differ (by up to 9.35e-5 through it) compared with /home/admin/lukehinojosa/bench-t48/base/moonlight-gpu.bin error: CompareFailed 
+gptoss-cpu: local: PASS: all 24 generated tokens and their logits match /home/admin/lukehinojosa/bench-t48/base/gptoss-cpu.bin bit for bit 
+gptoss-gpu: local: FAIL: generated tokens match (24 of 24 the same before the first difference), logits differ (by up to 1.05e-5 through it) compared with /home/admin/lukehinojosa/bench-t48/base/gptoss-gpu.bin error: CompareFailed 
+gptoss-shm3: shm: FAIL: generated tokens match (24 of 24 the same before the first difference), logits differ (by up to 1.00e-5 through it) compared with /home/admin/lukehinojosa/bench-t48/base/gptoss-shm3.bin error: CompareFailed 
+gptoss-ahead: local: FAIL: generated tokens match (24 of 24 the same before the first difference), logits differ (by up to 1.05e-5 through it) compared with /home/admin/lukehinojosa/bench-t48/base/gptoss-gpu.bin error: CompareFailed 

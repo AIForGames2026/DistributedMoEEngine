@@ -769,8 +769,16 @@ pub const Buffers = struct {
 };
 
 /// A KDA layer on `n` normalized inputs `x`: `out` takes its output and `state` moves on.
-pub fn kda(b: *const Buffers, cfg: Config, w: Kda, state: []f32, x: []const f32, n: usize, out: []f32, scratch: []f32) void
+/// On a GPU that can read the state at `state_dev`, the whole layer runs there.
+pub fn kda(b: *const Buffers, cfg: Config, w: Kda, state: []f32, state_dev: u64, x: []const f32, n: usize, out: []f32, scratch: []f32) void
 {
+    if (olmoe.gpu_kda) |run|
+    {
+        if (state_dev != 0 and run(.{ .cfg = cfg, .w = w, .state_dev = state_dev, .x = x, .n = n, .out = out }))
+        {
+            return;
+        }
+    }
     const inner = cfg.ssm_v_heads * cfg.ssm_dv;
     const d = cfg.d_model;
     const q = b.q[0 .. n * inner];
@@ -1085,8 +1093,6 @@ pub fn mla(b: *const Buffers, cfg: Config, w: Mla, cache: *olmoe.KvCache, ai: us
         olmoe.rmsnorm(r, w.kv_a_norm, cfg.eps, r);
     }
     cache.store(ai, pos0, n, lat, &.{});
-    // Each head's query against the latent: its key projection folded into the query.
-    perHead(w.k_b, heads, kvr, b.qh, n, b.qp, b.gather, b.gather_out, scratch);
 
     const dim = cfg.dsa_dim;
     w.iq.matmul(qa, n, b.iq[0 .. n * cfg.dsa_heads * dim], scratch);
@@ -1126,6 +1132,16 @@ pub fn mla(b: *const Buffers, cfg: Config, w: Mla, cache: *olmoe.KvCache, ai: us
             pk[ch] = acc / sum;
         }
     }
+    if (olmoe.gpu_mla) |run|
+    {
+        const scale = 1.0 / @sqrt(@as(f32, @floatFromInt(cfg.mla_k)));
+        if (run(.{ .k_b = w.k_b, .v_b = w.v_b, .out = w.out, .q = b.qh, .y = out, .n = n, .pos0 = pos0, .heads = heads, .k = cfg.mla_k, .rank = kvr, .row = kvr, .scale = scale, .cache_dev = cache.rowsDev(ai), .dsa = .{ .iq = b.iq, .iw = b.iw, .heads = cfg.dsa_heads, .dim = dim, .top = cfg.dsaTop(), .pool = p, .pools_dev = cache.dsaPoolsDev(ai), .kept = kept } }))
+        {
+            return;
+        }
+    }
+    // Each head's query against the latent: its key projection folded into the query.
+    perHead(w.k_b, heads, kvr, b.qh, n, b.qp, b.gather, b.gather_out, scratch);
     pool.parallelFor(tokenThreads(n), n, Choose{ .cfg = cfg, .iq = b.iq, .iw = b.iw, .pools = pools, .pos0 = pos0, .pos = b.pos, .count = b.count, .kept = kept }, Choose.run);
     const groups = cfg.heads / headGroup(cfg.heads);
     pool.parallelFor(olmoe.cpuThreads(), n * groups, Attend{ .cfg = cfg, .qp = b.qp, .lat = cache.keysF32(ai), .pos = b.pos, .count = b.count, .lsum = b.lsum }, Attend.run);

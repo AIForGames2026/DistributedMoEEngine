@@ -1,0 +1,19 @@
+load: non-expert weights and 0 of 768 experts held, 1.92 GB in 0.38 s, expert CRC32C OK
+gpu: NVIDIA GB10 (compute 12.1), weights used in place (shared memory) (1.92 GB in 0.09 s)
+local: expert cache: 400 slots (5.32 GB), 2 loader threads, 32 experts of layers below 1 loaded and kept in 0.36 s; cached experts run on the GPU
+local: prompt 0 (5 tokens, 963 ms): logits max err 9.44e-5 (last 5 positions), top-1 5/5, hidden max err 1.06e-1, experts chosen 480/480 same (100.000%), QSA blocks 0/0 same (100.000%) ok
+local: prompt 1 (17 tokens, 775 ms): logits max err 1.27e-4 (last 17 positions), top-1 17/17, hidden max err 1.17e-1, experts chosen 1632/1632 same (100.000%), QSA blocks 0/0 same (100.000%) ok
+local: prompt 2 (15 tokens, 1148 ms): logits max err 9.87e-5 (last 15 positions), top-1 15/15, hidden max err 1.02e-1, experts chosen 1440/1440 same (100.000%), QSA blocks 0/0 same (100.000%) ok
+local: PASS: gpt-oss logits within 1e-2 of the PyTorch reference (worst 1.27e-4), every top-1 token identical
+local: generate prompt 0: 32 tokens in 2.21 s (14.4 tokens/s, prompt included)
+local:   tokens: 12650 3692 279 62915 0 44257 261 4705 4994 328 261 26534 2193 484 8844 290 2700 81811 63 11282 316 12011 261 53556 326 1815 8844 2700 52998 73795 63 591
+local:   same as transformers' generate(): 32/32 tokens, logits max err 6.96e-5 at step 8 ok
+local: generate prompt 1: 32 tokens in 2.52 s (12.7 tokens/s, prompt included)
+local:   tokens: 165916 2406 12 16 8 659 165916 2406 12 17 1029 1314 2758 8595 271 297 314 220 702 198 271 2123 1526 1 37 89815 2086 540 4010 354 77 92
+local:   same as transformers' generate(): 32/32 tokens, logits max err 9.06e-5 at step 7 ok
+local: generate prompt 2: 32 tokens in 2.15 s (14.9 tokens/s, prompt included)
+local:   tokens: 290 777 73397 3097 382 17255 13 5551 11 290 54478 14678 553 2452 777 6602 11 326 290 54478 5402 2804 413 22203 316 14975 20290 316 13071 54286 364 637
+local:   same as transformers' generate(): 32/32 tokens, logits max err 9.06e-5 at step 10 ok
+local: PASS: generated tokens match transformers' generate(), logits within 1e-2 where held to it
+local: expert cache: 11218 expert calls: 76.9% already loaded, 0.0% loaded by a hint in time, 0.0% hinted but still loading, 23.1% missed; 6266 calls set aside while others ran; 7405.7 ms with nothing to run but loads; 2620 loads (0 for hints, 34.72 GB, 5.12 ms each); 0 hinted experts evicted unused; 0 hints dropped as stale, 0 for a full queue
+local: heap: 415 allocations, 415 frees, peak 181.3 MB, 0 bytes still allocated at exit (balanced)

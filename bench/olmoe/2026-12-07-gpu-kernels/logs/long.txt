@@ -1,0 +1,4 @@
+moonlight: local: FAIL: generated tokens match (32 of 32 the same before the first difference), logits differ (by up to 4.57e-4 through it) compared with bench-t54/long/moonlight.bin
+granite4h: local: FAIL: generated tokens match (32 of 32 the same before the first difference), logits differ (by up to 4.42e-4 through it) compared with bench-t54/long/granite4h.bin
+lite: local: FAIL: generated tokens match (32 of 32 the same before the first difference), logits differ (by up to 1.94e-3 through it) compared with bench-t54/long/lite.bin
+gptoss: local: FAIL: generated tokens match (32 of 32 the same before the first difference), logits differ (by up to 6.10e-5 through it) compared with bench-t54/long/gptoss.bin

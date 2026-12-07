@@ -1,0 +1,37 @@
+m 512 exit 0 time to first token 0.936 s (547 tokens/s prefill); decode 0.018 s per token (56.93 tokens/s) over 127 steps from position 512; resident memory 10821 MB
+local: prefill time: projections 0.0 s, QK norm and rope 0.0 s, attention 0.1 s, Gated DeltaNet 0.0 s, output 0.0 s, router 0.0 s, experts 0.7 s, LM head 0.0 s
+local: decode time: projections 0.0 s, QK norm and rope 0.0 s, attention 0.7 s, Gated DeltaNet 0.0 s, output 0.0 s, router 0.1 s, experts 1.2 s, LM head 0.2 s
+m 4096 exit 0 time to first token 6.514 s (629 tokens/s prefill); decode 0.018 s per token (54.12 tokens/s) over 127 steps from position 4096; resident memory 11043 MB
+local: prefill time: projections 0.0 s, QK norm and rope 0.0 s, attention 2.1 s, Gated DeltaNet 0.0 s, output 0.4 s, router 0.2 s, experts 3.5 s, LM head 0.0 s
+local: decode time: projections 0.0 s, QK norm and rope 0.0 s, attention 0.8 s, Gated DeltaNet 0.0 s, output 0.0 s, router 0.1 s, experts 1.2 s, LM head 0.2 s
+g 512 exit 0 time to first token 0.523 s (979 tokens/s prefill); decode 0.020 s per token (50.28 tokens/s) over 127 steps from position 512; resident memory 12421 MB
+local: prefill time: projections 0.1 s, QK norm and rope 0.0 s, attention 0.0 s, Gated DeltaNet 0.0 s, output 0.1 s, router 0.0 s, experts 0.2 s, LM head 0.0 s
+local: decode time: projections 0.4 s, QK norm and rope 0.0 s, attention 0.2 s, Gated DeltaNet 0.0 s, output 0.3 s, router 0.0 s, experts 1.2 s, LM head 0.5 s
+g 4096 exit 0 time to first token 5.198 s (788 tokens/s prefill); decode 0.021 s per token (48.41 tokens/s) over 127 steps from position 4096; resident memory 12788 MB
+local: prefill time: projections 0.7 s, QK norm and rope 0.2 s, attention 1.4 s, Gated DeltaNet 0.0 s, output 0.6 s, router 0.3 s, experts 1.7 s, LM head 0.0 s
+local: decode time: projections 0.4 s, QK norm and rope 0.0 s, attention 0.3 s, Gated DeltaNet 0.0 s, output 0.3 s, router 0.0 s, experts 1.2 s, LM head 0.5 s
+h 512 exit 0 time to first token 0.531 s (965 tokens/s prefill); decode 0.016 s per token (62.38 tokens/s) over 127 steps from position 512; resident memory 7646 MB
+local: prefill time: projections 0.0 s, QK norm and rope 0.0 s, attention 0.0 s, Gated DeltaNet 0.1 s, output 0.0 s, router 0.0 s, experts 0.3 s, LM head 0.0 s
+local: decode time: projections 0.0 s, QK norm and rope 0.0 s, attention 0.0 s, Gated DeltaNet 0.8 s, output 0.0 s, router 0.1 s, experts 0.9 s, LM head 0.1 s
+h 4096 exit 0 time to first token 4.176 s (981 tokens/s prefill); decode 0.016 s per token (61.00 tokens/s) over 127 steps from position 4096; resident memory 7720 MB
+local: prefill time: projections 0.3 s, QK norm and rope 0.0 s, attention 0.0 s, Gated DeltaNet 0.7 s, output 0.4 s, router 0.3 s, experts 2.0 s, LM head 0.0 s
+local: decode time: projections 0.0 s, QK norm and rope 0.0 s, attention 0.1 s, Gated DeltaNet 0.8 s, output 0.0 s, router 0.1 s, experts 0.9 s, LM head 0.1 s
+v 512 exit 0 time to first token 0.879 s (583 tokens/s prefill); decode 0.022 s per token (45.29 tokens/s) over 127 steps from position 512; resident memory 16928 MB
+local: prefill time: projections 0.0 s, QK norm and rope 0.0 s, attention 0.1 s, Gated DeltaNet 0.0 s, output 0.0 s, router 0.0 s, experts 0.7 s, LM head 0.0 s
+local: decode time: projections 0.0 s, QK norm and rope 0.0 s, attention 0.8 s, Gated DeltaNet 0.0 s, output 0.0 s, router 0.0 s, experts 1.7 s, LM head 0.2 s
+v 4096 exit 0 time to first token 8.534 s (480 tokens/s prefill); decode 0.023 s per token (43.25 tokens/s) over 127 steps from position 4096; resident memory 17164 MB
+local: prefill time: projections 0.0 s, QK norm and rope 0.0 s, attention 2.0 s, Gated DeltaNet 0.0 s, output 0.4 s, router 0.3 s, experts 5.6 s, LM head 0.0 s
+local: decode time: projections 0.0 s, QK norm and rope 0.0 s, attention 0.9 s, Gated DeltaNet 0.0 s, output 0.0 s, router 0.1 s, experts 1.7 s, LM head 0.2 s
+l 512 exit 0 time to first token 1.751 s (292 tokens/s prefill); decode 0.025 s per token (40.36 tokens/s) over 127 steps from position 512; resident memory 40497 MB
+local: prefill time: projections 0.0 s, QK norm and rope 0.0 s, attention 0.4 s, Gated DeltaNet 0.0 s, output 0.1 s, router 0.1 s, experts 1.2 s, LM head 0.0 s
+local: decode time: projections 0.0 s, QK norm and rope 0.0 s, attention 1.1 s, Gated DeltaNet 0.0 s, output 0.0 s, router 0.1 s, experts 1.7 s, LM head 0.3 s
+l 4096 exit 0 time to first token 15.674 s (261 tokens/s prefill); decode 0.026 s per token (38.44 tokens/s) over 127 steps from position 4096; resident memory 40748 MB
+local: prefill time: projections 0.0 s, QK norm and rope 0.0 s, attention 5.6 s, Gated DeltaNet 0.0 s, output 0.4 s, router 0.4 s, experts 8.7 s, LM head 0.0 s
+local: decode time: projections 0.0 s, QK norm and rope 0.0 s, attention 1.2 s, Gated DeltaNet 0.0 s, output 0.0 s, router 0.1 s, experts 1.7 s, LM head 0.3 s
+b 512 exit 0 time to first token 1.484 s (345 tokens/s prefill); decode 0.044 s per token (22.53 tokens/s) over 127 steps from position 512; resident memory 22448 MB
+local: prefill time: projections 0.0 s, QK norm and rope 0.0 s, attention 0.1 s, Gated DeltaNet 0.4 s, output 0.0 s, router 0.2 s, experts 0.6 s, LM head 0.0 s
+local: decode time: projections 0.1 s, QK norm and rope 0.0 s, attention 0.1 s, Gated DeltaNet 2.8 s, output 0.0 s, router 0.4 s, experts 1.6 s, LM head 0.4 s
+j 512 exit 0 time to first token 2.986 s (171 tokens/s prefill); decode 0.067 s per token (14.88 tokens/s) over 127 steps from position 512; resident memory 27749 MB
+local: prefill time: projections 0.1 s, QK norm and rope 0.0 s, attention 0.1 s, Gated DeltaNet 1.3 s, output 0.1 s, router 0.0 s, experts 1.3 s, LM head 0.0 s
+local: decode time: projections 0.1 s, QK norm and rope 0.0 s, attention 0.0 s, Gated DeltaNet 4.3 s, output 0.1 s, router 0.0 s, experts 3.8 s, LM head 0.2 s
+AFTER_DONE

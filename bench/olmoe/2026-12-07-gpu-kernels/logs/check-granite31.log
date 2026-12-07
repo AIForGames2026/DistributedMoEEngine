@@ -1,0 +1,17 @@
+load: non-expert weights and 1280 of 1280 experts held, 3.51 GB in 0.76 s, expert CRC32C OK
+gpu: NVIDIA GB10 (compute 12.1), weights used in place (shared memory) (3.51 GB in 0.09 s)
+local: prompt 0 (5 tokens, 21 ms): logits max err 7.20e-5 (last 5 positions), top-1 5/5, hidden max err 8.54e-3, experts chosen 1280/1280 same (100.000%), QSA blocks 0/0 same (100.000%) ok
+local: prompt 1 (18 tokens, 47 ms): logits max err 5.91e-5 (last 18 positions), top-1 18/18, hidden max err 5.49e-4, experts chosen 4608/4608 same (100.000%), QSA blocks 0/0 same (100.000%) ok
+local: prompt 2 (18 tokens, 39 ms): logits max err 5.34e-5 (last 18 positions), top-1 18/18, hidden max err 4.39e-3, experts chosen 4608/4608 same (100.000%), QSA blocks 0/0 same (100.000%) ok
+local: PASS: Granite MoE logits within 1e-2 of the PyTorch reference (worst 7.20e-5), every top-1 token identical
+local: generate prompt 0: 32 tokens in 0.29 s (111.5 tokens/s, prompt included)
+local:   tokens: 2716 297 32 203 203 1318 18926 432 45600 438 2716 297 32 203 203 1318 18926 432 45600 438 2716 297 32 203 203 1318 18926 432 45600 438 2716 297
+local:   same as transformers' generate(): 32/32 tokens, logits max err 8.49e-5 at step 14 ok
+local: generate prompt 1: 32 tokens in 0.31 s (104.6 tokens/s, prompt included)
+local:   tokens: 28176 34682 26 96 31 35 27 474 28176 34682 26 96 31 36 27 203 203 1216 26 26423 34682 26 35 34 490 203 203 21 5582 44 225 39
+local:   same as transformers' generate(): 32/32 tokens, logits max err 5.60e-5 at step 6 ok
+local: generate prompt 2: 32 tokens in 0.31 s (104.5 tokens/s, prompt included)
+local:   tokens: 688 322 1542 883 7350 372 16846 322 10107 432 3282 538 44361 372 13882 322 1158 1688 32 203 203 1482 21081 44 203 8197 438 322 10563 3733 312 47488
+local:   same as transformers' generate(): 32/32 tokens, logits max err 7.49e-5 at step 22 ok
+local: PASS: generated tokens match transformers' generate(), logits within 1e-2 where held to it
+local: heap: 376 allocations, 376 frees, peak 60.4 MB, 0 bytes still allocated at exit (balanced)

@@ -295,6 +295,7 @@ fn addIo(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.builtin.
         fatbin_file = fatbin;
         nvcc.addFileArg(b.path("csrc/cuda/kernels.cu"));
         nvcc.addFileInput(b.path("csrc/cuda/blocks.cuh"));
+        nvcc.addFileInput(b.path("csrc/cuda/parts.cuh"));
         nvcc.addFileInput(b.path("csrc/cuda/iq_tables.cuh"));
         olmoe_mod.addAnonymousImport("kernels.fatbin", .{ .root_source_file = fatbin });
         olmoe_mod.addCSourceFile(.{ .file = b.path("csrc/tf_gpu.c"), .flags = &c_flags });
@@ -353,7 +354,7 @@ fn addIo(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.builtin.
         parts_mod.addCSourceFile(.{ .file = b.path("csrc/tf_gpu.c"), .flags = &c_flags });
         parts_mod.addIncludePath(.{ .cwd_relative = b.pathJoin(&.{ cuda, "include" }) });
         linkCuda(b, parts_mod, cuda, on_windows);
-        for ([_][]const u8{ "olmoe_conv", "qwen2_moe_conv", "qwen3_moe_conv", "mixtral_conv", "deepseek_v3_conv", "gpt_oss_conv", "qwen3_5_moe_conv", "qwen4_exp_conv", "glm5_next_conv", "qwen3_moe_gpu", "qwen3_5_moe_gpu", "qwen4_exp_gpu", "qwen3_next_gpu", "dots1_conv", "glm4_moe_conv", "glm4_moe_47_conv", "qwen3_next_conv", "minimax_m2_conv", "hunyuan_v1_moe_conv", "ernie4_5_moe_conv", "mistral4_conv", "bailing_moe_v2_conv", "granitemoe_conv", "dbrx_conv", "phimoe_conv", "grok-1_conv", "arctic_conv", "deepseek_v2_conv", "deepseek_v32_conv", "nemotron_h_moe_conv", "nemotron_h_puzzle_conv", "granitemoehybrid_conv", "llama4_conv", "llama4_gpu", "jamba_conv", "longcat_flash_conv", "longcat_flash_ngram_conv", "minimax_m1_conv" }) |stem|
+        for ([_][]const u8{ "olmoe_conv", "qwen2_moe_conv", "qwen3_moe_conv", "mixtral_conv", "deepseek_v3_conv", "gpt_oss_conv", "qwen3_5_moe_conv", "qwen4_exp_conv", "glm5_next_conv", "qwen3_moe_gpu", "qwen3_5_moe_gpu", "qwen4_exp_gpu", "qwen3_next_gpu", "dots1_conv", "glm4_moe_conv", "glm4_moe_47_conv", "qwen3_next_conv", "minimax_m2_conv", "hunyuan_v1_moe_conv", "ernie4_5_moe_conv", "mistral4_conv", "bailing_moe_v2_conv", "granitemoe_conv", "dbrx_conv", "phimoe_conv", "grok-1_conv", "arctic_conv", "deepseek_v2_conv", "deepseek_v32_conv", "nemotron_h_moe_conv", "nemotron_h_puzzle_conv", "granitemoehybrid_conv", "llama4_conv", "llama4_gpu", "glm5_next_gpu", "jamba_conv", "longcat_flash_conv", "longcat_flash_ngram_conv", "minimax_m1_conv" }) |stem|
         {
             for ([_][]const u8{ ".gguf", ".parts.tfref" }) |ext|
             {

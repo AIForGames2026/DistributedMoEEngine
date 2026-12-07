@@ -1,0 +1,17 @@
+load: non-expert weights and 13824 of 13824 experts held, 22.01 GB in 4.62 s, expert CRC32C OK
+gpu: NVIDIA GB10 (compute 12.1), weights used in place (shared memory) (22.01 GB in 0.58 s)
+local: prompt 0 (5 tokens, 135 ms): logits max err 2.29e-4 (last 5 positions), top-1 5/5, hidden max err 2.32e-3, experts chosen 1800/1800 same (100.000%), QSA blocks 0/0 same (100.000%) ok
+local: prompt 1 (18 tokens, 241 ms): logits max err 2.48e-4 (last 18 positions), top-1 18/18, hidden max err 2.44e-3, experts chosen 6480/6480 same (100.000%), QSA blocks 0/0 same (100.000%) ok
+local: prompt 2 (16 tokens, 221 ms): logits max err 2.37e-4 (last 16 positions), top-1 16/16, hidden max err 3.97e-3, experts chosen 5760/5760 same (100.000%), QSA blocks 0/0 same (100.000%) ok
+local: PASS: Nemotron-H logits within 1e-2 of the PyTorch reference (worst 2.48e-4), every top-1 token identical
+local: generate prompt 0: 32 tokens in 1.43 s (22.3 tokens/s, prompt included)
+local:   tokens: 6993 2613 2409 1395 1261 2925 10674 1046 1531 8961 1307 5498 1395 16106 6993 1046 4493 1044 1593 10674 1395 2925 1338 1438 12465 1398 1058 1429 1784 8961 1307 5498
+local:   same as transformers' generate(): 32/32 tokens, logits max err 2.48e-4 at step 13 ok
+local: generate prompt 1: 32 tokens in 1.53 s (21.0 tokens/s, prompt included)
+local:   tokens: 9111 87539 4990 1045 1049 1041 1867 9111 87539 4990 1045 1050 1801 1035 17108 17094 1010 3312 3526 1612 87539 1040 1049 1048 2798 1032 2569 27039 1058 1032 1053 1053
+local:   same as transformers' generate(): 32/32 tokens, logits max err 2.63e-4 at step 12 ok
+local: generate prompt 2: 32 tokens in 1.53 s (20.9 tokens/s, prompt included)
+local:   tokens: 1278 3788 24002 1395 1605 8617 1278 2782 1307 7313 5213 34421 1046 1531 4098 25747 1394 1278 3788 2782 1307 32449 25185 10317 1319 1070 7618 13014 1041 5074 1317 2832
+local:   same as transformers' generate(): 32/32 tokens, logits max err 2.71e-4 at step 21 ok
+local: PASS: generated tokens match transformers' generate(), logits within 1e-2 where held to it
+local: heap: 584 allocations, 584 frees, peak 402.6 MB, 0 bytes still allocated at exit (balanced)

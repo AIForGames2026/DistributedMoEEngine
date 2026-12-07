@@ -146,7 +146,7 @@ pub const ExpertCache = struct {
     verify_all: bool = false,
     slots: []Slot,
     region: []u8,
-    part_cap: [3]usize,
+    part_cap: [6]usize,
     hints: Ring(Hint),
     demand: Ring(u32),
     /// A demand load that found every slot busy, to try again first.
@@ -165,26 +165,42 @@ pub const ExpertCache = struct {
     clock: std.atomic.Value(u64) = .init(1),
     allocator: std.mem.Allocator,
 
-    /// Room each slot needs for one expert's gate, up, and down weights.
-    pub fn partSizes(model: loader.Model, pad: usize, alignment: usize) ![3]usize
+    /// Room each slot needs for one expert's gate, up, and down weights, then their biases (gpt-oss).
+    pub fn partSizes(model: loader.Model, pad: usize, alignment: usize) ![6]usize
     {
-        var cap: [3]usize = .{ 0, 0, 0 };
+        var cap: [6]usize = @splat(0);
         for (model.weights) |w|
         {
-            if (w.layout != .gguf or w.parts[1].len != 0)
+            if (w.layout != .gguf)
             {
                 return error.UnsupportedLayout;
             }
             const p = @backingInt(w.proj);
-            cap[p] = @max(cap[p], std.mem.alignForward(usize, @intCast(w.parts[0].len + pad), alignment));
+            for (0..2) |i|
+            {
+                if (w.parts[i].len > 0)
+                {
+                    const c = &cap[@as(usize, p) + 3 * i];
+                    c.* = @max(c.*, std.mem.alignForward(usize, @intCast(w.parts[i].len + pad), alignment));
+                }
+            }
         }
         return cap;
     }
 
+    fn sum(cap: [6]usize) usize
+    {
+        var total: usize = 0;
+        for (cap) |c|
+        {
+            total += c;
+        }
+        return total;
+    }
+
     pub fn slotBytes(model: loader.Model, pad: usize, alignment: usize) !usize
     {
-        const cap = try partSizes(model, pad, alignment);
-        return cap[0] + cap[1] + cap[2];
+        return sum(try partSizes(model, pad, alignment));
     }
 
     /// Slots in `region` for the `owned` experts, one loader thread per source.
@@ -195,16 +211,10 @@ pub const ExpertCache = struct {
         {
             return error.NoSource;
         }
-        // Slots hold each projection's weights only, not expert biases.
-        if (cfg.expert_bias)
-        {
-            std.log.err("the expert cache does not hold expert biases (gpt-oss); load every expert instead", .{});
-            return error.Unsupported;
-        }
         const self = try a.create(ExpertCache);
         const src = sources[0];
         const cap = try partSizes(model, src.pad, src.alignment);
-        const slot_bytes = cap[0] + cap[1] + cap[2];
+        const slot_bytes = sum(cap);
         const slot_count = region.len / slot_bytes;
         if (@intFromPtr(region.ptr) % src.alignment != 0)
         {
@@ -584,25 +594,26 @@ pub const ExpertCache = struct {
         self.where[key].store(@intCast(si), .release);
     }
 
-    /// Reads one expert's three weights into its claimed slot and publishes it.
+    /// Reads one expert's weights and biases into its claimed slot and publishes it.
     fn fill(self: *ExpertCache, src: Source, key: u32, si: usize, from_hint: bool) !void
     {
         const t0 = nowNs();
         const s = &self.slots[si];
         const layer: u32 = key / @as(u32, @intCast(self.cfg.experts));
         const e: u32 = key % @as(u32, @intCast(self.cfg.experts));
-        var mats: [3]olmoe.Mat = undefined;
+        var mats: [3]olmoe.Mat = @splat(olmoe.Mat.empty);
+        var biases: [3][]const f32 = @splat(&.{});
         var off: usize = 0;
         var bytes_read: u64 = 0;
-        inline for (.{ loader.Projection.gate, loader.Projection.up, loader.Projection.down }, 0..) |proj, p|
+        for (0..6) |i|
         {
-            const w = self.model.weight(layer, proj, e);
-            const r = w.parts[0];
-            // Nemotron-H's experts (TASK-50) have no gate.
-            mats[p] = olmoe.Mat.empty;
+            const p = i % 3;
+            const w = self.model.weight(layer, @fromBackingInt(@intCast(p)), e);
+            const r = w.parts[i / 3];
+            // Nemotron-H's experts (TASK-50) have no gate, and only gpt-oss's have biases.
             if (r.len > 0)
             {
-                const dst = s.bytes[off..][0..self.part_cap[p]];
+                const dst = s.bytes[off..][0..self.part_cap[i]];
                 const at = try src.read(src.ctx, r, dst);
                 const bytes = dst[at..][0..@intCast(r.len)];
                 if (self.index) |idx|
@@ -616,13 +627,20 @@ pub const ExpertCache = struct {
                         }
                     }
                 }
-                mats[p] = .{ .format = w.format, .rows = @intCast(w.rows), .cols = @intCast(w.cols), .bytes = bytes };
+                if (i < 3)
+                {
+                    mats[p] = .{ .format = w.format, .rows = @intCast(w.rows), .cols = @intCast(w.cols), .bytes = bytes };
+                }
+                else
+                {
+                    biases[p] = loader.biasOf(w, .{ &.{}, bytes, &.{} });
+                }
             }
-            off += self.part_cap[p];
+            off += self.part_cap[i];
             bytes_read += r.len;
         }
         self.checked[key] = true;
-        s.expert = .{ .gate = mats[0], .up = mats[1], .down = mats[2] };
+        s.expert = .{ .gate = mats[0], .up = mats[1], .down = mats[2], .gate_b = biases[0], .up_b = biases[1], .down_b = biases[2] };
         s.last_use.store(self.clock.fetchAdd(1, .monotonic), .release);
         s.state.store(.ready, .seq_cst);
         bump(&self.stats.loads, 1);
@@ -699,10 +717,17 @@ const Tiny = struct {
     mem: MemorySource,
     owned: [8]bool = @splat(true),
 
-    const file = @embedFile("olmoe_tiny.gguf");
-
     fn init(self: *Tiny, gpa: std.mem.Allocator) !void
     {
+        try self.initFrom(gpa, @embedFile("olmoe_tiny.gguf"));
+    }
+
+    fn initFrom(self: *Tiny, gpa: std.mem.Allocator, embedded: []const u8) !void
+    {
+        self.arena = .init(gpa);
+        // Biases are read in place as floats, and an embedded file is only byte aligned.
+        const file = try self.arena.allocator().alignedAlloc(u8, .fromByteUnits(64), embedded.len);
+        @memcpy(file, embedded);
         const gguf = @import("gguf.zig");
         self.h = try gguf.parse(gpa, file, file.len);
         self.cfg = try olmoe.Config.fromGguf(self.h);
@@ -710,7 +735,6 @@ const Tiny = struct {
         var whole = [_]loader.Range{.{ .offset = 0, .len = file.len }};
         var plan = try loader.Plan.fromRanges(gpa, &whole, 1, 0, file.len);
         defer plan.deinit(gpa);
-        self.arena = .init(gpa);
         self.owned = @splat(true);
         self.all = try olmoe.LocalExperts.init(self.arena.allocator(), self.cfg, self.m, self.owned[0..self.cfg.experts], plan, file);
         self.mem = .{ .file = file };
@@ -747,6 +771,33 @@ const Tiny = struct {
         return x;
     }
 };
+
+test "a cache holds gpt-oss's expert biases" {
+    const gpa = std.testing.allocator;
+    var t: Tiny = undefined;
+    try t.initFrom(gpa, @embedFile("gptoss_tiny.gguf"));
+    defer t.deinit(gpa);
+    const a = t.arena.allocator();
+    const cfg = t.cfg;
+    const cache = try t.cache(2, 1);
+    defer cache.deinit();
+    const x = try t.input();
+    const want = try a.alloc(f32, cfg.d_model);
+    const got = try a.alloc(f32, cfg.d_model);
+    for (0..cfg.layers) |l|
+    {
+        cache.enter(cfg.layers + l);
+        for (0..cfg.experts) |e|
+        {
+            t.all.get(l, e).?.forward(x, want, t.all.scratch);
+            const held = try cache.acquire(l, e);
+            try std.testing.expect(held.expert.gate_b.len > 0 and held.expert.up_b.len > 0 and held.expert.down_b.len > 0);
+            held.expert.forward(x, got, t.all.scratch);
+            cache.release(held);
+            try std.testing.expectEqualSlices(u8, std.mem.sliceAsBytes(want), std.mem.sliceAsBytes(got));
+        }
+    }
+}
 
 test "a cache of two slots gives the same experts as loading them all" {
     const gpa = std.testing.allocator;

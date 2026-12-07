@@ -1427,6 +1427,8 @@ GPU_SIZES = {
     "qwen3_next": dict(head_dim=256, linear_key_head_dim=128, linear_value_head_dim=128),
     # Chunks of one GPU tile, which the generated tokens cross.
     "llama4": dict(head_dim=128, attention_chunk_size=32),
+    # TASK-54: KDA heads whose low-rank projections the GPU's matmuls take.
+    "glm5_next": dict(linear_attn_config=dict(num_heads=4, head_dim=32)),
 }
 
 

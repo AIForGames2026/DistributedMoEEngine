@@ -26,6 +26,85 @@ extern fn tf_gpu_attention(g: *Handle, q: [*]const f32, n: c_int, pos0: c_int, h
 extern fn tf_gpu_qsa(g: *Handle, q: [*]const f32, iq: [*]const f32, n: c_int, pos0: c_int, heads: c_int, kv_heads: c_int, kvd: c_int, ih: c_int, dim: c_int, bsize: c_int, top: c_int, scale: f32, blocks: u64, tiles_k: [*]const u64, tiles_v: [*]const u64, tiles: c_int, out: [*]f32, kept: ?[*]i32) c_int;
 extern fn tf_gpu_delta_rule(g: *Handle, mixed: [*]const f32, beta: [*]const f32, decay: [*]const f32, n: c_int, cd: c_int, kh: c_int, dk: c_int, vh: c_int, dv: c_int, grouped: c_int, state: u64, core: [*]f32) c_int;
 extern fn tf_gpu_experts(g: *Handle, groups: c_int, gate: ?[*]const u64, up: [*]const u64, down: [*]const u64, first: [*]const c_int, src: [*]const c_int, inv: [*]const c_int, w: [*]const f32, x: [*]const f32, n: c_int, k: c_int, d: c_int, f: c_int, y: [*]f32, fmt: c_int, fmt_down: c_int, limit: f32) c_int;
+extern fn tf_gpu_experts_oai(g: *Handle, groups: c_int, gate: [*]const u64, up: [*]const u64, down: [*]const u64, bias: [*]const u64, first: [*]const c_int, src: [*]const c_int, inv: [*]const c_int, w: [*]const f32, x: [*]const f32, n: c_int, k: c_int, d: c_int, f: c_int, y: [*]f32, fmt: c_int, fmt_down: c_int, limit: f32) c_int;
+extern fn tf_gpu_attention_any(g: *Handle, q: [*]const f32, n: c_int, pos0: c_int, heads: c_int, kv_heads: c_int, kvd: c_int, scale: f32, tiles_k: [*]const u64, tiles_v: [*]const u64, tiles: c_int, out: [*]f32, fmt: c_int, hd: c_int, sinks: ?[*]const f32, window: c_int, cap: f32) c_int;
+extern fn tf_gpu_mla(g: *Handle, job: *const CMla) c_int;
+extern fn tf_gpu_kda(g: *Handle, job: *const CKda) c_int;
+extern fn tf_gpu_mamba(g: *Handle, job: *const CMamba) c_int;
+
+/// tf_gpu.h's structs.
+const CMat = extern struct { dev: u64, format: c_int, rows: c_int, cols: c_int };
+const CMla = extern struct {
+    k_b: CMat,
+    v_b: CMat,
+    out: CMat,
+    k_step: u64,
+    v_step: u64,
+    q: [*]const f32,
+    y: [*]f32,
+    iq: ?[*]const f32 = null,
+    iw: ?[*]const f32 = null,
+    kept: ?[*]i32 = null,
+    cache: u64,
+    pools: u64 = 0,
+    n: c_int,
+    pos0: c_int,
+    heads: c_int,
+    k: c_int,
+    rank: c_int,
+    row: c_int,
+    ih: c_int = 0,
+    idim: c_int = 0,
+    top: c_int = 0,
+    pool: c_int = 1,
+    scale: f32,
+};
+const CKda = extern struct {
+    q: CMat,
+    k: CMat,
+    v: CMat,
+    f_a: CMat,
+    f_b: CMat,
+    g_a: CMat,
+    g_b: CMat,
+    beta: CMat,
+    out: CMat,
+    conv: [*]const f32,
+    a: [*]const f32,
+    dt_bias: [*]const f32,
+    norm: [*]const f32,
+    x: [*]const f32,
+    y: [*]f32,
+    state: u64,
+    n: c_int,
+    heads: c_int,
+    dk: c_int,
+    taps: c_int,
+    lower: f32,
+    eps: f32,
+};
+const CMamba = extern struct {
+    in: CMat,
+    out: CMat,
+    conv: [*]const f32,
+    conv_b: [*]const f32,
+    dt_bias: [*]const f32,
+    a: [*]const f32,
+    d: [*]const f32,
+    norm: [*]const f32,
+    x: [*]const f32,
+    y: [*]f32,
+    state: u64,
+    n: c_int,
+    heads: c_int,
+    dim: c_int,
+    ns: c_int,
+    groups: c_int,
+    taps: c_int,
+    in_scale: f32,
+    dt_min: f32,
+    eps: f32,
+};
 extern fn tf_gpu_close(g: *Handle) void;
 extern fn tf_gpu_device_bytes() usize;
 
@@ -78,6 +157,15 @@ pub fn open() !void {
         olmoe.gpu_attention = attention;
         olmoe.gpu_delta_rule = deltaRule;
         olmoe.gpu_qsa = qsa;
+        // The TASK-54 kernels need f16 tensor cores.
+        var info: Info = undefined;
+        tf_gpu_get_info(h.?, &info);
+        if (info.major >= 8)
+        {
+            olmoe.gpu_mla = mla;
+            olmoe.gpu_kda = kda;
+            olmoe.gpu_mamba = mambaLayer;
+        }
     }
 }
 
@@ -108,7 +196,7 @@ fn qsa(job: olmoe.QsaJob) bool
 var qsa_failed = false;
 
 /// Calls each kernel ran to the end, so a test can tell the GPU ran a part rather than the CPU (TASK-47).
-pub var ran: struct { matmul: u64 = 0, matmuls: u64 = 0, experts: u64 = 0, attention: u64 = 0, delta_rule: u64 = 0, qsa: u64 = 0 } = .{};
+pub var ran: struct { matmul: u64 = 0, matmuls: u64 = 0, experts: u64 = 0, attention: u64 = 0, delta_rule: u64 = 0, qsa: u64 = 0, attention_any: u64 = 0, mla: u64 = 0, dsa: u64 = 0, kda: u64 = 0, mamba: u64 = 0, experts_oai: u64 = 0 } = .{};
 
 fn deltaRule(job: olmoe.DeltaJob) bool
 {
@@ -168,10 +256,14 @@ fn adopt(buf: []u8) bool
 
 fn attention(job: olmoe.AttentionJob) bool
 {
-    // The kernels take 128- and 256-wide heads; other widths stay on the CPU without failing.
-    if (attention_failed or (job.hd != 128 and job.hd != 256))
+    if (attention_failed)
     {
         return false;
+    }
+    // The tuned kernels take 128- and 256-wide heads without sinks, windows or capped scores.
+    if ((job.hd != 128 and job.hd != 256) or job.sinks.len > 0 or job.window > 0 or job.softcap != 0)
+    {
+        return attentionAny(job);
     }
     const rc = tf_gpu_attention(handle.?, job.q.ptr, @intCast(job.n), @intCast(job.pos0), @intCast(job.heads), @intCast(job.kv_heads), @intCast(job.kvd), job.scale, job.tiles_k.ptr, job.tiles_v.ptr, @intCast(job.tiles_k.len), @intCast(job.splits), job.out.ptr, @intFromEnum(job.format), @intCast(job.hd));
     if (rc != 0)
@@ -185,6 +277,222 @@ fn attention(job: olmoe.AttentionJob) bool
 }
 
 var attention_failed = false;
+
+fn attentionAny(job: olmoe.AttentionJob) bool
+{
+    const sinks: ?[*]const f32 = if (job.sinks.len > 0) job.sinks.ptr else null;
+    if (any_failed or job.hd % 4 != 0)
+    {
+        return false;
+    }
+    const rc = tf_gpu_attention_any(handle.?, job.q.ptr, @intCast(job.n), @intCast(job.pos0), @intCast(job.heads), @intCast(job.kv_heads), @intCast(job.kvd), job.scale, job.tiles_k.ptr, job.tiles_v.ptr, @intCast(job.tiles_k.len), job.out.ptr, @intFromEnum(job.format), @intCast(job.hd), sinks, @intCast(job.window), job.softcap);
+    if (rc != 0)
+    {
+        std.log.err("gpu: attention failed ({d}); using the CPU from here on", .{-rc});
+        any_failed = true;
+        return false;
+    }
+    ran.attention_any += 1;
+    return true;
+}
+
+var any_failed = false;
+
+/// `m` for a TASK-54 call, if kernels read it.
+fn matOf(m: olmoe.Mat) ?CMat
+{
+    const format = formatOf(m) orelse return null;
+    const dev = devAddr(m) orelse return null;
+    return .{ .dev = dev, .format = format, .rows = @intCast(m.rows), .cols = @intCast(m.cols) };
+}
+
+/// matOf, noting a matrix that keeps its layer on the CPU.
+fn matOrCpu(m: olmoe.Mat) ?CMat
+{
+    if (matOf(m)) |c|
+    {
+        return c;
+    }
+    _ = onCpu(m, if (formatOf(m) == null) .no_kernel else .unmapped);
+    return null;
+}
+
+fn mla(job: olmoe.MlaJob) bool
+{
+    if (mla_failed or failed or check or job.cache_dev == 0)
+    {
+        return false;
+    }
+    var c: CMla = .{
+        .k_b = matOrCpu(job.k_b) orelse return false,
+        .v_b = matOrCpu(job.v_b) orelse return false,
+        .out = matOrCpu(job.out) orelse return false,
+        .k_step = job.k_b.bytes.len / job.heads,
+        .v_step = job.v_b.bytes.len / job.heads,
+        .q = job.q.ptr,
+        .y = job.y.ptr,
+        .cache = job.cache_dev,
+        .n = @intCast(job.n),
+        .pos0 = @intCast(job.pos0),
+        .heads = @intCast(job.heads),
+        .k = @intCast(job.k),
+        .rank = @intCast(job.rank),
+        .row = @intCast(job.row),
+        .scale = job.scale,
+    };
+    // One head's part of an f32 matrix must start where a whole one could.
+    for ([_]olmoe.Mat{ job.k_b, job.v_b }) |m|
+    {
+        if (m.format == .f32 and m.bytes.len / job.heads % 16 != 0)
+        {
+            return false;
+        }
+    }
+    var chooses = false;
+    if (job.dsa) |s|
+    {
+        if (s.pools_dev == 0)
+        {
+            return false;
+        }
+        c.iq = s.iq.ptr;
+        c.iw = s.iw.ptr;
+        c.kept = if (s.kept.len > 0) s.kept.ptr else null;
+        c.pools = s.pools_dev;
+        c.ih = @intCast(s.heads);
+        c.idim = @intCast(s.dim);
+        c.top = @intCast(s.top);
+        c.pool = @intCast(s.pool);
+        chooses = (job.pos0 + job.n) / s.pool > s.top;
+    }
+    const rc = tf_gpu_mla(handle.?, &c);
+    if (rc != 0)
+    {
+        std.log.err("gpu: MLA failed ({d}); using the CPU from here on", .{-rc});
+        mla_failed = true;
+        return false;
+    }
+    if (job.dsa) |s|
+    {
+        // The GPU writes only the tokens that choose; the others keep every position.
+        for (0..if (s.kept.len > 0) job.n else 0) |t|
+        {
+            if ((job.pos0 + t + 1) / s.pool <= s.top)
+            {
+                @memset(s.kept[t * s.top ..][0..s.top], -1);
+            }
+        }
+    }
+    ran.mla += 1;
+    ran.dsa += @intFromBool(chooses);
+    return true;
+}
+
+var mla_failed = false;
+
+fn kda(job: olmoe.KdaJob) bool
+{
+    const c = job.cfg;
+    // The rule's kernels come in these head sizes.
+    const sized = c.ssm_dk == c.ssm_dv and for ([_]usize{ 16, 32, 64, 128 }) |s|
+    {
+        if (c.ssm_dk == s)
+        {
+            break true;
+        }
+    } else false;
+    if (kda_failed or failed or check or !sized)
+    {
+        return false;
+    }
+    const w = job.w;
+    const cj: CKda = .{
+        .q = matOrCpu(w.q) orelse return false,
+        .k = matOrCpu(w.k) orelse return false,
+        .v = matOrCpu(w.v) orelse return false,
+        .f_a = matOrCpu(w.f_a) orelse return false,
+        .f_b = matOrCpu(w.f_b) orelse return false,
+        .g_a = matOrCpu(w.g_a) orelse return false,
+        .g_b = matOrCpu(w.g_b) orelse return false,
+        .beta = matOrCpu(w.beta) orelse return false,
+        .out = matOrCpu(w.out) orelse return false,
+        .conv = w.conv.ptr,
+        .a = w.a.ptr,
+        .dt_bias = w.dt_bias.ptr,
+        .norm = w.norm.ptr,
+        .x = job.x.ptr,
+        .y = job.out.ptr,
+        .state = job.state_dev,
+        .n = @intCast(job.n),
+        .heads = @intCast(c.ssm_v_heads),
+        .dk = @intCast(c.ssm_dk),
+        .taps = @intCast(c.ssm_conv),
+        .lower = c.kda_lower,
+        .eps = c.eps,
+    };
+    const rc = tf_gpu_kda(handle.?, &cj);
+    if (rc != 0)
+    {
+        std.log.err("gpu: KDA failed ({d}); using the CPU from here on", .{-rc});
+        kda_failed = true;
+        return false;
+    }
+    ran.kda += 1;
+    return true;
+}
+
+var kda_failed = false;
+
+fn mambaLayer(job: olmoe.MambaJob) bool
+{
+    const c = job.cfg;
+    const sized = c.mamba_dim <= 256 and for ([_]usize{ 16, 32, 64, 128 }) |s|
+    {
+        if (c.mamba_state == s)
+        {
+            break true;
+        }
+    } else false;
+    if (mamba_failed or failed or check or !sized)
+    {
+        return false;
+    }
+    const w = job.w;
+    const cj: CMamba = .{
+        .in = matOrCpu(w.in) orelse return false,
+        .out = matOrCpu(w.out) orelse return false,
+        .conv = w.conv.ptr,
+        .conv_b = w.conv_b.ptr,
+        .dt_bias = w.dt_bias.ptr,
+        .a = w.a.ptr,
+        .d = w.d.ptr,
+        .norm = w.norm.ptr,
+        .x = job.x.ptr,
+        .y = job.out.ptr,
+        .state = job.state_dev,
+        .n = @intCast(job.n),
+        .heads = @intCast(c.mamba_heads),
+        .dim = @intCast(c.mamba_dim),
+        .ns = @intCast(c.mamba_state),
+        .groups = @intCast(c.mamba_groups),
+        .taps = @intCast(c.ssm_conv),
+        .in_scale = w.in_scale,
+        // Nemotron-H's own code floors the step size in its chunked scan, but not in its one-token update.
+        .dt_min = if (job.n > 1) c.mamba_dt_min else 0,
+        .eps = c.eps,
+    };
+    const rc = tf_gpu_mamba(handle.?, &cj);
+    if (rc != 0)
+    {
+        std.log.err("gpu: Mamba-2 failed ({d}); using the CPU from here on", .{-rc});
+        mamba_failed = true;
+        return false;
+    }
+    ran.mamba += 1;
+    return true;
+}
+
+var mamba_failed = false;
 
 /// Makes `region` (where weights were loaded) readable by kernels, then
 /// routes Q8_0 matmuls there. A rank may map several (TASK-56: its VRAM tier apart from the rest).
@@ -303,7 +611,7 @@ pub fn copiesToDevice() bool
 /// Whether the GPU's expert kernels read all of `e` from mapped memory, so the CPU never needs its bytes.
 pub fn onDevice(e: olmoe.Expert) bool
 {
-    if (check or !e.plain())
+    if (check or !e.onGpu() or (e.gate_b.len > 0 and biasAddrs(e) == null))
     {
         return false;
     }
@@ -319,6 +627,9 @@ pub fn stop() void {
     olmoe.gpu_attention = null;
     olmoe.gpu_delta_rule = null;
     olmoe.gpu_qsa = null;
+    olmoe.gpu_mla = null;
+    olmoe.gpu_kda = null;
+    olmoe.gpu_mamba = null;
     olmoe.gpu_register = null;
     olmoe.gpu_unregister = null;
     olmoe.gpu_adopt = null;
@@ -367,26 +678,42 @@ fn devAddr(m: olmoe.Mat) ?u64
     {
         return null;
     }
-    const p = @intFromPtr(m.bytes.ptr);
+    return devBytes(m.bytes);
+}
+
+/// Where kernels read `bytes`, if they lie in a mapped region.
+fn devBytes(bytes: []const u8) ?u64
+{
+    const p = @intFromPtr(bytes.ptr);
     for (0..maps) |i|
     {
-        if (p >= host_base[i] and p + m.bytes.len <= host_base[i] + host_len[i])
+        if (p >= host_base[i] and p + bytes.len <= host_base[i] + host_len[i])
         {
             return dev_base[i] + (p - host_base[i]);
         }
     }
-    if (p >= live_base and p + m.bytes.len <= live_base + live_len)
+    if (p >= live_base and p + bytes.len <= live_base + live_len)
     {
         return live_dev + (p - live_base);
     }
     for (0..extras) |i|
     {
-        if (p >= extra_base[i] and p + m.bytes.len <= extra_base[i] + extra_len[i])
+        if (p >= extra_base[i] and p + bytes.len <= extra_base[i] + extra_len[i])
         {
             return extra_dev[i] + (p - extra_base[i]);
         }
     }
     return null;
+}
+
+/// Where kernels read an expert's gate, up and down biases (gpt-oss), if all are mapped.
+fn biasAddrs(e: olmoe.Expert) ?[3]u64
+{
+    return .{
+        devBytes(std.mem.sliceAsBytes(e.gate_b)) orelse return null,
+        devBytes(std.mem.sliceAsBytes(e.up_b)) orelse return null,
+        devBytes(std.mem.sliceAsBytes(e.down_b)) orelse return null,
+    };
 }
 
 /// A layer of experts in one call (TASK-12): inputs gathered, every matmul
@@ -402,16 +729,26 @@ fn experts(job: olmoe.ExpertJob) bool
     var down: [max_group]u64 = undefined;
     var first: [max_group + 1]c_int = undefined;
     const e0 = job.experts[0];
-    if (!e0.plain())
-    {
-        return onCpu(e0.gate, .biased);
-    }
+    const biased = e0.gate_b.len > 0;
+    var bias: [3 * max_group]u64 = undefined;
     // Ungated experts (TASK-50) send no gate table, and the kernels take a squared ReLU.
     const ug = e0.ungated();
     const fg = expertFormatOf(e0.up) orelse return onCpu(e0.up, .no_kernel);
     const fd = expertFormatOf(e0.down) orelse return onCpu(e0.down, .no_kernel);
     for (job.experts, 0..) |e, i|
     {
+        if (!e.onGpu())
+        {
+            return onCpu(e.up, .activation);
+        }
+        if (biased)
+        {
+            const at = biasAddrs(e) orelse return onCpu(e.up, .unmapped);
+            for (at, 0..) |v, p|
+            {
+                bias[p * job.experts.len + i] = v;
+            }
+        }
         if (e.ungated() != ug or (!ug and expertFormatOf(e.gate) != fg) or expertFormatOf(e.up) != fg or expertFormatOf(e.down) != fd)
         {
             return onCpu(e.up, .mixed);
@@ -423,7 +760,10 @@ fn experts(job: olmoe.ExpertJob) bool
     }
     first[job.experts.len] = @intCast(job.first[job.experts.len]);
     const gates: ?[*]const u64 = if (ug) null else &gate;
-    const rc = tf_gpu_experts(handle.?, @intCast(job.experts.len), gates, &up, &down, &first, @ptrCast(job.src.ptr), @ptrCast(job.inv.ptr), job.w.ptr, job.x.ptr, @intCast(job.n), @intCast(job.k), @intCast(e0.up.cols), @intCast(e0.up.rows), job.y.ptr, fg, fd, olmoe.swiglu_limit);
+    const rc = if (biased)
+        tf_gpu_experts_oai(handle.?, @intCast(job.experts.len), &gate, &up, &down, &bias, &first, @ptrCast(job.src.ptr), @ptrCast(job.inv.ptr), job.w.ptr, job.x.ptr, @intCast(job.n), @intCast(job.k), @intCast(e0.up.cols), @intCast(e0.up.rows), job.y.ptr, fg, fd, olmoe.swiglu_limit)
+    else
+        tf_gpu_experts(handle.?, @intCast(job.experts.len), gates, &up, &down, &first, @ptrCast(job.src.ptr), @ptrCast(job.inv.ptr), job.w.ptr, job.x.ptr, @intCast(job.n), @intCast(job.k), @intCast(e0.up.cols), @intCast(e0.up.rows), job.y.ptr, fg, fd, olmoe.swiglu_limit);
     if (rc != 0)
     {
         std.log.err("gpu: expert batch failed ({d}); using the CPU from here on", .{-rc});
@@ -431,12 +771,13 @@ fn experts(job: olmoe.ExpertJob) bool
         return false;
     }
     ran.experts += 1;
+    ran.experts_oai += @intFromBool(biased);
     return true;
 }
 
 const max_group = 1024;
 
-const Fallback = enum { no_kernel, unmapped, mixed, biased };
+const Fallback = enum { no_kernel, unmapped, mixed, activation };
 const n_formats = std.enums.values(quant.Format).len;
 /// Calls that stayed on the CPU, by reason and weight format, reported when the run ends.
 var fallbacks: [std.enums.values(Fallback).len][n_formats]u64 = @splat(@splat(0));
@@ -452,7 +793,7 @@ fn onCpu(m: olmoe.Mat, why: Fallback) bool
             .no_kernel => "no GPU kernel reads its format or width",
             .unmapped => "it is outside the memory mapped for the GPU",
             .mixed => "its experts' formats differ within one layer",
-            .biased => "the GPU's expert kernels add no biases and use no gpt-oss SwiGLU",
+            .activation => "the GPU's expert kernels have no GELU, and biases only with gpt-oss's SwiGLU",
         };
         std.log.warn("gpu: a {s} weight ({d}x{d}) runs on the CPU: {s}", .{ @tagName(m.format), m.rows, m.cols, reason });
     }

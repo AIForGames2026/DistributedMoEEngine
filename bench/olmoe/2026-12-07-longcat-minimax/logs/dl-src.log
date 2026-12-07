@@ -1,0 +1,31 @@
+revision b62b68827ead0b7fef3ba98b57f18484acaaec06
+Fetching 9 files:   0%|          | 0/9 [00:00<?, ?it/s]Downloading 'LICENSE' to 'models/t53/lite-src/.cache/huggingface/download/DhCjcNQuMpl4FL346qr3tvNUCgY=.6e6c979ab00d5d481e6c602c3dcadb001e263292.incomplete'
+Download complete. Moving file to models/t53/lite-src/LICENSE
+Downloading 'tokenizer.json' to 'models/t53/lite-src/.cache/huggingface/download/HgM_lKo9sdSCfRtVg7MMFS7EKqo=.5e873a412d2e513c788ff3fb47bbcf84474b8cc6.incomplete'
+Downloading 'configuration_longcat_ngram.py' to 'models/t53/lite-src/.cache/huggingface/download/_ye3IEbBWMFf7SL2TG2YGwAz--w=.a2a1acea39eac9c4afccd4f1b60ec65326f7a7cc.incomplete'
+Downloading 'model_hashes.txt' to 'models/t53/lite-src/.cache/huggingface/download/bJSS2yINUyMqq671BAr9Tp381zw=.3e97485d5c2e629f12562749c9de8dde276a5120.incomplete'
+Downloading 'tokenizer_config.json' to 'models/t53/lite-src/.cache/huggingface/download/vzaExXFZNBay89bvlQv-ZcI6BTg=.1713ab633b29265a3dc6b8ed7b1a946589a9a6f5.incomplete'
+Downloading 'special_tokens_map.json' to 'models/t53/lite-src/.cache/huggingface/download/ahkChHUJFxEmOdq5GDFEmerRzCY=.365debacc452f0526c29fba6aca892fc55d17435.incomplete'
+Downloading 'generation_config.json' to 'models/t53/lite-src/.cache/huggingface/download/3EVKVggOldJcKSsGjSdoUCN1AyQ=.0afc40788627313e1d8ae37e4c8ea2e0ce566e24.incomplete'
+Downloading 'config.json' to 'models/t53/lite-src/.cache/huggingface/download/8_PA_wEVGiVa2goH2H4KQOQpvVY=.4788955a20a7248f4914da121582c88284759038.incomplete'
+Downloading 'modeling_longcat_ngram.py' to 'models/t53/lite-src/.cache/huggingface/download/I3glCOAYyG-T1QtSliCXEIu8qCM=.e3cbe272f1c3e23a4ae587ea1c5d0e2734ffc67a.incomplete'
+Download complete. Moving file to models/t53/lite-src/configuration_longcat_ngram.py
+Download complete. Moving file to models/t53/lite-src/model_hashes.txt
+Download complete. Moving file to models/t53/lite-src/tokenizer_config.json
+Download complete. Moving file to models/t53/lite-src/special_tokens_map.json
+Download complete. Moving file to models/t53/lite-src/generation_config.json
+Download complete. Moving file to models/t53/lite-src/config.json
+Download complete. Moving file to models/t53/lite-src/modeling_longcat_ngram.py
+Fetching 9 files:  89%|████████▉ | 8/9 [00:00<00:00, 28.60it/s]Download complete. Moving file to models/t53/lite-src/tokenizer.json
+Fetching 9 files: 100%|██████████| 9/9 [00:00<00:00, 24.36it/s]
+/home/admin/lukehinojosa/models/t53/lite-src
+DL_EXIT=0
+c5719c2df9c931b11b0336a0fa8bfdceae617c5303d1bad7197436a7daea33a0  models/t53/lite-src/config.json
+a16827e05dd0e4a5d97d5636bfd69d82a8d7698f22c42a15b10ccb810ea83c41  models/t53/lite-src/configuration_longcat_ngram.py
+f9631f9f51372ad6707a0b5d3b422b936ecfe5ce883ad7162bb0fb012a2a7903  models/t53/lite-src/generation_config.json
+4722341d105cec173161f93ccab6d4b49409b368ece23faa22f2f74adddef9ed  models/t53/lite-src/LICENSE
+33f4cd072861577804cb2ca6202d7a728a9fd665389b804ab6c3770cf1255c65  models/t53/lite-src/model_hashes.txt
+d75c6bfc20a1c8045b3958eb2e2167d3e80bb110e8475d64390abe8eb160968f  models/t53/lite-src/modeling_longcat_ngram.py
+e0137d1717388944c22ab5a36a7f15e5180a69bead466d9da671a16b6f4e4ee9  models/t53/lite-src/special_tokens_map.json
+f12798e83397ee682396deec089e1745fbabea184370a3da7805b0dfe395c616  models/t53/lite-src/tokenizer_config.json
+fd227140f6dfb2478bd710d2cf7223913761259a283a1f1bc35c8d9bddba8f1f  models/t53/lite-src/tokenizer.json

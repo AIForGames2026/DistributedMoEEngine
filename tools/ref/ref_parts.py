@@ -58,6 +58,34 @@ def out_tensor(out):
     return out[0] if isinstance(out, tuple) else out
 
 
+def longcat_hooks(layers, out, save):
+    """Hooks for LongCat (TASK-53), whose layers are two of the engine's: the first has the MoE block, whose
+    output joins the second's, and a dense block on the same input; the second has a dense block."""
+    out["config"] = np.array([TOKENS, 2 * len(layers)], dtype=np.int32)
+    hooks = []
+
+    def part(mod, x_name, y_name):
+        def hook(_mod, args, kwargs, res):
+            if x_name:
+                save(x_name, first_tensor(args, kwargs, "hidden_states"))
+            save(y_name, out_tensor(res))
+        hooks.append(mod.register_forward_hook(hook, with_kwargs=True))
+
+    for l, layer in enumerate(layers):
+        for i in (0, 1):
+            part(layer.self_attn[i], f"layer{2 * l + i}.attn.x", f"layer{2 * l + i}.attn.y")
+            part(layer.mlps[i], f"layer{2 * l + i}.ffn.x", f"layer{2 * l + i}.ffn.y")
+        out[f"layer{2 * l + 1}.ffn.dense"] = np.array([1], dtype=np.int32)
+        part(layer.mlp, None, f"layer{2 * l}.ffn.routed")
+
+        def router(_mod, _args, res, l=l):
+            order = res[0].argsort(-1)
+            out[f"layer{2 * l}.ffn.idx"] = torch.gather(res[0], 1, order).numpy().astype(np.int32)
+            out[f"layer{2 * l}.ffn.w"] = torch.gather(res[1], 1, order).detach().float().numpy().astype(np.float32)
+        hooks.append(layer.mlp.router.register_forward_hook(router))
+    return hooks
+
+
 def record(kind, out_dir):
     stem = os.path.join(out_dir, kind if kind.endswith("_gpu") else f"{kind}_conv")
     model, cfg, fam = build_gguf([stem + ".gguf"], stem + ".config.json")
@@ -72,6 +100,9 @@ def record(kind, out_dir):
     def save(name, x):
         out[name] = x.detach().float().reshape(TOKENS, -1).numpy().astype(np.float32) if x.dim() > 1 else x.detach().float().numpy()
 
+    if hasattr(layers[0], "mlps"):
+        hooks = longcat_hooks(layers, out, save)
+        layers = []
     for l, layer in enumerate(layers):
         mixer = getattr(layer, "mixer", None)
         if mixer is not None:

@@ -1,0 +1,14 @@
+abi_test: ok
+test
++- run test w
+swarm: an item from liar failed its check; trying another source
+udp loopback: 130 MB/s
+udp loopback, 2% dropped: 84 MB/s
+node: the dashboard refused the link: Too many wrong passphrases lately; try again in a few minutes.
+failed command: ".\\.zig-cache\\o\\17536d24a72792256dd2530adbed7190\\test.exe" "--cache-dir=.\\.zig-cache" --seed=0x29e2c7fc --listen=-
+Build Summary: 5/5 steps succeeded; 200/200 tests passed
+test success
++- run test 200 pass (200 total) 11s MaxRSS:71M
+|  +- compile test debug native success 11s MaxRSS:1G
++- run exe abi_test success 19ms
+   +- compile exe abi_test debug native success 287ms MaxRSS:29M

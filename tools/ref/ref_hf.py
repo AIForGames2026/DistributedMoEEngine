@@ -45,7 +45,7 @@ import transformers
 from transformers import AutoConfig, AutoModelForCausalLM
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from ref_moe import parse, serialize  # noqa: E402
+from ref_moe import LazyRows, parse, serialize  # noqa: E402
 from ref_olmoe import PROMPTS, record  # noqa: E402
 from ref_gptoss import LazyExperts  # noqa: E402
 
@@ -443,8 +443,6 @@ def undo_qwen38(g, cfg, name, x):
 def patch_qwen38(g, cfg, model):
     """The n-gram table stays quantized (only the rows a batch names dequantize), and its hash
     constants come from the GGUF, checked against transformers' own on tiny vocabularies."""
-    from ref_qwen38 import LazyRows
-
     table = g.t["per_layer_token_embd.weight"]
     rows = lambda ids: g.gguf.quants.dequantize(np.asarray(table.data[ids]), table.tensor_type)  # noqa: E731
     consts = [g.field(f"{g.arch}.ple.{k}") for k in ("layer_multipliers", "head_offsets", "head_vocab_sizes")]
@@ -604,6 +602,11 @@ PINNED = {
     "arctic": ("ARCTIC_CODE", "Snowflake/snowflake-arctic-instruct at be318cae5aba5291208f27d30991a5150500887d", "modeling_arctic",
                {"configuration_arctic.py": "08e22049a3ca8ae700906644d225dfc87b61ebb1f28090a931e8d5e5b49f6b3a",
                 "modeling_arctic.py": "d659a74ebdf84d58652129f1888adea98f74356e8f4671315112073edc8224bb"}),
+    # TASK-53: LongCat-Flash-Lite's n-gram embedding (MIT), on transformers' longcat_flash.
+    "longcat-lite": ("LONGCAT_CODE", "meituan-longcat/LongCat-Flash-Lite at b62b68827ead0b7fef3ba98b57f18484acaaec06",
+                     "modeling_longcat_ngram",
+                     {"configuration_longcat_ngram.py": "a16827e05dd0e4a5d97d5636bfd69d82a8d7698f22c42a15b10ccb810ea83c41",
+                      "modeling_longcat_ngram.py": "d75c6bfc20a1c8045b3958eb2e2167d3e80bb110e8475d64390abe8eb160968f"}),
 }
 
 
@@ -843,6 +846,183 @@ def choice_gate_bias(logits, mlp):
     return torch.sigmoid(logits.float()) + mlp.gate.e_score_correction_bias
 
 
+def longcat_rename(name):
+    """transformers' LongCat names as the fork's converter renames them (TASK-53): each layer is two
+    blocks, the first with the MoE block and the first dense block (as shared experts), the second
+    with the second dense block."""
+    if name.startswith("model.ngram_embeddings.embedders."):
+        return "lazy"  # patch_longcat reads the n-gram tables row by row
+    m = re.match(r"model\.layers\.(\d+)\.(.*)$", name)
+    if not m:
+        return name
+    layer, rest = int(m.group(1)), m.group(2)
+    sub = re.match(r"(self_attn|input_layernorm|post_attention_layernorm)\.([01])\.(.*)$", rest)
+    if sub:
+        return f"model.layers.{2 * layer + int(sub.group(2))}.{sub.group(1)}.{sub.group(3)}"
+    for old, new, odd in (("mlps.0.", "mlp.shared_experts.", 0), ("mlps.1.", "mlp.", 1),
+                          ("mlp.router.classifier.", "mlp.gate.", 0), ("mlp.router.", "mlp.gate.", 0),
+                          ("mlp.experts.", "mlp.experts.", 0)):
+        if rest.startswith(old):
+            return f"model.layers.{2 * layer + odd}.{new}{rest[len(old):]}"
+    return name
+
+
+def undo_longcat(g, cfg, name, x):
+    block = layer_of(longcat_rename(name))
+    if name.endswith("kv_b_proj.weight"):
+        return join_kv_b(g(f"blk.{block}.attn_k_b.weight"), g(f"blk.{block}.attn_v_b.weight"))
+    if x is None and name.endswith("e_score_correction_bias"):
+        return g(f"blk.{block}.exp_probs_b.bias")
+    return x
+
+
+def patch_longcat(g, cfg, model):
+    """Lite's n-gram tables stay as the GGUF has them: only the rows a batch names are dequantized."""
+    emb = getattr(model.model, "ngram_embeddings", None)
+    if emb is None:
+        return
+    q = g.gguf.GGMLQuantizationType
+
+    def rows_of(t):
+        if t.tensor_type in (q.F32, q.F16):
+            return lambda ids: np.asarray(t.data[ids], dtype=np.float32)
+        return lambda ids: g.gguf.quants.dequantize(np.asarray(t.data[ids]), t.tensor_type)
+
+    for j in range(len(emb.embedders)):
+        emb.embedders[j] = LazyRows(rows_of(g.t[f"ngram_embd.{j}.weight"]))
+
+
+def longcat_cfg(d):
+    d = {k: v for k, v in d.items() if k not in ("auto_map", "architectures", "quantization_config")}
+    cfg = transformers.LongcatFlashConfig(**d)
+    cfg.torch_dtype = torch.float32
+    return cfg
+
+
+def longcat_save(model, folder, d):
+    """The fork's converter knows LongCat by Lite's class name only, and reads Lite's n-gram keys when they are there."""
+    from safetensors.torch import save_file
+
+    os.makedirs(folder, exist_ok=True)
+    # Lite's n-gram embedding holds the token embedding too, under a second name.
+    state = {k: v.detach().contiguous() for k, v in model.state_dict().items() if "word_embeddings" not in k}
+    save_file(state, os.path.join(folder, "model.safetensors"), metadata={"format": "pt"})
+    with open(os.path.join(folder, "config.json"), "w") as f:
+        json.dump({**d, "architectures": ["LongcatFlashNgramForCausalLM"]}, f, indent=1)
+
+
+def record_longcat(model, cfg, prompts, gen):
+    """Goldens for LongCat (TASK-53) by the engine's blocks: each of transformers' layers is two, the
+    first ending after its first dense block, and the first holds the layer's expert choices."""
+    layers = model.model.layers
+    blocks = 2 * len(layers)
+    k = cfg.moe_topk
+    out = {"config": torch.tensor([len(prompts), blocks, cfg.n_routed_experts, k, cfg.hidden_size, cfg.vocab_size],
+                                  dtype=torch.int32)}
+    seen = {"on": False}
+    gaps = []
+
+    def gap_of(router, x):
+        logits = torch.nn.functional.linear(x.reshape(-1, cfg.hidden_size).float(), router.classifier.weight.float())
+        s = torch.topk(logits.softmax(dim=-1) + router.e_score_correction_bias, k + 1, dim=-1).values
+        return float((s[..., k - 1] - s[..., k]).min())
+
+    def on_router(l):
+        def hook(mod, args, res):
+            if seen["on"]:
+                seen[("idx", l)] = res[0].clone()
+                seen["gap"] = min(seen.get("gap", float("inf")), gap_of(mod, args[0]))
+            elif seen.get("gen"):
+                g_now = gap_of(mod, args[0].reshape(-1, cfg.hidden_size)[-1:])
+                if l == 0:
+                    gaps.append(g_now)
+                else:
+                    gaps[-1] = min(gaps[-1], g_now)
+        return hook
+
+    def on_middle(l):
+        def hook(_mod, args):
+            if seen["on"]:
+                seen[("hidden", 2 * l)] = args[0][0].clone()
+        return hook
+
+    def on_layer(l):
+        def hook(_mod, _args, res):
+            if seen["on"]:
+                seen[("hidden", 2 * l + 1)] = (res[0] if isinstance(res, tuple) else res)[0].clone()
+        return hook
+
+    hooks = [layers[l].mlp.router.register_forward_hook(on_router(l)) for l in range(len(layers))]
+    hooks += [layers[l].input_layernorm[1].register_forward_pre_hook(on_middle(l)) for l in range(len(layers))]
+    hooks += [layers[l].register_forward_hook(on_layer(l)) for l in range(len(layers))]
+    with torch.no_grad():
+        for p, ids in enumerate(prompts):
+            seen["on"] = True
+            res = model(torch.tensor([ids]), use_cache=False)
+            seen["on"] = False
+            out[f"prompt{p}.tokens"] = torch.tensor(ids, dtype=torch.int32)
+            out[f"prompt{p}.logits"] = res.logits[0].contiguous()
+            for b in range(blocks):
+                out[f"prompt{p}.layer{b}.hidden"] = seen[("hidden", b)].contiguous()
+                if b % 2 == 0:
+                    idx = seen[("idx", b // 2)]
+                    out[f"prompt{p}.layer{b}.topk_idx"] = torch.sort(idx, dim=-1).values.to(torch.int32).contiguous()
+            if gen:
+                gaps.clear()
+                seen["gen"] = True
+                g = model.generate(torch.tensor([ids]), max_new_tokens=gen, min_new_tokens=gen, do_sample=False,
+                                   eos_token_id=None, pad_token_id=0, output_logits=True, return_dict_in_generate=True)
+                seen["gen"] = False
+                out[f"prompt{p}.gen_tokens"] = g.sequences[0, len(ids):].to(torch.int32).contiguous()
+                out[f"prompt{p}.gen_logits"] = torch.cat([x.float() for x in g.logits]).contiguous()
+                if len(gaps) != gen:
+                    sys.exit(f"recorded {len(gaps)} router gaps for {gen} generated steps")
+                out[f"prompt{p}.gen_gaps"] = torch.tensor(gaps, dtype=torch.float32)
+    for h in hooks:
+        h.remove()
+    return out, seen.get("gap", float("inf"))
+
+
+def m1_cfg(d):
+    """MiniMax-M1's config as transformers' minimax config: lightning attention where its list has 0."""
+    m1_only = ("auto_map", "architectures", "quantization_config", "model_type", "attn_type_list", "rotary_dim", "postnorm",
+               "shared_intermediate_size", "shared_moe_mode", "rope_theta", "layernorm_full_attention_alpha",
+               "layernorm_full_attention_beta", "layernorm_linear_attention_alpha", "layernorm_linear_attention_beta",
+               "layernorm_mlp_alpha", "layernorm_mlp_beta")
+    if d.get("rotary_dim", d["head_dim"]) != d["head_dim"] or d.get("shared_intermediate_size", 0) or not d.get("postnorm", True):
+        sys.exit("transformers' minimax rotates whole heads and has no shared expert and only post-norm layers")
+    cfg = transformers.MiniMaxConfig(
+        **{k: v for k, v in d.items() if k not in m1_only},
+        layer_types=["full_attention" if t else "linear_attention" for t in d["attn_type_list"]],
+        full_attn_alpha_factor=d["layernorm_full_attention_alpha"], full_attn_beta_factor=d["layernorm_full_attention_beta"],
+        linear_attn_alpha_factor=d["layernorm_linear_attention_alpha"],
+        linear_attn_beta_factor=d["layernorm_linear_attention_beta"],
+        mlp_alpha_factor=d["layernorm_mlp_alpha"], mlp_beta_factor=d["layernorm_mlp_beta"],
+        rope_parameters=dict(rope_type="default", rope_theta=d["rope_theta"]))
+    cfg.dtype = torch.float32
+    return cfg
+
+
+M1_DECAYS = ("slope_rate", "query_decay", "key_decay", "diagonal_decay")
+
+
+def m1_model(cfg):
+    """transformers' minimax, whose saved weights leave out the decays it computes."""
+    model = transformers.MiniMaxForCausalLM(cfg)
+    for layer in model.model.layers:
+        layer.self_attn._non_persistent_buffers_set.update(M1_DECAYS)
+    return model
+
+
+def patch_m1(g, cfg, model):
+    for layer in model.model.layers:
+        attn = layer.self_attn
+        if hasattr(attn, "slope_rate"):
+            slope = attn.get_slope_rate(device="cpu")
+            for name, x in zip(M1_DECAYS, (slope, *attn.decay_factors(slope))):
+                setattr(attn, name, x)
+
+
 def record_nocache(model, cfg, prompts, gen):
     """record() for modeling code that generate() no longer drives (Grok-1's and Arctic's legacy caches):
     the same goldens, with each greedy token from a whole forward pass."""
@@ -875,6 +1055,8 @@ def record_nocache(model, cfg, prompts, gen):
     return out, gap
 
 
+LONGCAT_TINY = dict(ffn_hidden_size=96, expert_ffn_hidden_size=32, zero_expert_num=4, moe_topk=3, qk_nope_head_dim=32,
+                    qk_rope_head_dim=8, v_head_dim=24, head_dim=8)
 MAMBA_TINY = dict(mamba_num_heads=8, mamba_head_dim=16, ssm_state_size=16, n_groups=2, chunk_size=4)
 
 
@@ -996,6 +1178,22 @@ FAMILIES = {
     # attention meets both an MoE and a dense block, and a step-size rank the tiny width allows.
     "jamba": Family("5.23.0", undo=undo_jamba, patch=patch_jamba, record=choice_softmax, keep=list(range(6)),
                     tiny=dict(attn_layer_period=3, attn_layer_offset=1, mamba_dt_rank=8)),
+    # TASK-53: LongCat-Flash, 8 experts and 4 zero-compute ones, with the fork's converter. Lite adds the
+    # n-gram embedding (Meituan's code, pinned above), with six tables, which the converter maps only up
+    # to the block count, so three layers.
+    "longcat_flash": Family(config=longcat_cfg, model=lambda c: transformers.LongcatFlashForCausalLM(c), rename=longcat_rename,
+                            undo=undo_longcat, record="longcat", tiny_bias=True, save=longcat_save,
+                            tiny=dict(LONGCAT_TINY, model_type="longcat_flash")),
+    "longcat_flash_ngram": Family(config=pinned_cfg("longcat-lite", "LongcatFlashNgramConfig"),
+                                  model=lambda c: pinned_code("longcat-lite").LongcatFlashNgramForCausalLM(c),
+                                  rename=longcat_rename, undo=undo_longcat, patch=patch_longcat, record="longcat",
+                                  tiny_bias=True, keep=[0, 1, 2], save=longcat_save,
+                                  tiny=dict(LONGCAT_TINY, model_type="longcat_flash_ngram", hidden_size=96, emb_neighbor_num=4,
+                                            emb_split_num=2, ngram_vocab_size_ratio=2)),
+    # MiniMax-M1 on transformers' minimax: lightning attention around one attention layer, as M1 has every
+    # eighth; blocks of 4 positions so the prompts cross them, and whole heads rotated, as transformers does.
+    "minimax_m1": Family("5.23.0", config=m1_cfg, model=m1_model, patch=patch_m1, record=choice_softmax,
+                         keep=[0, 6, 7, 8], tiny=dict(rotary_dim=16, block_size=4)),
 }
 
 
@@ -1010,7 +1208,9 @@ def glm_text_cfg(d):
 
 def family_config(d):
     """The family and transformers config for a config.json's contents (a whole one or its text part)."""
-    kind = d.get("model_type", "").removesuffix("_text")
+    # LongCat's configs give their class only (TASK-53).
+    by_class = {"LongcatFlashForCausalLM": "longcat_flash", "LongcatFlashNgramForCausalLM": "longcat_flash_ngram"}
+    kind = (d.get("model_type") or by_class.get((d.get("architectures") or [""])[0], "")).removesuffix("_text")
     if kind == "nemotron_h":
         # One model_type for dense, MoE and puzzle models, told apart as the converter does.
         kind = "nemotron_h_puzzle" if "block_configs" in d else "nemotron_h_moe" if "num_experts_per_tok" in d else kind
@@ -1192,6 +1392,8 @@ def record_with(fam, model, cfg, prompts, gen):
         from ref_qwen38 import record as rec
     elif fam.record == "glm53":
         from ref_glm53 import record as rec
+    elif fam.record == "longcat":
+        rec = record_longcat
     elif fam.record == "nocache":
         rec = record_nocache
     elif fam.record == "olmoe" or "output_router_logits" in inspect.signature(model.forward).parameters:
@@ -1232,7 +1434,8 @@ def shrink(d, fam, extra=None):
     """The real config with tiny sizes, keeping `fam.keep` of its layers (or the first two) and so its layer mix."""
     d = json.loads(json.dumps(d))
     text = d.get("text_config", d)
-    count = "n_layers" if "n_layers" in text else "num_hidden_layers"  # DBRX's name
+    # DBRX's name, and LongCat's count of layers that are two blocks each.
+    count = next((c for c in ("n_layers", "num_hidden_layers", "num_layers") if c in text), "num_hidden_layers")
     # Bolt's config gives its layer count only as the length of its layer list.
     n = text[count] if count in text else len(text["layers_block_type"])
     keep = fam.keep or list(range(n))[:2]
@@ -1305,7 +1508,9 @@ def tiny_vocab(self):
     self.gguf_writer.add_token_types([1] * 256)
     self.gguf_writer.add_token_merges([])
 
-pick = conv.get_model_class
+# Older converters (the LongCat fork's) pick the class through ModelBase.
+old = not hasattr(conv, "get_model_class")
+pick = conv.ModelBase.from_model_architecture if old else conv.get_model_class
 
 def per_layer_experts(inner):
     # TASK-50: a puzzle model's MoE layers each have their own expert count; the converter merges by one.
@@ -1333,7 +1538,25 @@ def tiny_class(*args, **kwargs):
         cls.modify_tensors = per_layer_experts(cls.modify_tensors)
     if cls.__name__ == "Llama4Model":
         cls.set_gguf_parameters = llama4_keys(cls.set_gguf_parameters)
+    if cls.__name__ == "LongcatFlashNgramModel":
+        cls.set_gguf_parameters = longcat_keys(cls.set_gguf_parameters)
+    if cls.__name__ == "MiniMaxText01Model":
+        cls._get_suppress_tokens = lambda self: None  # it reads the real tokenizer and shards
     return cls
+
+def longcat_keys(inner):
+    # TASK-53: the fork writes n-gram keys for every model, which plain LongCat-Flash lacks, and Lite's
+    # n-grams start over after the end-of-text token, which the tiny vocabulary leaves out.
+    def params(self):
+        if self.hparams.get("emb_neighbor_num") is None:
+            for k in ("emb_neighbor_num", "emb_split_num", "ngram_vocab_size_ratio"):
+                self.hparams[k] = 0
+            w = self.gguf_writer
+            w.add_ngram_neighbor_num = w.add_ngram_split_num = w.add_ngram_vocab_size_ratio = lambda value: None
+        else:
+            self.gguf_writer.add_eos_token_id(self.hparams["eos_token_id"])
+        inner(self)
+    return params
 
 def llama4_keys(inner):
     # TASK-51: llama.cpp's Llama 4 files leave out the chunk and the query scale, which tiny models shrink.
@@ -1344,7 +1567,10 @@ def llama4_keys(inner):
         self.gguf_writer.add_attn_temperature_scale(self.hparams["attn_scale"])
     return params
 
-conv.get_model_class = tiny_class
+if old:
+    conv.ModelBase.from_model_architecture = staticmethod(tiny_class)
+else:
+    conv.get_model_class = tiny_class
 sys.argv = ["convert_hf_to_gguf.py"] + sys.argv[2:]
 conv.main()
 '''

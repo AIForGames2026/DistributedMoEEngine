@@ -47,6 +47,8 @@ const deepseek = @import("deepseek.zig");
 const gptoss = @import("gptoss.zig");
 const families = @import("families.zig");
 const mamba = @import("mamba.zig");
+const longcat = @import("longcat.zig");
+const lightning = @import("lightning.zig");
 pub const KvFormat = kv_format.KvFormat;
 
 pub const QkNorm = enum { none, whole, per_head, unit };
@@ -235,6 +237,26 @@ pub const Config = struct {
     moe_step: usize = 0,
     /// The file's `rope_freqs` divide each pair's frequency (Llama 3's rope scaling).
     rope_freqs: bool = false,
+    /// TASK-53 (LongCat-Flash): router rows past `experts` that choose the identity, a zero-compute
+    /// expert that passes its input through, weighed like any other.
+    zero_experts: usize = 0,
+    /// An MoE layer's routed output skips ahead: it is added with the next layer's feed-forward block.
+    moe_shortcut: bool = false,
+    /// MLA's query and normalized latent are multiplied by these (LongCat-Flash); 1 for none.
+    mla_q_scale: f32 = 1,
+    mla_kv_scale: f32 = 1,
+    /// The epsilon of MLA's two inner norms, or 0 for the model's own.
+    mla_eps: f32 = 0,
+    /// LongCat's n-gram embedding: longest n-gram (0 for none), hash tables per n-gram size,
+    /// the tables' base size, and the token n-grams never reach back past.
+    ngram: usize = 0,
+    ngram_split: usize = 0,
+    ngram_base: u64 = 0,
+    ngram_eos: u32 = 0,
+    /// MiniMax-M1: the recurrent layers are lightning attention (a linear attention with decay).
+    lightning: bool = false,
+    /// Post-norm residuals (MiniMax): each block adds to its normalized input times this, 0 for none.
+    postnorm_alpha: f32 = 0,
 
     pub fn qDim(self: Config) usize
     {
@@ -376,11 +398,27 @@ pub const Config = struct {
     /// value head's matrix (Gated DeltaNet) or each head's state (Mamba-2).
     pub fn stateFloats(self: Config) usize
     {
+        if (self.lightning)
+        {
+            return self.heads * self.head_dim * self.head_dim;
+        }
         if (self.mamba_heads != 0)
         {
             return (self.ssm_conv - 1) * self.convDim() + self.mamba_heads * self.mamba_dim * self.mamba_state;
         }
         return (self.ssm_conv - 1) * self.convDim() + self.ssm_v_heads * self.ssm_dk * self.ssm_dv;
+    }
+
+    /// The router's rows: the experts, then any zero-compute ones.
+    pub fn routerRows(self: Config) usize
+    {
+        return self.experts + self.zero_experts;
+    }
+
+    /// The n-gram embedding's tables: one per n-gram size from 2 and split.
+    pub fn ngramTables(self: Config) usize
+    {
+        return (self.ngram - 1) * self.ngram_split;
     }
 
     pub fn kvDim(self: Config) usize
@@ -1844,6 +1882,8 @@ pub const Layer = struct {
     mamba: ?mamba.Weights = null,
     latent_down: Mat = Mat.empty,
     latent_up: Mat = Mat.empty,
+    /// TASK-53: MiniMax's lightning attention in place of attention.
+    lightning: ?lightning.Weights = null,
 };
 
 /// A hyper-connection (TASK-31): an RMSNorm over each stream (`norm`, streams x d_model),
@@ -1912,6 +1952,9 @@ pub const Weights = struct {
     head: Mat,
     out_hc: ?Hyper = null,
     ple: ?Ple = null,
+    /// LongCat's n-gram tables and their projections to the model's width (TASK-53), empty for none.
+    ngram_tables: []Mat = &.{},
+    ngram_projs: []Mat = &.{},
     /// TASK-49: the output norm's bias and the head's (Phi-3.5-MoE), empty for none.
     out_norm_b: []f32 = &.{},
     head_b: []f32 = &.{},
@@ -2177,6 +2220,16 @@ pub const Weights = struct {
             else if (cfg.recurrent(i) and cfg.mamba_heads != 0)
             {
                 l.mamba = try mambaWeights(g, h, cfg, i);
+            }
+            else if (cfg.recurrent(i) and cfg.lightning)
+            {
+                const inner = cfg.qDim();
+                l.lightning = .{
+                    .qkv = try g.mat(n(&buf, i, "attn_qkv"), 3 * inner, d),
+                    .gate = try g.mat(n(&buf, i, "attn_gate"), inner, d),
+                    .norm = try g.vec(n(&buf, i, "attn_norm_2"), inner),
+                    .out = try g.mat(n(&buf, i, "attn_output"), d, inner),
+                };
             }
             else if (cfg.recurrent(i) and cfg.ssm_merged)
             {
@@ -2446,6 +2499,8 @@ pub const KvCache = struct {
     ple_ctx: [Config.max_ngram]u32 = @splat(0),
     ple_eos: u32 = 0,
     ple_conv: []f32 = &.{},
+    /// LongCat's n-gram embedding (TASK-53): every position's token, which its n-grams read back over.
+    tokens: []u32 = &.{},
 
     /// Where a tiered cache keeps its positions (`kv_tier.zig`). Attention
     /// on it runs on the GPU only.
@@ -2501,6 +2556,11 @@ pub const KvCache = struct {
             self.ple_eos = cfg.ple_eos;
             self.ple_conv = try big_allocator.alloc(f32, cfg.pleHeld() * cfg.residual());
         }
+        errdefer big_allocator.free(self.ple_conv);
+        if (cfg.ngram > 0)
+        {
+            self.tokens = try big_allocator.alloc(u32, self.cap);
+        }
         self.resetPle();
         if (gpu_register) |reg|
         {
@@ -2532,6 +2592,7 @@ pub const KvCache = struct {
         big_allocator.free(self.qsa);
         big_allocator.free(self.dsa);
         big_allocator.free(self.ple_conv);
+        big_allocator.free(self.tokens);
     }
 
     /// Device address of an attention layer's complete blocks' pooled keys, or 0 without a GPU.
@@ -2867,8 +2928,13 @@ pub fn step(gpa: std.mem.Allocator, w: *const Weights, moe: Moe, cache: *KvCache
     const rope_sn = try a.alloc(f32, n * rope.half);
     const big = @max(@max(@max(cfg.d_ff, cfg.shared_ff), @max(cfg.dense_ff, cfg.ssm_v_heads * cfg.ssm_dv)), cfg.mambaInner());
     const scratch = try a.alloc(f32, @max(@max(@max(d, qd), @max(big, R)), @max(@max(cfg.heads * cfg.mla_v, cfg.heads * cfg.mla_k), cfg.mla_q_rank)));
-    const probs = try a.alloc(f32, n * cfg.experts);
+    const probs = try a.alloc(f32, n * cfg.routerRows());
     const idx = try a.alloc(u32, n * k);
+    // LongCat (TASK-53): each token's choices with the zero-compute ones, their weights summed, and
+    // the MoE block's output that waits for the next layer.
+    const idx_all = try a.alloc(u32, if (cfg.zero_experts > 0) n * k else 0);
+    const zero_w = try a.alloc(f32, if (cfg.zero_experts > 0) n else 0);
+    const shortcut = try a.alloc(f32, if (cfg.moe_shortcut) n * d else 0);
     const wts = try a.alloc(f32, n * k);
     const routed_x = try a.alloc(f32, if (cfg.route_input) n * d else 0);
     // Lookahead guesses: per horizon and target layer, top_k + extra experts per token.
@@ -2901,27 +2967,39 @@ pub fn step(gpa: std.mem.Allocator, w: *const Weights, moe: Moe, cache: *KvCache
     const ds_bufs: ?deepseek.Buffers = if (has.mla_rope) try deepseek.Buffers.init(a, cfg, n) else null;
     const attn: Attention = if (has.gqa) try .init(a, cfg, n, pos0) else undefined;
     const mamba_bufs: mamba.Buffers = try .init(a, cfg, n);
+    const light_bufs: lightning.Buffers = try .init(a, cfg, n);
     const lat_x = try a.alloc(f32, n * cfg.latent);
     const lat_y = try a.alloc(f32, n * cfg.latent);
 
-    for (tokens, 0..) |tok, t|
+    for (tokens) |tok|
     {
         if (tok >= cfg.vocab)
         {
             return error.BadToken;
         }
-        const ht = h[t * R ..][0..R];
-        w.embed.row(tok, ht[0..d]);
-        if (cfg.embed_scale != 1)
+    }
+    if (cfg.ngram > 0)
+    {
+        @memcpy(cache.tokens[pos0..][0..n], tokens);
+        try longcat.embed(a, cfg, w, cache.tokens, pos0, n, h, scratch);
+    }
+    else
+    {
+        for (tokens, 0..) |tok, t|
         {
-            for (ht[0..d]) |*v|
+            const ht = h[t * R ..][0..R];
+            w.embed.row(tok, ht[0..d]);
+            if (cfg.embed_scale != 1)
             {
-                v.* *= cfg.embed_scale;
+                for (ht[0..d]) |*v|
+                {
+                    v.* *= cfg.embed_scale;
+                }
             }
-        }
-        for (1..cfg.streams) |s|
-        {
-            @memcpy(ht[s * d ..][0..d], ht[0..d]);
+            for (1..cfg.streams) |s|
+            {
+                @memcpy(ht[s * d ..][0..d], ht[0..d]);
+            }
         }
     }
     const guess_inj = try a.alloc(f32, if (la != null) n * cfg.streams else 0);
@@ -2985,6 +3063,11 @@ pub fn step(gpa: std.mem.Allocator, w: *const Weights, moe: Moe, cache: *KvCache
                 mamba.run(&mamba_bufs, cfg, mw, cache.recurrentState(cfg.recurrentIndex(li)), x, n, tmp, scratch);
                 Profile.lap(&profile.recurrent, &pt);
             }
+            else if (l.lightning) |lw|
+            {
+                lightning.run(&light_bufs, cfg, lw, li, cache.recurrentState(cfg.recurrentIndex(li)), x, n, tmp, scratch);
+                Profile.lap(&profile.recurrent, &pt);
+            }
             else if (l.lin) |lin|
             {
                 const ri = cfg.recurrentIndex(li);
@@ -3035,7 +3118,7 @@ pub fn step(gpa: std.mem.Allocator, w: *const Weights, moe: Moe, cache: *KvCache
             }
             else
             {
-                pool.parallelFor(threads, n, TokenLoops.Add{ .h = h, .y = tmp, .d = d, .scale = cfg.residual_scale }, TokenLoops.Add.run);
+                pool.parallelFor(threads, n, TokenLoops.Add{ .h = h, .y = tmp, .d = d, .scale = cfg.residual_scale, .base = if (cfg.postnorm_alpha != 0) x else &.{}, .alpha = cfg.postnorm_alpha }, TokenLoops.Add.run);
             }
         }
 
@@ -3098,6 +3181,13 @@ pub fn step(gpa: std.mem.Allocator, w: *const Weights, moe: Moe, cache: *KvCache
                 {
                     f("mlp_out", li, out);
                 }
+                if (cfg.moe_shortcut and li > 0 and cfg.moeAt(li - 1))
+                {
+                    for (out, shortcut) |*o, v|
+                    {
+                        o.* += v;
+                    }
+                }
             }
             else
             {
@@ -3123,6 +3213,20 @@ pub fn step(gpa: std.mem.Allocator, w: *const Weights, moe: Moe, cache: *KvCache
                 {
                     scoreGuesses(p, guess, idx, li, n, k, kx, horizon, cfg.layers);
                 }
+                if (cfg.zero_experts > 0)
+                {
+                    // Zero-compute experts run here, as their weight times the input, and the others skip them.
+                    @memcpy(idx_all, idx);
+                    @memset(zero_w, 0);
+                    for (idx, wts, 0..) |*e, wt, c|
+                    {
+                        if (e.* >= cfg.experts)
+                        {
+                            zero_w[c / k] += wt;
+                            e.* = Capacity.skip;
+                        }
+                    }
+                }
                 if (moe.capacity) |cap|
                 {
                     cap.apply(li, idx, wts, n * k, cap_count, cap_list);
@@ -3131,6 +3235,17 @@ pub fn step(gpa: std.mem.Allocator, w: *const Weights, moe: Moe, cache: *KvCache
                 if (dump) |f|
                 {
                     f("router_w", li, wts[0 .. n * k]);
+                }
+                if (cfg.zero_experts > 0)
+                {
+                    // A skipped call must weigh nothing.
+                    for (idx, wts) |e, *wt|
+                    {
+                        if (e == Capacity.skip)
+                        {
+                            wt.* = 0;
+                        }
+                    }
                 }
                 if (l.latent_down.rows > 0)
                 {
@@ -3158,9 +3273,26 @@ pub fn step(gpa: std.mem.Allocator, w: *const Weights, moe: Moe, cache: *KvCache
                 {
                     try moe.run(moe.ctx, li, x, n, idx, wts, out);
                 }
+                if (cfg.zero_experts > 0)
+                {
+                    for (0..n) |t|
+                    {
+                        for (out[t * d ..][0..d], x[t * d ..][0..d]) |*o, v|
+                        {
+                            o.* += zero_w[t] * v;
+                        }
+                    }
+                    @memcpy(idx, idx_all);
+                }
                 if (dump) |f|
                 {
                     f("routed_out", li, out);
+                }
+                if (cfg.moe_shortcut)
+                {
+                    // LongCat's routed output joins the next layer's feed-forward output instead.
+                    @memcpy(shortcut, out);
+                    @memset(out, 0);
                 }
                 if (l.shared) |se|
                 {
@@ -3194,7 +3326,7 @@ pub fn step(gpa: std.mem.Allocator, w: *const Weights, moe: Moe, cache: *KvCache
             }
             else
             {
-                pool.parallelFor(threads, n, TokenLoops.Add{ .h = h, .y = tmp, .d = d, .scale = cfg.residual_scale }, TokenLoops.Add.run);
+                pool.parallelFor(threads, n, TokenLoops.Add{ .h = h, .y = tmp, .d = d, .scale = cfg.residual_scale, .base = if (cfg.postnorm_alpha != 0) x else &.{}, .alpha = cfg.postnorm_alpha }, TokenLoops.Add.run);
             }
         }
         if (la) |p|
@@ -3308,7 +3440,7 @@ const Has = struct {
             s.kda = s.kda or l.kda != null;
             s.mla_dsa = s.mla_dsa or l.mla_dsa != null;
             s.mla_rope = s.mla_rope or l.mla_rope != null;
-            s.gqa = s.gqa or (l.lin == null and l.kda == null and l.mla_dsa == null and l.mla_rope == null and l.mamba == null and l.q.rows > 0);
+            s.gqa = s.gqa or (l.lin == null and l.kda == null and l.mla_dsa == null and l.mla_rope == null and l.mamba == null and l.lightning == null and l.q.rows > 0);
             s.hc = s.hc or l.hc_attn != null;
             s.mhc = s.mhc or l.mhc_attn != null;
             s.mlp = s.mlp or l.mlp != null or l.par != null;
@@ -3726,8 +3858,19 @@ const TokenLoops = struct {
         d: usize,
         /// Granite MoE's residual multiplier (TASK-49).
         scale: f32 = 1,
+        /// MiniMax's post-norm residual (TASK-53): the block's normalized input times `alpha` takes the residual's place.
+        base: []const f32 = &.{},
+        alpha: f32 = 0,
         fn run(self: @This(), first: usize, end: usize) void
         {
+            if (self.base.len > 0)
+            {
+                for (self.h[first * self.d .. end * self.d], self.y[first * self.d .. end * self.d], self.base[first * self.d .. end * self.d]) |*hh, o, b|
+                {
+                    hh.* = b * self.alpha + o;
+                }
+                return;
+            }
             if (self.scale != 1)
             {
                 for (self.h[first * self.d .. end * self.d], self.y[first * self.d .. end * self.d]) |*hh, o|
@@ -3953,11 +4096,12 @@ const Guesser = struct {
             }
         }
         tl.router.matmul(x, n, logits, scratch);
+        const rows = tl.router.rows;
         for (0..n) |t|
         {
             // Softmax keeps the order, so the raw router outputs rank the same; a sigmoid router ranks by score plus bias.
             const row = out[t * self.kx ..][0..self.kx];
-            const scores = logits[t * cfg.experts ..][0..cfg.experts];
+            const scores = logits[t * rows ..][0..rows];
             if (cfg.router == .sigmoid)
             {
                 for (scores, 0..) |*v, e|
@@ -3996,6 +4140,11 @@ const Guesser = struct {
         var count: usize = 0;
         for (out) |e|
         {
+            // A zero-compute expert (LongCat) has nothing to load.
+            if (e >= cfg.experts)
+            {
+                continue;
+            }
             if (self.votes[e] == 0)
             {
                 self.wanted_list[count] = e;
@@ -5652,6 +5801,11 @@ test "tiny models of every family from llama.cpp's converter match transformers 
         .{ "granitemoehybrid_conv", "Granite 4" },
         // TASK-51: Llama 4, with Maverick's dense layers between its MoE ones.
         .{ "llama4_conv", "Llama 4" },
+        // TASK-52 and TASK-53: Mamba-1, zero-compute experts with the n-gram embedding, and lightning attention.
+        .{ "jamba_conv", "Jamba" },
+        .{ "longcat_flash_conv", "LongCat-Flash" },
+        .{ "longcat_flash_ngram_conv", "LongCat-Flash-Lite" },
+        .{ "minimax_m1_conv", "MiniMax-M1" },
     };
     inline for (cases) |c|
     {

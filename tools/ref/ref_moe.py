@@ -27,6 +27,7 @@ import os
 import struct
 import sys
 
+import numpy as np
 import torch
 
 CONFIG = dict(layers=2, experts=8, top_k=2, d_model=32, d_ff=64, vocab=128, tokens=16, seed=20261101, eps=1e-5)
@@ -41,6 +42,20 @@ DEFAULT_OUT = os.path.join(HERE, "..", "..", "tests", "golden", "moe_tiny.tfref"
 MAGIC = b"TFREF\0\0\0"
 VERSION = 1
 DTYPES = {torch.float32: 0, torch.int32: 1}
+
+
+class LazyRows(torch.nn.Module):
+    """The n-gram table: only the rows a batch of ids names are dequantized."""
+
+    def __init__(self, rows):
+        super().__init__()
+        self.rows = rows
+        self.register_buffer("weight", torch.empty(0), persistent=False)
+
+    def forward(self, ids):
+        uniq, inv = torch.unique(ids, return_inverse=True)
+        table = torch.from_numpy(np.ascontiguousarray(self.rows(uniq.numpy()), dtype=np.float32))
+        return table[inv]
 
 
 def build(cfg):

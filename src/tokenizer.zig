@@ -90,6 +90,13 @@ const deepseek_llm_regexes = [_][]const u8{
     "\\p{N}",
 };
 
+// TASK-53: LongCat's three splits in turn. Its GGUFs name llama.cpp's "bloom", whose pattern differs.
+const longcat_regexes = [_][]const u8{
+    "(?i:'s|'t|'re|'ve|'m|'ll|'d)|[^\r\n\\p{L}\\p{N}]?\\p{L}+|\\p{N}| ?[^\\s\\p{L}\\p{N}]+[\r\n]*|\\s*[\r\n]+|\\s+(?!\\S)|\\s+",
+    " ?[\u{ff01}-\u{ff0f}\u{ff1a}-\u{ff5e}\u{2018}-\u{201f}\u{3000}-\u{3002}\u{300a}\u{300b}\u{300c}\u{300d}\u{3010}\u{3011}]+",
+    "[\u{4e00}-\u{9fa5}\u{0800}-\u{4e00}\u{ac00}-\u{d7ff}]+",
+};
+
 const pres = [_]Pre{
     .{ .name = "olmo", .regexes = &.{gpt2_regex}, .pattern = .gpt2, .nfc = true },
     .{ .name = "qwen2", .regexes = &.{qwen2_regex}, .pattern = .qwen2, .nfc = true },
@@ -109,6 +116,8 @@ const pres = [_]Pre{
     .{ .name = "dbrx", .regexes = &.{glm4_regex}, .pattern = .glm4 },
     // TASK-51: Llama 4's pattern is GPT-4o's.
     .{ .name = "llama4", .regexes = &.{gpt4o_regex}, .pattern = .gpt4o, .ignore_merges = true },
+    // Named for the family: `init` picks it for LongCat's files.
+    .{ .name = "longcat", .regexes = &longcat_regexes },
 };
 
 fn preOf(name: []const u8) ?*const Pre {
@@ -209,7 +218,9 @@ pub const Tokenizer = struct {
             std.log.err("tokenizer: GGUF tokenizer model \"{s}\" is not supported (gpt2 and llama are)", .{model});
             return error.UnsupportedTokenizer;
         }
-        const pre = h.getString("tokenizer.ggml.pre") orelse "(none)";
+        const file_pre = h.getString("tokenizer.ggml.pre") orelse "(none)";
+        const longcat = std.mem.eql(u8, h.getString("general.architecture") orelse "", "longcat-flash-ngram");
+        const pre = if (longcat and std.mem.eql(u8, file_pre, "bloom")) "longcat" else file_pre;
         const row = preOf(pre) orelse {
             std.log.err("tokenizer: pre-tokenizer \"{s}\" is not supported (" ++ pre_list ++ " are)", .{pre});
             return error.UnsupportedTokenizer;

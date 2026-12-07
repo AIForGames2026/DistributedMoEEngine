@@ -9,6 +9,7 @@ const olmoe = @import("olmoe.zig");
 const glm53 = @import("glm53.zig");
 const deepseek = @import("deepseek.zig");
 const gptoss = @import("gptoss.zig");
+const longcat = @import("longcat.zig");
 
 const Config = olmoe.Config;
 
@@ -52,6 +53,9 @@ pub const all = [_]Family{
     .{ .gguf = "llama4", .config = llama4Config },
     // TASK-52: Mamba-1 hybrids.
     .{ .gguf = "jamba", .config = jambaConfig },
+    // TASK-53: unusual MoE blocks.
+    .{ .gguf = "longcat-flash-ngram", .config = longcat.config, .weights = longcat.weights },
+    .{ .gguf = "minimax-01", .config = minimax01Config },
 };
 
 /// The entry for the GGUF's architecture.
@@ -779,6 +783,44 @@ fn jambaConfig(h: gguf.Header) anyerror!Config
     if (cfg.layer_moe == 0)
     {
         return error.Unsupported;
+    }
+    return cfg;
+}
+
+/// MiniMax-M1 and MiniMax-Text-01 (TASK-53): lightning attention in most layers and attention with
+/// rope on part of each head in the rest, post-norm residuals scaled by one multiplier, and a
+/// softmax router whose top-k probabilities are renormalized in every layer.
+fn minimax01Config(h: gguf.Header) anyerror!Config
+{
+    var g: Keys = .init(h);
+    var cfg = try common(h, "MiniMax-M1");
+    try moeParts(h, &cfg);
+    cfg.qk_norm = .none;
+    cfg.rope_dim = g.opt("rope.dimension_count") orelse 0;
+    cfg.lightning = true;
+    cfg.postnorm_alpha = g.float("residual_scale", 1);
+    cfg.hybrid = true;
+    if (cfg.layers > 256 or cfg.layers < 2 or cfg.rope_dim > cfg.head_dim or cfg.rope_dim % 2 != 0)
+    {
+        return error.Unsupported;
+    }
+    // llama.cpp's files do not record which layers are lightning attention, so their tensors say.
+    for (0..cfg.layers) |l|
+    {
+        const one = @as(u256, 1) << @intCast(l);
+        if (layerHas(h, l, "attn_qkv.weight"))
+        {
+            cfg.layer_ssm |= one;
+        }
+        else if (layerHas(h, l, "attn_q.weight"))
+        {
+            cfg.layer_attn |= one;
+        }
+        else
+        {
+            return error.Unsupported;
+        }
+        cfg.layer_moe |= one;
     }
     return cfg;
 }

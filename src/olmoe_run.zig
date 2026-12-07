@@ -2199,6 +2199,11 @@ fn runLong(gpa: std.mem.Allocator, w: *const olmoe.Weights, moe: olmoe.Moe, opts
             {
                 const tr = try prefix_cache.restore(k, m, &cache, logits);
                 pos = m.positions;
+                if (cache.tokens.len > 0)
+                {
+                    // LongCat's n-grams read the restored positions' tokens back.
+                    @memcpy(cache.tokens[0..pos], tokens[0..pos]);
+                }
                 full = m.full;
                 std.debug.print("{s}: prefix cache: restored {d} of {d} positions{s} from {s} ({d} saved): {d:.2} GB in {d:.2} s ({d:.2} GB/s)\n", .{
                     name,

@@ -1,0 +1,12 @@
+> In two or three sentences, what is a mixture-of-experts language model?
+A mixture-of-experts language model is a type of neural network architecture where multiple specialized "expert" subnetworks handle different parts of the input or different types of tasks. Instead of using all experts at once, a lightweight "gating" mechanism decides which experts to activate for e
+  (93 tokens, first token 533 ms, 12.7 tokens/s, finish stop)
+
+> Why does it matter which machine each expert lives on when the model is split across computers?
+It matters because each expert lives on a specific machine with its own memory, processing power, and network connection. If the gating mechanism decides to activate an expert that's far away or overloaded, the model may incur high latency or fail to compute the result in time. Efficient routing req
+  (78 tokens, first token 1715 ms, 8.5 tokens/s, finish stop)
+
+> Give me a one-line summary of what we discussed.
+We discussed how mixture-of-experts models use specialized subnetworks (experts) with a gating mechanism to route inputs efficiently, and why knowing each expert's location is crucial for low-latency, high-performance computation in distributed systems.
+  (51 tokens, first token 1937 ms, 6.7 tokens/s, finish stop)
+

@@ -54,6 +54,9 @@ const models = .{
     .{ "granitemoehybrid_conv", Need{} },
     .{ "llama4_conv", Need{} },
     .{ "jamba_conv", Need{} },
+    .{ "longcat_flash_conv", Need{} },
+    .{ "longcat_flash_ngram_conv", Need{} },
+    .{ "minimax_m1_conv", Need{} },
 };
 
 const Hooks = struct {

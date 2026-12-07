@@ -1,0 +1,10 @@
+`torch_dtype` is deprecated! Use `dtype` instead!
+prompt 0: 5 tokens; next token after the prompt: ' '
+  greedy: 'The capital of France is ______.\n答案:Paris [pɑːˈri] [ˈpɑːris] [pɑːˈri] ['
+prompt 1: 18 tokens; next token after the prompt: ' fib'
+  greedy: 'def fibonacci(n):\n    if n < 2:\n        return n\n    return fibonacci(n - 1) + fibonacci(n - 2)\n\ndef fibonacci_memo(n, memo={}):\n    if n in memo:\n'
+prompt 2: 16 tokens; next token after the prompt: ' they'
+  greedy: 'Mixture-of-experts models route each token to a few experts, so they can scale to very large models. However, they are not as effective as dense models in terms of performance. Why is that?\nMixture-of-Exper'
+smallest gap between the k-th and (k+1)-th router choice: 9.98e-09
+wrote models/t53/lite_golden.tfref (84232384 bytes, 142 tensors)
+GOLDEN_EXIT=0

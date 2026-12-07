@@ -238,6 +238,13 @@ const Tensors = struct {
     }
 };
 
+/// Tensor `name` as `rows` rows of `cols` (LongCat's n-gram tables, TASK-53).
+pub fn tensorMat(h: gguf.Header, plan: loader.Plan, region: []const u8, name: []const u8, rows: usize, cols: usize) !Mat
+{
+    var t: Tensors = .{ .h = h, .plan = plan, .region = region, .a = undefined };
+    return t.mat(name, rows, cols);
+}
+
 /// The non-expert weights, as `olmoe.Weights` (`families.zig` names this for the architecture).
 pub fn weights(gpa: std.mem.Allocator, h: gguf.Header, cfg: Config, plan: loader.Plan, region: []const u8) anyerror!olmoe.Weights
 {
@@ -255,7 +262,7 @@ pub fn weights(gpa: std.mem.Allocator, h: gguf.Header, cfg: Config, plan: loader
     self.layers = try a.alloc(olmoe.Layer, cfg.layers);
     for (self.layers, 0..) |*l, i|
     {
-        const dense = i < cfg.dense_layers;
+        const dense = !cfg.moeAt(i);
         var parts: Mla = .{
             .q_b = undefined,
             .kv_a = try t.lmat(i, "attn_kv_a_mqa.weight", cfg.head_dim, d),
@@ -296,13 +303,13 @@ pub fn weights(gpa: std.mem.Allocator, h: gguf.Header, cfg: Config, plan: loader
         l.* = .{
             .attn_norm = try t.lflat(i, "attn_norm.weight", d),
             .ffn_norm = try t.lflat(i, "ffn_norm.weight", d),
-            .router = if (dense) Mat.empty else try t.lmat(i, "ffn_gate_inp.weight", cfg.experts, d),
+            .router = if (dense) Mat.empty else try t.lmat(i, "ffn_gate_inp.weight", cfg.routerRows(), d),
             .mla_rope = parts,
             .mlp = mlp,
         };
         if (!dense and t.has(i, "exp_probs_b.bias"))
         {
-            l.route_bias = try t.lflat(i, "exp_probs_b.bias", cfg.experts);
+            l.route_bias = try t.lflat(i, "exp_probs_b.bias", cfg.routerRows());
         }
     }
     return self;
@@ -363,6 +370,7 @@ pub fn mla(b: *const Buffers, cfg: Config, w: Mla, rope: *const olmoe.Rope, cs: 
     const nope = cfg.mla_k - r;
     const row = cfg.head_dim;
     const half = rope.half;
+    const eps = if (cfg.mla_eps != 0) cfg.mla_eps else cfg.eps;
     const q = b.q[0 .. n * heads * cfg.mla_k];
     if (cfg.mla_q_rank > 0)
     {
@@ -371,7 +379,7 @@ pub fn mla(b: *const Buffers, cfg: Config, w: Mla, rope: *const olmoe.Rope, cs: 
         for (0..n) |t|
         {
             const v = qa[t * cfg.mla_q_rank ..][0..cfg.mla_q_rank];
-            olmoe.rmsnorm(v, w.q_a_norm, cfg.eps, v);
+            olmoe.rmsnorm(v, w.q_a_norm, eps, v);
         }
         w.q_b.matmul(qa, n, q, scratch);
     }
@@ -379,12 +387,20 @@ pub fn mla(b: *const Buffers, cfg: Config, w: Mla, rope: *const olmoe.Rope, cs: 
     {
         w.q_b.matmul(x, n, q, scratch);
     }
+    if (cfg.mla_q_scale != 1)
+    {
+        scale(q, cfg.mla_q_scale);
+    }
     const rows = b.rows[0 .. n * row];
     w.kv_a.matmul(x, n, rows, scratch);
     for (0..n) |t|
     {
         const v = rows[t * row ..][0..row];
-        olmoe.rmsnorm(v[0..kvr], w.kv_a_norm, cfg.eps, v[0..kvr]);
+        olmoe.rmsnorm(v[0..kvr], w.kv_a_norm, eps, v[0..kvr]);
+        if (cfg.mla_kv_scale != 1)
+        {
+            scale(v[0..kvr], cfg.mla_kv_scale);
+        }
         rope.applyAt(v[kvr..][0..r], 1, r, cs[t * half ..][0..half], sn[t * half ..][0..half]);
         for (0..heads) |hh|
         {
@@ -422,6 +438,14 @@ pub fn mla(b: *const Buffers, cfg: Config, w: Mla, rope: *const olmoe.Rope, cs: 
     // Each head's weighted latent through its value projection.
     glm53.perHead(w.v_b, heads, cfg.mla_v, b.lsum, n, b.att, b.gather, b.gather_out, scratch);
     w.out.matmul(b.att[0 .. n * heads * cfg.mla_v], n, out, scratch);
+}
+
+fn scale(v: []f32, s: f32) void
+{
+    for (v) |*x|
+    {
+        x.* *= s;
+    }
 }
 
 /// DeepSeek V3.2's indexer on `n` tokens: their keys go into the cache's layer `li`, and each

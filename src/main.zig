@@ -98,6 +98,8 @@ test {
     _ = @import("netaddr.zig");
     _ = @import("placement.zig");
     _ = @import("olmoe.zig");
+    _ = @import("longcat.zig");
+    _ = @import("lightning.zig");
     _ = @import("parts.zig");
     _ = @import("kv_format.zig");
     _ = @import("expert_cache.zig");

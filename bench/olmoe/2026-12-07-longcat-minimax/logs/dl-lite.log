@@ -1,0 +1,7 @@
+revision 43130dbea82a0daf7bac400e0084f1d780d2cd67
+Downloading 'LongCat-Flash-Lite-Q4_K_M.gguf' to 'models/t53/lite/.cache/huggingface/download/bNwRC6G1dFOQN0sjo31LN6zD4OQ=.6d21c26572319f547f89747df53642d94ffdec238774aba77b11793d757a83fe.incomplete'
+Download complete. Moving file to models/t53/lite/LongCat-Flash-Lite-Q4_K_M.gguf
+models/t53/lite/LongCat-Flash-Lite-Q4_K_M.gguf
+DL_EXIT=0
+LongCat-Flash-Lite-Q4_K_M.gguf: sha256 ok
+DL_ALL_DONE

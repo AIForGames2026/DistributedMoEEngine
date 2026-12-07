@@ -44,25 +44,11 @@ from tokenizers import Tokenizer
 from transformers import Qwen4ExpForCausalLM, Qwen4ExpTextConfig
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from ref_moe import serialize  # noqa: E402
+from ref_moe import LazyRows, serialize  # noqa: E402
 from ref_olmoe import PROMPTS  # noqa: E402
 from ref_qwen35 import LazyExperts, tiled_to_grouped  # noqa: E402
 
 ARCH = "qwen4exp"
-
-
-class LazyRows(torch.nn.Module):
-    """The n-gram table: only the rows a batch of ids names are dequantized."""
-
-    def __init__(self, rows):
-        super().__init__()
-        self.rows = rows
-        self.register_buffer("weight", torch.empty(0), persistent=False)
-
-    def forward(self, ids):
-        uniq, inv = torch.unique(ids, return_inverse=True)
-        table = torch.from_numpy(np.ascontiguousarray(self.rows(uniq.numpy()), dtype=np.float32))
-        return table[inv]
 
 
 def hf_state(cfg, tensors):

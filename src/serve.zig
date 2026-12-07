@@ -51,6 +51,8 @@ const Job = struct {
 };
 
 const Shared = struct {
+    /// Positions the context holds.
+    cap: usize,
     opts: Options,
     listen_fd: sock.Fd,
     pipe: sock.Pipe,
@@ -63,7 +65,7 @@ pub fn run(gpa: std.mem.Allocator, engine: completion.Engine, tok: *const tokeni
     defer sock.close(lfd);
     const pipe = try sock.Pipe.open();
     defer sock.close(pipe.read_end);
-    var shared: Shared = .{ .opts = opts, .listen_fd = lfd, .pipe = pipe };
+    var shared: Shared = .{ .cap = engine.cap, .opts = opts, .listen_fd = lfd, .pipe = pipe };
     if (opts.live) |b|
     {
         try b.start();
@@ -201,7 +203,7 @@ fn route(shared: *Shared, fd: sock.Fd) !bool {
             return false;
         }
         var out: std.ArrayList(u8) = .empty;
-        try openai.writeModels(a, &out, opts.model_id, unixTime());
+        try openai.writeModels(a, &out, opts.model_id, unixTime(), shared.cap);
         try sendBody(fd, 200, "application/json", out.items);
         return false;
     }
@@ -288,7 +290,7 @@ fn answer(gpa: std.mem.Allocator, engine: completion.Engine, session: *completio
     if (prompt.items.len >= engine.cap)
     {
         const msg = try std.fmt.allocPrint(a, "The prompt is {d} tokens; this server's context holds {d} (start it with a larger --ctx).", .{ prompt.items.len, engine.cap });
-        return sendError(fd, 400, msg, "invalid_request_error", "messages");
+        return sendErrorCode(fd, 400, msg, "invalid_request_error", "messages", "context_length_exceeded");
     }
 
     var stop_buf: [4]u32 = undefined;
@@ -333,7 +335,7 @@ fn answer(gpa: std.mem.Allocator, engine: completion.Engine, session: *completio
     }
     var generated: std.ArrayList(u32) = .empty;
     const t0 = opts.clock();
-    const r = completion.run(gpa, engine, session, tok, prompt.items, p, .{ .ctx = &out, .emit = Out.emit }, &generated) catch |err| {
+    const r = completion.run(gpa, engine, session, tok, prompt.items, p, .{ .ctx = &out, .emit = Out.emit, .read = if (req.stream) Out.read else null }, &generated) catch |err| {
         if (err == error.ClientGone)
         {
             std.debug.print("{s}: request {d}: the client went away after {d} tokens\n", .{ opts.name, count, generated.items.len });
@@ -426,6 +428,13 @@ const Out = struct {
         try self.send(self.scratch.items);
     }
 
+    /// How much of the prompt is read, as an event-stream comment, which other clients skip.
+    fn read(ctx: *anyopaque, done: usize, total: usize) anyerror!void {
+        const self: *Out = @ptrCast(@alignCast(ctx));
+        var buf: [64]u8 = undefined;
+        try self.send(try std.fmt.bufPrint(&buf, ": prompt {d}/{d}\n\n", .{ done, total }));
+    }
+
     fn send(self: *Out, bytes: []const u8) !void {
         sendAll(self.fd, bytes) catch return error.ClientGone;
     }
@@ -445,13 +454,17 @@ fn sendBody(fd: sock.Fd, status: u16, content_type: []const u8, body: []const u8
     defer out.deinit(gpa);
     try http.writeHead(gpa, &out, status, content_type, body.len);
     try out.appendSlice(gpa, body);
-    try sendAll(fd, out.items);
+    sendAll(fd, out.items) catch return error.ClientGone;
 }
 
 fn sendError(fd: sock.Fd, status: u16, message: []const u8, kind: []const u8, param: ?[]const u8) !void {
+    return sendErrorCode(fd, status, message, kind, param, null);
+}
+
+fn sendErrorCode(fd: sock.Fd, status: u16, message: []const u8, kind: []const u8, param: ?[]const u8, code: ?[]const u8) !void {
     const gpa = std.heap.c_allocator;
     var body: std.ArrayList(u8) = .empty;
     defer body.deinit(gpa);
-    try openai.writeError(gpa, &body, message, kind, param);
+    try openai.writeError(gpa, &body, message, kind, param, code);
     try sendBody(fd, status, "application/json", body.items);
 }

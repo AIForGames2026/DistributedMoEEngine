@@ -6,6 +6,8 @@ let last = null;
 let polling = null;
 let liveShown = false;
 let modelId = null;
+// What the loaded model can be given, from /v1/models.
+let modelInputs = ["text"];
 
 function el(tag, attrs, ...kids) {
   const e = document.createElement(tag);
@@ -187,7 +189,7 @@ async function showApp() {
 }
 
 // Each page has its own address, so the tray can open Settings directly.
-const views = { "": "app", "#models": "modelsview", "#search": "searchview", "#nodes": "nodesview", "#live": "liveview", "#logs": "logsview", "#settings": "settingsview" };
+const views = { "": "app", "#chat": "chatview", "#models": "modelsview", "#search": "searchview", "#nodes": "nodesview", "#live": "liveview", "#logs": "logsview", "#settings": "settingsview" };
 
 function showView() {
   const hash = views[location.hash] ? location.hash : "";
@@ -205,6 +207,8 @@ function showView() {
     loadSettings();
   } else if (hash === "#logs") {
     loadLogs();
+  } else if (hash === "#chat") {
+    openChat();
   } else if (hash === "#search") {
     openSearch();
   }
@@ -424,6 +428,7 @@ function render(s) {
   renderRebalance(s);
   fillLogsNodes(s);
   renderHandoff(s.handoff);
+  renderChat(s);
   renderSearch(s);
 }
 
@@ -866,6 +871,24 @@ function renderPicks(usable, checked) {
   }));
 }
 
+// A load's progress: what to say, and its percentage (null before it starts reading).
+function loadLook(run) {
+  if (run.state !== "starting") {
+    return null;
+  }
+  const part = run.load === undefined ? null : run.load;
+  return { part, text: part === null ? "Starting..." : part < 100 ? `Loading ${part}%` : "Getting ready..." };
+}
+
+function setBar(bar, look) {
+  bar.hidden = !look;
+  if (!look || look.part === null) {
+    bar.removeAttribute("value");
+  } else if (bar.value !== look.part || !bar.hasAttribute("value")) {
+    bar.value = look.part;
+  }
+}
+
 function renderRun(s) {
   const run = s.run;
   const [look, label] = stateLook[run.state] || ["", run.state];
@@ -878,9 +901,17 @@ function renderRun(s) {
   $("rundot").className = "dot " + look;
   $("runtitle").textContent = run.state === "idle" || !run.model ? "No model loaded" : run.model;
   $("runmsg").textContent = (run.message || "Choose a model and press Load.") + when;
+  const load = loadLook(run);
+  if (load) {
+    setText($("statusstate"), load.text);
+    $("runmsg").textContent = load.text + when;
+  }
+  setBar($("runload"), load);
+  setBar($("statusload"), load);
   $("runmsg").className = run.state === "failed" ? "error" : "muted";
   $("stop").hidden = !(run.state === "running" || run.state === "starting");
   $("openlive").hidden = run.state !== "running";
+  $("openchat").hidden = run.state !== "running";
   setText($("command"), run.command || "(no model loaded)");
   renderPlaced(run.placed, s);
   setText($("routerlog"), run.router_log || "(no router log yet)");
@@ -932,13 +963,15 @@ function renderEndpoint(s) {
   $("endpointsub").textContent = s.api_key ? "API key required" : "No key needed";
   if (running && modelId === null) {
     modelId = "";
-    fetch("/v1/models").then((r) => r.json()).then((d) => { modelId = d.data[0].id; }).catch(() => { modelId = null; });
+    fetch("/v1/models").then((r) => r.json()).then((d) => {
+      modelId = d.data[0].id;
+      modelInputs = d.data[0].input_modalities || ["text"];
+    }).catch(() => { modelId = null; });
   }
   const id = modelId || "MODEL";
   const auth = s.api_key ? ` \\\n  -H "Authorization: Bearer $API_KEY"` : "";
   setText($("baseurl"), base);
   setText($("endpoint"), `curl ${base}/chat/completions${auth} \\\n  -H "Content-Type: application/json" \\\n  -d '{"model": "${id}", "messages": [{"role": "user", "content": "Hello"}]}'`);
-  $("send").disabled = !running || sending;
 }
 
 async function act(path, body, where) {
@@ -1055,84 +1088,20 @@ $("logout").addEventListener("click", async () => {
   showLogin();
 });
 
-$("load").addEventListener("click", () => act("/api/load", {
-  model: $("model").value,
-  nodes: ticked($("picks")),
-  transport: $("transport").value,
-  ctx: Number($("ctx").value),
-  payload: $("payload").value,
-  kv_format: $("kv").value,
-  cache: Number($("cache").value),
-  gpu: $("gpu").checked,
-  reuse: $("reuse").checked,
-}, $("loaderror")));
+function loadModel(where) {
+  return act("/api/load", {
+    model: $("model").value,
+    nodes: ticked($("picks")),
+    transport: $("transport").value,
+    ctx: Number($("ctx").value),
+    payload: $("payload").value,
+    kv_format: $("kv").value,
+    cache: Number($("cache").value),
+    gpu: $("gpu").checked,
+    reuse: $("reuse").checked,
+  }, where);
+}
+
+$("load").addEventListener("click", () => loadModel($("loaderror")));
 
 $("stop").addEventListener("click", () => act("/api/stop", {}));
-
-let sending = false;
-
-$("send").addEventListener("click", async () => {
-  const text = $("prompt").value.trim();
-  if (!text) {
-    return;
-  }
-  sending = true;
-  $("send").disabled = true;
-  $("reply").textContent = "";
-  $("sendstats").textContent = "waiting for the first token...";
-  const t0 = performance.now();
-  try {
-    const res = await fetch("/v1/chat/completions", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ model: modelId || "default", messages: [{ role: "user", content: text }], stream: true, max_tokens: 400, stream_options: { include_usage: true } }),
-    });
-    if (!res.ok) {
-      const d = await res.json().catch(() => ({}));
-      throw new Error((d.error && d.error.message) || res.statusText);
-    }
-    const reader = res.body.getReader();
-    const dec = new TextDecoder();
-    let buf = "";
-    let first = null;
-    let usage = null;
-    for (;;) {
-      const { value, done } = await reader.read();
-      if (done) {
-        break;
-      }
-      buf += dec.decode(value, { stream: true });
-      let i;
-      while ((i = buf.indexOf("\n\n")) >= 0) {
-        const event = buf.slice(0, i);
-        buf = buf.slice(i + 2);
-        const line = event.split("\n").find((l) => l.startsWith("data: "));
-        if (!line || line === "data: [DONE]") {
-          continue;
-        }
-        const d = JSON.parse(line.slice(6));
-        if (d.usage) {
-          usage = d.usage;
-        }
-        const delta = d.choices && d.choices[0] && d.choices[0].delta;
-        const piece = delta && (delta.content || delta.reasoning_content);
-        if (piece) {
-          if (first === null) {
-            first = performance.now() - t0;
-          }
-          $("reply").textContent += piece;
-          $("sendstats").textContent = `first token ${Math.round(first)} ms`;
-        }
-      }
-    }
-    const secs = (performance.now() - t0) / 1000;
-    if (usage) {
-      $("sendstats").textContent = `${usage.completion_tokens} tokens in ${secs.toFixed(1)} s, first token ${Math.round(first || 0)} ms`;
-    }
-  } catch (e) {
-    $("sendstats").textContent = "";
-    $("reply").textContent = "Request failed: " + e.message;
-  }
-  sending = false;
-  $("send").disabled = !(last && last.run.state === "running");
-});

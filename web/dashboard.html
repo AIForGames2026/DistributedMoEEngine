@@ -21,6 +21,22 @@
   <symbol id="i-out" viewBox="0 0 24 24"><path d="M10 4H5v16h5M14 8l4 4-4 4M18 12H9"/></symbol>
   <symbol id="i-more" viewBox="0 0 24 24"><path d="M5.5 12h.01M12 12h.01M18.5 12h.01" stroke-width="3"/></symbol>
   <symbol id="i-close" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></symbol>
+  <symbol id="i-chat" viewBox="0 0 24 24"><path d="M4 5.5h16v11H10l-4.5 3.5v-3.5H4z"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+  <symbol id="i-edit" viewBox="0 0 24 24"><path d="M4 20l1-4.5L16.5 4 20 7.5 8.5 19zM14 6.5l3.5 3.5"/></symbol>
+  <symbol id="i-copy" viewBox="0 0 24 24"><rect x="8.5" y="8.5" width="11" height="11" rx="2"/><path d="M15.5 8.5v-4h-11v11h4"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12.5 4.5 4.5L19 7"/></symbol>
+  <symbol id="i-trash" viewBox="0 0 24 24"><path d="M4.5 7h15M9 7V4.5h6V7M6.5 7l1 13h9l1-13M10 11v5M14 11v5"/></symbol>
+  <symbol id="i-retry" viewBox="0 0 24 24"><path d="M19.5 12a7.5 7.5 0 1 1-2.200-5.300L19.5 9M19.5 4v5h-5"/></symbol>
+  <symbol id="i-branch" viewBox="0 0 24 24"><circle cx="7" cy="5.5" r="2"/><circle cx="7" cy="18.5" r="2"/><circle cx="17" cy="7.5" r="2"/><path d="M7 7.5v9M17 9.5c0 4-10 2-10 6"/></symbol>
+  <symbol id="i-up" viewBox="0 0 24 24"><path d="M12 19V5M6 11l6-6 6 6"/></symbol>
+  <symbol id="i-stop" viewBox="0 0 24 24"><rect x="7" y="7" width="10" height="10" rx="1.5" fill="currentColor"/></symbol>
+  <symbol id="i-clip" viewBox="0 0 24 24"><path d="m19 11-7.5 7.5a4.5 4.5 0 0 1-6.400-6.400l8-8a3 3 0 0 1 4.300 4.300l-7.700 7.700a1.5 1.5 0 0 1-2.100-2.100L14.5 7"/></symbol>
+  <symbol id="i-left" viewBox="0 0 24 24"><path d="m14.5 6-6 6 6 6"/></symbol>
+  <symbol id="i-right" viewBox="0 0 24 24"><path d="m9.5 6 6 6-6 6"/></symbol>
+  <symbol id="i-list" viewBox="0 0 24 24"><rect x="3.5" y="4.5" width="17" height="15" rx="2"/><path d="M9.5 4.5v15"/></symbol>
+  <symbol id="i-eject" viewBox="0 0 24 24"><path d="M12 5 5 14h14zM5 18.5h14"/></symbol>
+  <symbol id="i-down2" viewBox="0 0 24 24"><path d="m6 9.5 6 6 6-6"/></symbol>
 </svg>
 
 <div id="login" hidden>
@@ -39,6 +55,7 @@
   <header id="side">
     <div class="brand"><svg class="icon" aria-hidden="true"><use href="#i-brand"/></svg><span>TFSwarm</span></div>
     <nav id="tabs" aria-label="Pages">
+      <a class="navitem" href="#chat" title="Chat"><svg class="icon" aria-hidden="true"><use href="#i-chat"/></svg><span class="text">Chat</span></a>
       <a class="navitem" href="#" title="Run"><svg class="icon" aria-hidden="true"><use href="#i-run"/></svg><span class="text">Run</span></a>
       <a class="navitem" href="#models" title="My Models"><svg class="icon" aria-hidden="true"><use href="#i-models"/></svg><span class="text">My Models</span></a>
       <a class="navitem" href="#search" title="Model Search"><svg class="icon" aria-hidden="true"><use href="#i-search"/></svg><span class="text">Model Search</span></a>
@@ -48,7 +65,7 @@
       <a class="navitem" href="#settings" title="Settings"><svg class="icon" aria-hidden="true"><use href="#i-settings"/></svg><span class="text">Settings</span></a>
     </nav>
     <div class="grow"></div>
-    <a id="status" href="#"><span class="row"><span class="dot" id="statusdot"></span><span id="statusstate"></span></span><span id="statusmsg"></span></a>
+    <a id="status" href="#"><span class="row"><span class="dot" id="statusdot"></span><span id="statusstate"></span></span><span id="statusmsg"></span><progress id="statusload" class="loadbar" max="100" aria-label="Loading the model" hidden></progress></a>
     <button id="dlbtn" class="navitem" type="button" popovertarget="dlpanel" title="Downloads"><svg class="icon" aria-hidden="true"><use href="#i-down"/></svg><span class="text">Downloads</span><span class="count" id="dlcount"></span></button>
     <button id="logout" class="navitem" type="button" title="Sign out"><svg class="icon" aria-hidden="true"><use href="#i-out"/></svg><span class="text">Sign out</span></button>
   </header>
@@ -60,7 +77,8 @@
         <div class="message" id="handoffbar" hidden><span id="handoffmsg"></span> <a id="handofflink" hidden></a></div>
         <section class="card" id="run" aria-label="Loaded model">
           <span class="dot" id="rundot"></span>
-          <div class="what"><h2 id="runtitle"></h2><div id="runmsg" class="muted"></div></div>
+          <div class="what"><h2 id="runtitle"></h2><div id="runmsg" class="muted"></div><progress id="runload" class="loadbar" max="100" aria-label="Loading the model" hidden></progress></div>
+          <a class="button" id="openchat" href="#chat" hidden>Chat</a>
           <a class="button" id="openlive" href="#live" hidden>Live view</a>
           <button class="danger" id="stop" type="button" hidden>Stop</button>
         </section>
@@ -108,12 +126,6 @@
           </section>
           <div class="stack">
             <section class="card">
-              <h2>Try it</h2>
-              <textarea id="prompt" rows="3" aria-label="Prompt">What is a mixture-of-experts model? Answer in two sentences.</textarea>
-              <div class="row"><button id="send" type="button">Send</button><span class="muted small" id="sendstats"></span></div>
-              <div class="reply" id="reply"></div>
-            </section>
-            <section class="card">
               <div class="row"><h2>API</h2><span class="badge" id="endpointsub"></span></div>
               <p class="muted small">OpenAI-compatible. Use this as the base URL in any client.</p>
               <div class="copyrow"><code class="mono" id="baseurl"></code><button id="copybase" class="small" type="button">Copy</button></div>
@@ -127,6 +139,61 @@
           <div class="stack"><pre class="mono" id="command" tabindex="0" aria-label="Router command"></pre><pre class="mono" id="routerlog" tabindex="0" aria-label="Router log"></pre></div>
         </details>
       </div>
+    </div>
+
+    <div id="chatview" class="view" hidden>
+      <aside id="chatside" aria-label="Chats">
+        <div class="line"><h2>Chats</h2><button id="chatmore" class="ghost" type="button" aria-label="More for all chats"><svg class="icon" aria-hidden="true"><use href="#i-more"/></svg></button><button id="chatnew" class="ghost" type="button" title="New chat" aria-label="New chat"><svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg></button></div>
+        <input id="chatfilter" type="search" autocomplete="off" placeholder="Search chats" aria-label="Search chats">
+        <div id="chatlist"></div>
+        <input id="chatimport" type="file" accept=".json,application/json" hidden>
+      </aside>
+      <section id="chatmain" aria-label="Conversation">
+        <div id="chattop">
+          <button id="chatlisttoggle" class="ghost" type="button" title="Chat list" aria-label="Show or hide the chat list"><svg class="icon" aria-hidden="true"><use href="#i-list"/></svg></button>
+          <h1 id="chattitle"></h1><button id="chattitlemore" class="ghost" type="button" aria-label="More for this chat"><svg class="icon" aria-hidden="true"><use href="#i-more"/></svg></button>
+          <span class="grow"></span>
+          <span id="chatmodelbox"><button id="chatmodel" type="button" aria-label="Choose a model"><span class="dot" id="chatmodeldot"></span><span id="chatmodelname"></span><svg class="icon" aria-hidden="true"><use href="#i-down2"/></svg></button><progress id="chatload" class="loadbar" max="100" aria-label="Loading the model" hidden></progress></span>
+          <button id="chateject" class="ghost" type="button" hidden></button>
+          <button id="chatpaneltoggle" class="ghost" type="button" title="Chat settings" aria-label="Chat settings" aria-expanded="false" aria-controls="chatpanel"><svg class="icon" aria-hidden="true"><use href="#i-settings"/></svg></button>
+        </div>
+        <div id="chatscroll" tabindex="0" aria-label="Messages">
+          <div id="chatempty"><svg class="icon" aria-hidden="true"><use href="#i-brand"/></svg><p id="chatemptytext"></p><progress id="chatemptybar" class="loadbar" max="100" aria-label="Loading the model" hidden></progress><button id="chatemptyload" type="button">Load a model</button></div>
+          <div id="thread"></div>
+        </div>
+        <div id="chatbottom">
+          <button id="chatjump" type="button" aria-label="Jump to the latest message" title="Jump to the latest message" hidden><svg class="icon" aria-hidden="true"><use href="#i-down2"/></svg></button>
+          <form id="chatform">
+            <div id="chatnote" role="status"></div>
+            <div id="chatfiles"></div>
+            <textarea id="chatinput" rows="1" placeholder="Send a message to the model..." aria-label="Message"></textarea>
+            <div class="row">
+              <button id="chatattach" class="ghost" type="button" title="Attach text files" aria-label="Attach text files"><svg class="icon" aria-hidden="true"><use href="#i-clip"/></svg></button>
+              <input id="chatfile" type="file" multiple hidden accept="text/*,application/json,.md,.markdown,.txt,.log,.csv,.tsv,.json,.jsonl,.yaml,.yml,.toml,.ini,.cfg,.conf,.xml,.html,.css,.js,.mjs,.ts,.jsx,.tsx,.py,.ipynb,.c,.h,.cpp,.hpp,.cu,.cc,.cs,.java,.kt,.go,.rs,.rb,.php,.swift,.zig,.lua,.r,.sql,.sh,.bat,.ps1,.cmake,.tex,.srt,.svg,.diff,.patch">
+              <span class="grow"></span>
+              <span id="chatmeter" hidden><i></i><span id="chatmetertext"></span></span>
+              <button id="chatsend" class="primary" type="button"></button>
+            </div>
+          </form>
+          <span id="chatstatus" class="unseen" aria-live="polite"></span>
+        </div>
+      </section>
+      <aside id="chatpanel" aria-label="Chat settings">
+        <div class="line"><h2>Chat settings</h2><button id="chatpanelclose" class="ghost" type="button" aria-label="Close chat settings"><svg class="icon" aria-hidden="true"><use href="#i-close"/></svg></button></div>
+        <label class="field">System prompt<textarea id="c-system" rows="5" placeholder="How the model should behave in this chat"></textarea></label>
+        <h3>Reasoning</h3>
+        <label class="field">Thinking<select id="c-think"><option value="">Model default</option><option value="on">On</option><option value="off">Off</option></select></label>
+        <label class="field">Effort<select id="c-effort"><option value="">Model default</option><option value="low">Low</option><option value="medium">Medium</option><option value="high">High</option><option value="xhigh">Extra high</option><option value="max">Maximum</option></select><span class="hint">Only some models have these.</span></label>
+        <h3>Sampling</h3>
+        <label class="field"><span class="line"><span>Temperature</span><output id="c-temp-now"></output></span><input id="c-temp" type="range" min="0" max="2" step="0.05"></label>
+        <label class="field"><span class="line"><span>Top P</span><output id="c-topp-now"></output></span><input id="c-topp" type="range" min="0.05" max="1" step="0.05"></label>
+        <label class="field">Top K<input id="c-topk" type="number" min="0" max="100000" step="1"><span class="hint">0 considers every token.</span></label>
+        <label class="field">Seed<input id="c-seed" type="number" min="0" max="9007199254740991" step="1" placeholder="Random"></label>
+        <h3>Output</h3>
+        <label class="field">Longest reply (tokens)<input id="c-max" type="number" min="1" step="1" placeholder="Until the context is full"></label>
+        <label class="field">Stop at<textarea id="c-stop" rows="2" placeholder="One per line, up to 4"></textarea></label>
+        <button id="c-reset" type="button">Reset to defaults</button>
+      </aside>
     </div>
 
     <div id="modelsview" class="view" hidden>
@@ -300,6 +367,14 @@
   <div class="end"><button id="askno" type="button" autofocus>Cancel</button><button id="askyes" type="button" class="primary"></button></div>
 </dialog>
 
+<dialog id="renamedlg" aria-labelledby="renametitle">
+  <h1 id="renametitle">Rename chat</h1>
+  <form id="renameform" class="stack">
+    <input id="renametext" type="text" maxlength="120" autocomplete="off" aria-label="Name" autofocus>
+    <div class="end"><button type="button" data-close>Cancel</button><button class="primary" type="submit">Rename</button></div>
+  </form>
+</dialog>
+
 <dialog id="adddlg" aria-labelledby="addtitle" closedby="any">
   <h1 id="addtitle">Add a node</h1>
   <p><b>Windows:</b> run <span class="mono">tfswarm-operator.exe</span>, choose "Join a dashboard", enter this machine's address and paste the node secret (Settings, Access).</p>
@@ -340,6 +415,7 @@
 </dialog>
 
 <script src="/dashboard.js"></script>
+<script src="/chat.js"></script>
 <script src="/search.js"></script>
 </body>
 </html>

@@ -391,13 +391,13 @@ pub fn writeUsageChunk(gpa: std.mem.Allocator, out: *std.ArrayList(u8), ids: Ids
     try out.appendSlice(gpa, "}\n\ndata: [DONE]\n\n");
 }
 
-pub fn writeModels(gpa: std.mem.Allocator, out: *std.ArrayList(u8), model: []const u8, created: i64) !void {
+pub fn writeModels(gpa: std.mem.Allocator, out: *std.ArrayList(u8), model: []const u8, created: i64, context: usize) !void {
     try out.appendSlice(gpa, "{\"object\":\"list\",\"data\":[{\"id\":");
     try writeString(gpa, out, model);
-    try out.print(gpa, ",\"object\":\"model\",\"created\":{d},\"owned_by\":\"tfswarm\"}}]}}", .{created});
+    try out.print(gpa, ",\"object\":\"model\",\"created\":{d},\"owned_by\":\"tfswarm\",\"context_length\":{d},\"input_modalities\":[\"text\"]}}]}}", .{ created, context });
 }
 
-pub fn writeError(gpa: std.mem.Allocator, out: *std.ArrayList(u8), message: []const u8, kind: []const u8, param: ?[]const u8) !void {
+pub fn writeError(gpa: std.mem.Allocator, out: *std.ArrayList(u8), message: []const u8, kind: []const u8, param: ?[]const u8, code: ?[]const u8) !void {
     try out.appendSlice(gpa, "{\"error\":{\"message\":");
     try writeString(gpa, out, message);
     try out.print(gpa, ",\"type\":\"{s}\",\"param\":", .{kind});
@@ -409,7 +409,16 @@ pub fn writeError(gpa: std.mem.Allocator, out: *std.ArrayList(u8), message: []co
     {
         try out.appendSlice(gpa, "null");
     }
-    try out.appendSlice(gpa, ",\"code\":null}}");
+    try out.appendSlice(gpa, ",\"code\":");
+    if (code) |c|
+    {
+        try writeString(gpa, out, c);
+    }
+    else
+    {
+        try out.appendSlice(gpa, "null");
+    }
+    try out.appendSlice(gpa, "}}");
 }
 
 test "parses a chat request" {

@@ -662,6 +662,33 @@ fn openReader(path: [:0]const u8, region: []u8, info: *ReaderInfo) !*Reader {
     return r.?;
 }
 
+/// Reads go in pieces this long, so a load can say how far it is.
+const read_piece = 64 << 20;
+
+/// Print `load: N%` lines as plans are read, for the dashboard's loading bar.
+pub var show_load = false;
+/// What the load will read in all, and how much it has.
+pub var load_total: u64 = 0;
+var load_done: u64 = 0;
+
+/// What a `load: N%` line starts with.
+pub const load_prefix = "load: ";
+
+fn countLoad(bytes: u64) void
+{
+    if (!show_load or load_total == 0)
+    {
+        return;
+    }
+    const before = load_done * 100 / load_total;
+    load_done += bytes;
+    const now = @min(100, load_done * 100 / load_total);
+    if (now > before)
+    {
+        std.debug.print(load_prefix ++ "{d}%\n", .{now});
+    }
+}
+
 /// Reads every span of `plan` into `region` through io_uring O_DIRECT; a span
 /// that runs into the last partial block of its file reads that tail with a
 /// plain pread instead. A folder's shards each get a reader when first read.
@@ -681,6 +708,7 @@ pub fn readPlan(path: [:0]const u8, file: File, plan: loader.Plan, region: []ali
         if (pc.made)
         {
             try file.readAt(s.file_offset, region[@intCast(s.mem_offset)..][0..@intCast(s.len)]);
+            countLoad(s.len);
             continue;
         }
         const r = readers[at.index] orelse blk: {
@@ -691,17 +719,23 @@ pub fn readPlan(path: [:0]const u8, file: File, plan: loader.Plan, region: []ali
         const direct_end = std.mem.alignBackward(u64, pc.bytes, alignment);
         const dst = region[@intCast(s.mem_offset)..][0..@intCast(s.len)];
         const direct = @min(s.len, direct_end -| local);
-        if (direct > 0) {
-            const e = tf_reader_read(r, local, @intCast(direct), dst.ptr, null, null, 0);
+        var at_byte: u64 = 0;
+        while (at_byte < direct)
+        {
+            const n = @min(read_piece, direct - at_byte);
+            const e = tf_reader_read(r, local + at_byte, @intCast(n), dst.ptr + @as(usize, @intCast(at_byte)), null, null, 0);
             if (e != 0) {
-                std.debug.print("tf_reader_read {s} at {d}: error {d}\n", .{ pc.path, local, -e });
+                std.debug.print("tf_reader_read {s} at {d}: error {d}\n", .{ pc.path, local + at_byte, -e });
                 return error.ReadFailed;
             }
+            at_byte += n;
+            countLoad(n);
         }
         if (direct < s.len and local + direct < pc.bytes) {
             const tail_end = @min(local + s.len, pc.bytes);
             try readFdAt(pc.fd, local + direct, dst[@intCast(direct)..][0..@intCast(tail_end - local - direct)]);
         }
+        countLoad(s.len - direct);
     }
     info.file_bytes = file.bytes;
     return info;

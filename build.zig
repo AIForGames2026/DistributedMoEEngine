@@ -252,6 +252,7 @@ fn addIo(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.builtin.
     olmoe_mod.addAnonymousImport("dashboard.html", .{ .root_source_file = b.path("web/dashboard.html") });
     olmoe_mod.addAnonymousImport("dashboard.js", .{ .root_source_file = b.path("web/dashboard.js") });
     olmoe_mod.addAnonymousImport("dashboard.css", .{ .root_source_file = b.path("web/dashboard.css") });
+    olmoe_mod.addAnonymousImport("chat.js", .{ .root_source_file = b.path("web/chat.js") });
     olmoe_mod.addAnonymousImport("search.js", .{ .root_source_file = b.path("web/search.js") });
     // A node's own read-only view of the cluster.
     olmoe_mod.addAnonymousImport("node.html", .{ .root_source_file = b.path("web/node.html") });

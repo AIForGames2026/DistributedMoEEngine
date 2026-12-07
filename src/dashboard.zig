@@ -74,6 +74,7 @@ const selfbuild = @import("selfbuild.zig");
 const page_html = @embedFile("dashboard.html");
 const page_js = @embedFile("dashboard.js");
 const page_css = @embedFile("dashboard.css");
+const chat_js = @embedFile("chat.js");
 const search_js = @embedFile("search.js");
 
 const max_nodes = 32;
@@ -1030,6 +1031,10 @@ fn handle(a: std.mem.Allocator, fd: sock.Fd) !void
     if (std.mem.eql(u8, path, "/dashboard.css") and get)
     {
         return sendSimple(fd, 200, "text/css; charset=utf-8", page_css, "");
+    }
+    if (std.mem.eql(u8, path, "/chat.js") and get)
+    {
+        return sendSimple(fd, 200, "text/javascript; charset=utf-8", chat_js, "");
     }
     if (std.mem.eql(u8, path, "/search.js") and get)
     {
@@ -2592,6 +2597,35 @@ fn drainV1() void
     }
 }
 
+/// The router's log without its `load: N%` lines, and the last such N.
+fn splitLog(a: std.mem.Allocator, raw: []const u8) !struct { text: []const u8, percent: ?u8 }
+{
+    var text: std.ArrayList(u8) = .empty;
+    var percent: ?u8 = null;
+    var lines = std.mem.splitScalar(u8, raw, '\n');
+    while (lines.next()) |full|
+    {
+        const line = std.mem.trimEnd(u8, full, "\r");
+        if (std.mem.startsWith(u8, line, mf.load_prefix) and std.mem.endsWith(u8, line, "%"))
+        {
+            if (std.fmt.parseInt(u8, line[mf.load_prefix.len .. line.len - 1], 10)) |n|
+            {
+                percent = n;
+                continue;
+            }
+            else |_|
+            {
+            }
+        }
+        try text.appendSlice(a, full);
+        if (lines.peek() != null)
+        {
+            try text.append(a, '\n');
+        }
+    }
+    return .{ .text = text.items, .percent = percent };
+}
+
 /// The page's view of everything.
 fn stateJson(a: std.mem.Allocator) ![]const u8
 {
@@ -2641,6 +2675,7 @@ fn stateJson(a: std.mem.Allocator) ![]const u8
     try hub.writeJson(a, &out);
     try out.print(a, ",\"managed\":{},\"api_key\":{},\"gpu_build\":{},\"gpu_default\":{},\"node_port\":{d},\"passphrase_set\":{},\"nodes\":[", .{ opts_global.settings_path != null, keyed, build_options.gpu, gpu_default, opts_global.node_port, has_pass });
     const router_log = try std.fmt.allocPrint(a, "{s}/router.log", .{opts_global.log_dir});
+    const log = try splitLog(a, try proc.tail(a, router_log, 8 << 10));
     state.lock();
     {
         defer state.unlock();
@@ -2705,9 +2740,14 @@ fn stateJson(a: std.mem.Allocator) ![]const u8
             const cmd = try std.mem.join(a, " ", p.router_argv);
             try proc.jsonString(a, &out, cmd);
         }
+        // Only the new router's log counts, not the last one's.
+        if (state.run == .starting and state.router_pid != null and log.percent != null)
+        {
+            try out.print(a, ",\"load\":{d}", .{log.percent.?});
+        }
     }
     try out.appendSlice(a, ",\"router_log\":");
-    try proc.jsonString(a, &out, try proc.tail(a, router_log, 8 << 10));
+    try proc.jsonString(a, &out, log.text);
     try out.appendSlice(a, "}}");
     return out.items;
 }
@@ -3168,7 +3208,7 @@ fn sendOpenAiError(fd: sock.Fd, status: u16, message: []const u8, kind: []const 
     const gpa = gpa_global;
     var body: std.ArrayList(u8) = .empty;
     defer body.deinit(gpa);
-    try openai.writeError(gpa, &body, message, kind, null);
+    try openai.writeError(gpa, &body, message, kind, null, null);
     try sendSimple(fd, status, "application/json", body.items, "");
 }
 

@@ -294,6 +294,7 @@ pub fn main(init: std.process.Init) !void {
         std.process.exit(2);
     };
     const mode = opts.mode;
+    mf.show_load = opts.serve != null;
     if (std.mem.eql(u8, mode, "local")) {
         if (opts.gpu) try gpu.open();
         defer if (opts.gpu) gpu.stop();
@@ -338,7 +339,7 @@ pub fn main(init: std.process.Init) !void {
         const tel = try openTelemetry(gpa, l.cfg, moe, opts, "local", live);
         const run_moe = if (tel) |t| t.tap.moe() else moe;
         const result = if (opts.serve != null)
-            runServe(gpa, &l, run_moe, opts, "local", tel.?.bc, if (box != null) opts.max_step else null)
+            runServe(gpa, &l, run_moe, opts, "local", tel.?.bc, if (tiered) opts.max_step else null)
         else if (opts.context > 0)
             runLong(gpa, &l.weights.?, run_moe, opts, "local")
         else
@@ -825,31 +826,8 @@ const Loaded = struct {
         }
         var plan = try loader.Plan.fromRanges(gpa, ranges.items, mf.alignment, mf.max_gap, file.bytes);
         errdefer plan.deinit(gpa);
-
-        var arena = try Arena.init(@intCast(plan.region_bytes));
-        errdefer arena.deinit();
-        const region = arena.buf[0..@intCast(plan.region_bytes)];
-        @memset(region, 0);
-        const t0 = mf.nowNs();
-        _ = try mf.readPlan(path, file, plan, region);
-        const t1 = mf.nowNs();
-
-        const sum_path = try std.fmt.allocPrint(gpa, "{s}.tfsum", .{path});
-        defer gpa.free(sum_path);
-        const sum_text = try mf.readWhole(gpa, sum_path);
-        defer gpa.free(sum_text);
-        var idx = try loader.Index.parse(gpa, sum_text);
-        defer idx.deinit(gpa);
-        if (idx.file_bytes != file.bytes) return error.BadIndex;
-        if (verify_on_load)
-        {
-            try idx.verify(plan, region, selected.items);
-        }
-
         var ram_plan: ?loader.Plan = null;
         errdefer if (ram_plan) |*p| p.deinit(gpa);
-        var ram_arena: ?Arena = null;
-        errdefer if (ram_arena) |*ra| ra.deinit();
         var ram_bytes: u64 = 0;
         if (selected_ram.items.len > 0)
         {
@@ -866,6 +844,33 @@ const Loaded = struct {
             }
             ram_plan = try loader.Plan.fromRanges(gpa, ranges.items, mf.alignment, mf.max_gap, file.bytes);
             ram_bytes = ram_plan.?.region_bytes;
+        }
+
+        var arena = try Arena.init(@intCast(plan.region_bytes));
+        errdefer arena.deinit();
+        const region = arena.buf[0..@intCast(plan.region_bytes)];
+        @memset(region, 0);
+        const t0 = mf.nowNs();
+        mf.load_total = plan.region_bytes + ram_bytes;
+        _ = try mf.readPlan(path, file, plan, region);
+        const t1 = mf.nowNs();
+
+        const sum_path = try std.fmt.allocPrint(gpa, "{s}.tfsum", .{path});
+        defer gpa.free(sum_path);
+        const sum_text = try mf.readWhole(gpa, sum_path);
+        defer gpa.free(sum_text);
+        var idx = try loader.Index.parse(gpa, sum_text);
+        defer idx.deinit(gpa);
+        if (idx.file_bytes != file.bytes) return error.BadIndex;
+        if (verify_on_load)
+        {
+            try idx.verify(plan, region, selected.items);
+        }
+
+        var ram_arena: ?Arena = null;
+        errdefer if (ram_arena) |*ra| ra.deinit();
+        if (ram_plan != null)
+        {
             ram_arena = try Arena.init(@intCast(ram_bytes));
             const ram_region = ram_arena.?.buf[0..@intCast(ram_bytes)];
             _ = try mf.readPlan(path, file, ram_plan.?, ram_region);

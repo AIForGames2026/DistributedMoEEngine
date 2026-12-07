@@ -29,6 +29,8 @@ pub const Sink = struct {
     ctx: *anyopaque,
     /// Takes a piece of reply text; an error (the client went away) stops generation.
     emit: *const fn (ctx: *anyopaque, channel: openai.Channel, text: []const u8) anyerror!void,
+    /// Hears how much of the prompt has run while more is left; an error stops too.
+    read: ?*const fn (ctx: *anyopaque, done: usize, total: usize) anyerror!void = null,
 };
 
 pub const Params = struct {
@@ -115,6 +117,13 @@ pub fn run(gpa: std.mem.Allocator, engine: Engine, session: *Session, tok: *cons
         try engine.step(engine.ctx, prompt[pos..e], logits);
         try session.tokens.appendSlice(gpa, prompt[pos..e]);
         pos = e;
+        if (sink.read) |read|
+        {
+            if (pos < prompt.len)
+            {
+                try read(sink.ctx, pos, prompt.len);
+            }
+        }
     }
 
     var stats: openai.Stats = .{ .prompt_tokens = prompt.len, .cached_tokens = common, .ttft_ns = p.clock() - t0 };

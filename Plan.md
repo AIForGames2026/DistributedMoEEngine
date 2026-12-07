@@ -1096,6 +1096,260 @@ Every task carries one priority label (`must`, `should`, `could`), one area labe
   - **Long prompts:** 99.946% of expert choices match on 1,200 tokens, with every checked top token the same. Rounding at near-ties flips the rest, which moves logits by up to 2.4.
   - **Same results:** 56 of 56 runs match bit for bit.
 
+#### [TASK-61] Qwen4-35B-A3B
+- **Milestone**: None (after v1)
+- **Status**: To Do (added Dec 7)
+- **Priority**: `could` | **Area**: `code`
+- **Description**: Added Dec 7 (user's decision). Released Dec 4. Its GGUFs use `qwen4exp`, the architecture TASK-31 added for Qwen3.8-Flash-Next, and its config lists the same parts, so it may already run. Text only.
+  - **Try it first:** load an unchanged GGUF and fix only what fails. Likely spots: the new chat template (TASK-38), and the n-gram tables, which are 20.5B of the model's 56B parameters.
+  - **Real model:** Unsloth's UD-Q4_K_M (35.2 GB in two parts). `gx10-02` has 19 GB free, so what to delete is chosen with the user. UD-IQ1_S (21.3 GB) is the smallest.
+  - **Reference:** transformers' `qwen4_moe`, which needs a newer transformers than the harness has. It goes in its own environment under `~/lukehinojosa`.
+  - **Out:** images and video (TASK-75), MTP (TASK-74), and its safetensors (TASK-63).
+- **Acceptance Criteria**:
+  - **Correct:** the GGUF passes the TASK-10 and TASK-24 checks on the GPU, the CPU and split over three, with one prompt long enough for sparse attention to drop blocks.
+  - **Use:** it chats through its own template, its tokenizer matches Hugging Face's, and its speed is recorded. Results in `bench/olmoe/`.
+  - **Same results:** every existing family matches bit for bit before and after (`record.sh`, against `bench-t60/same` or the newest baseline).
+
+#### [TASK-62] The Remaining GGUF Formats
+- **Milestone**: None (after v1)
+- **Status**: To Do (added Dec 7)
+- **Priority**: `could` | **Area**: `code`
+- **Description**: Added Dec 7 (user's decision). TASK-36 covered the formats in use then. The pinned llama.cpp has five weight formats the engine lacks.
+  - **Formats:** Q1_0 (1-bit), Q2_0, TQ1_0 and TQ2_0 (ternary), and F8_E4M3, each with a CPU decoder and a GPU decode function, as TASK-36's.
+  - **Every tensor:** the embedding, output and router work in each format, not only experts.
+  - **Newer llama.cpp:** its master on Dec 7 had no other new formats. This is checked again at the start.
+- **Acceptance Criteria**:
+  - **Decoding:** each format decodes bit for bit as ggml does, in `zig build test`.
+  - **GPU:** matmuls and experts agree with the CPU within 1e-3 (`tfswarm gpu-formats`).
+  - **A model:** OLMoE-1B-7B, converted to each format, gives the same tokens as a reference on the same dequantized weights. This checks the kernels; its text will be poor, and no MoE published in these formats was found.
+  - **Same results:** every existing family matches bit for bit before and after (`record.sh`, against `bench-t60/same` or the newest baseline).
+
+#### [TASK-63] safetensors for Every Family
+- **Milestone**: None (after v1)
+- **Status**: To Do (added Dec 7)
+- **Priority**: `could` | **Area**: `code`
+- **Description**: Added Dec 7 (user's decision). TASK-58 loads five model types from safetensors: OLMoE, Qwen2-MoE, Qwen3-MoE, gpt-oss and DeepSeek V3. Mixtral and Kimi K2 are mapped but refused as untested, and the other families load only as GGUF.
+  - **Families:** every family in `src/families.zig` gets its `config.json` and tensor names mapped in `src/hf_model.zig`. First: Qwen3.5/3.6, Qwen3.8 and Qwen4, GLM-5.3-Flash, GLM-4.5, MiniMax-M2, Nemotron, Mixtral and Kimi K2. A family with no safetensors in transformers' layout (Grok) is listed as left out.
+  - **Converter changes:** where llama.cpp changes weights on conversion (reordered heads, fused tensors, folded norms), the safetensors path follows the original.
+  - **Config:** rope scaling for every family that uses it, settings nested in `text_config`, and vision tensors skipped.
+  - **Tokenizers:** tiktoken (Moonlight and Kimi), which TASK-58 left out, and SentencePiece without a `tokenizer.json`.
+  - **Later families:** those in TASK-66 to TASK-72 add their own mapping if this task is done first.
+- **Acceptance Criteria**:
+  - **Tiny models:** each family's tiny safetensors checkpoint gives the same logits and tokens as its GGUF, in `zig build test`.
+  - **Real models:** at least Qwen3.6-35B-A3B-FP8 and one of Mixtral or Nemotron pass a golden, and Moonlight serves from its folder.
+  - **No family refused as untested.** Results in `bench/safetensors/`.
+  - **Same results:** every existing family matches bit for bit before and after (`record.sh`, against `bench-t60/same` or the newest baseline).
+
+#### [TASK-64] Quantized safetensors
+- **Milestone**: None (after v1)
+- **Status**: To Do (added Dec 7)
+- **Priority**: `could` | **Area**: `code`
+- **Description**: Added Dec 7 (user's decision). The engine reads BF16, F16, block FP8, gpt-oss's MXFP4 and ModelOpt NVFP4. Other quantized checkpoints are refused. Needs TASK-63 for most of the models that use them.
+  - **First, by downloads:** compressed-tensors (INT8, INT4 and FP8, by channel or group; also llm-compressor's and Kimi's INT4), AWQ and GPTQ (both often packed as INT4 groups with scales and zero points), ModelOpt FP8, and AutoRound, which exports to these.
+  - **Then:** MLX's 4-bit and 8-bit, bitsandbytes' NF4 and INT8, and EXL3. EXL2 and EXL3 are the hardest, since their weights are entropy-coded or trellis-coded, and may become their own task.
+  - **One kernel:** group-scaled INT4 and INT8 share one block format where their layouts allow, repacked at load if needed.
+  - **Mixed precision:** different bits per layer or module, and modules left unquantized.
+  - **Out:** PyTorch `.bin` checkpoints, since unpickling a downloaded file can run code.
+- **Acceptance Criteria**:
+  - **Each format:** a real or tiny checkpoint passes a golden on its weights dequantized by the format's own library, on the CPU and GPU.
+  - **Kernels:** new formats pass `tfswarm gpu-formats`.
+  - **The rest:** any format not done is refused by name, with the reason in the write-up. Results in `bench/safetensors/`.
+  - **Same results:** every existing family matches bit for bit before and after (`record.sh`, against `bench-t60/same` or the newest baseline).
+
+#### [TASK-65] Below 1 Bit
+- **Milestone**: None (after v1)
+- **Status**: To Do (added Dec 7)
+- **Priority**: `could` | **Area**: `code`
+- **Description**: Added Dec 7 (user's decision). "0.1-bit" models. The closest method found is LittleBit (arXiv 2506.13771), which stores each matrix as two thin 1-bit ones with scales, down to 0.1 bits per weight. QMoE (arXiv 2310.16795) compresses MoE experts below 1 bit with a dictionary code. No MoE release or GGUF format for either was found.
+  - **Survey first:** look for published MoE checkpoints and their licenses, then choose a method with the user.
+  - **LittleBit:** experts as two 1-bit factors, multiplied in turn on the CPU and GPU (needs TASK-62's 1-bit kernels).
+  - **QMoE:** only if a checkpoint that fits exists.
+- **Acceptance Criteria**:
+  - **Survey:** what exists, its quality and its size, in `bench/olmoe/`.
+  - **If a method is chosen:** a checkpoint (published, or a small one we compress) matches the method's own code, on the CPU and GPU.
+  - **If not:** the task closes with the survey, by the user's decision.
+
+#### [TASK-66] More Families from Existing Parts
+- **Milestone**: None (after v1)
+- **Status**: To Do (added Dec 7)
+- **Priority**: `could` | **Area**: `code`
+- **Description**: Added Dec 7 (user's decision). Families that look closest to parts the engine already has, going by llama.cpp's code. Each is confirmed against its own reference at the start.
+  - **Families:** DeepSeek V1 (`deepseek`), Qwen3-VL-MoE as text (`qwen3vlmoe`), Hunyuan 3 (`hy_v3`), Ling 1 (`bailingmoe`), MiniCPM5-MoE (`minicpm5_moe`, newer than the pinned llama.cpp), and the MoE models filed under dense names (`minicpm`, `mistral3`).
+  - **Real models:** candidates that fit are DeepSeek-MoE-16B and Qwen3-VL-30B-A3B.
+  - **Out:** a family that needs a large new part moves to TASK-68.
+- **Acceptance Criteria**:
+  - **Same results:** every existing family matches bit for bit before and after (`record.sh`, against `bench-t60/same` or the newest baseline).
+  - **New families:** each passes its reference in one process, split and on the GPU. Its tiny model runs in `zig build test`, and each new part joins TASK-47's tests.
+  - **Real models:** the ones chosen pass the TASK-10 and TASK-24 checks and chat through their own templates. Tokenizers match Hugging Face's. Results in `bench/olmoe/`.
+
+#### [TASK-67] Sliding-Window Families
+- **Milestone**: None (after v1)
+- **Status**: To Do (added Dec 7)
+- **Priority**: `could` | **Area**: `code`
+- **Description**: Added Dec 7 (user's decision). Families that mix sliding-window and full attention with a mostly standard MoE block. Windows came with gpt-oss and TASK-54. The new parts are mainly windows and rope settings by layer, gates on the attention output, and norms after blocks.
+  - **First:** Trinity (`afmoe`), Laguna (`laguna`), Mellum 2 (`mellum`), Command A MoE (`cohere2moe`), K-EXAONE (`exaone-moe`), MiMo-V2 (`mimo2`) and Step-3.5 (`step35`).
+  - **Then:** Kolibri 1, Flint, Beam, Maple, Maion Coder, Ergo and Granite with windows (`granite_swa`), where a MoE release exists.
+  - **Real models:** candidates that fit are Trinity-Mini (26B), Laguna-XS.2 (33B) and Mellum2-12B.
+  - **Split:** into two tasks if fourteen families are too many.
+- **Acceptance Criteria**:
+  - **Same results:** every existing family matches bit for bit before and after (`record.sh`, against `bench-t60/same` or the newest baseline).
+  - **New families:** each passes its reference in one process, split and on the GPU. Its tiny model runs in `zig build test`, and each new part joins TASK-47's tests.
+  - **Real models:** the ones chosen pass the TASK-10 and TASK-24 checks and chat through their own templates. Tokenizers match Hugging Face's. Results in `bench/olmoe/`.
+
+#### [TASK-68] Small Models with New Parts
+- **Milestone**: None (after v1)
+- **Status**: To Do (added Dec 7)
+- **Priority**: `could` | **Area**: `code`
+- **Description**: Added Dec 7 (user's decision). Models small enough to run here that each need something new.
+  - **Gemma 4 26B-A4B** (`gemma4`): a dense block beside the experts, GELU, proportional rope, and Gemma's tokenizer.
+  - **LFM2-MoE** (`lfm2moe`): short convolution layers.
+  - **SmallThinker** (`smallthinker`): ReLU experts and its own router placement.
+  - **GroveMoE** (`grovemoe`): small experts shared by groups of experts.
+  - **K2 Horizon** (`k2-horizon`): routed experts for attention's values.
+  - **ZAYA1** (`zaya1`, newer than the pinned llama.cpp): convolution on queries and keys, and a router with hidden layers.
+- **Acceptance Criteria**:
+  - **Same results:** every existing family matches bit for bit before and after (`record.sh`, against `bench-t60/same` or the newest baseline).
+  - **New families:** each passes its reference in one process, split and on the GPU. Its tiny model runs in `zig build test`, and each new part joins TASK-47's tests.
+  - **Real models:** the ones chosen pass the TASK-10 and TASK-24 checks and chat through their own templates. Tokenizers match Hugging Face's. Results in `bench/olmoe/`.
+
+#### [TASK-69] GLM-5, Mistral Large 4 and Other Sparse Attention
+- **Milestone**: None (after v1)
+- **Status**: To Do (added Dec 7)
+- **Priority**: `could` | **Area**: `code`
+- **Description**: Added Dec 7 (user's decision). Large models with sparse attention chosen by an indexer. The engine has DeepSeek V3.2's and GLM-5.3's (TASK-32, TASK-49).
+  - **GLM-5 to 5.2** (`glm-dsa`): DSA, with some layers reusing another's selection.
+  - **Mistral Large 4** (`mistral-large4`): DSA, learned rope frequencies, layers without rope, and scores that grow with position.
+  - **MiniMax-M3** (`minimax-m3`): sparse attention by block on ordinary heads, and gpt-oss's SwiGLU.
+  - **dots3-note** (`dots3note`): DSA and sliding-window layers, each with its own MLA sizes.
+  - **Real models:** MiniMax-M3 (427B) and GLM-5 (754B) are larger than any two-Spark run so far, so tiny models unless a quant fits.
+- **Acceptance Criteria**:
+  - **Same results:** every existing family matches bit for bit before and after (`record.sh`, against `bench-t60/same` or the newest baseline).
+  - **New families:** each passes its reference in one process, split and on the GPU. Its tiny model runs in `zig build test`, and each new part joins TASK-47's tests.
+  - **Real models:** the ones chosen pass the TASK-10 and TASK-24 checks and chat through their own templates. Tokenizers match Hugging Face's. Results in `bench/olmoe/`.
+
+#### [TASK-70] Kimi Linear, Kimi K3 and Ling 3
+- **Milestone**: None (after v1)
+- **Status**: To Do (added Dec 7)
+- **Priority**: `could` | **Area**: `code`
+- **Description**: Added Dec 7 (user's decision). Hybrids of KDA and MLA, both of which GLM-5.3-Flash uses.
+  - **Kimi Linear 48B-A3B** (`kimi-linear`): the closest to what exists, and small enough to run here.
+  - **Ling 3** (`bailingmoe3`): KDA with a bounded gate.
+  - **Raon 1 Mini** (`raon1`, newer than the pinned llama.cpp): KDA and MLA with a bounded gate.
+  - **Kimi K3** (`kimi-k3`): attention over earlier layers' residuals, experts in a smaller latent space (as Nemotron's), the SiTU activation and a gated MLA.
+  - **Kimi K3.1** (`kimi-k31`): K3 with DSA. Both are 2.8T parameters, so tiny models only.
+- **Acceptance Criteria**:
+  - **Same results:** every existing family matches bit for bit before and after (`record.sh`, against `bench-t60/same` or the newest baseline).
+  - **New families:** each passes its reference in one process, split and on the GPU. Its tiny model runs in `zig build test`, and each new part joins TASK-47's tests.
+  - **Real models:** the ones chosen pass the TASK-10 and TASK-24 checks and chat through their own templates. Tokenizers match Hugging Face's. Results in `bench/olmoe/`.
+
+#### [TASK-71] DeepSeek V4 and Hyper-Connections
+- **Milestone**: None (after v1)
+- **Status**: To Do (added Dec 7)
+- **Priority**: `could` | **Area**: `code`
+- **Description**: Added Dec 7 (user's decision). Families with several residual streams. The engine has Qwen3.8's and GLM-5.3's kinds. Likely the hardest task here.
+  - **DeepSeek V4** (`deepseek4`): manifold-constrained hyper-connections, compressed attention by layer, and a square-root softplus router. V4-Flash is 291B.
+  - **DeepSeek V4.1** (`deepseek41`): n-gram memory (Engram) and an indexer that picks candidate blocks from another layer.
+  - **Hunyuan 4** (`hy_v4`, and `hy_v4_flash`, newer than the pinned llama.cpp): its own hyper-connections, gated MLA, sinks and, in Flash, latent experts and Engram.
+  - **Xing 4** (`xing4_0`): DeepSeek V4's hyper-connections on MLA.
+  - **Split:** DeepSeek first. The others may become their own task.
+- **Acceptance Criteria**:
+  - **Same results:** every existing family matches bit for bit before and after (`record.sh`, against `bench-t60/same` or the newest baseline).
+  - **New families:** each passes its reference in one process, split and on the GPU. Its tiny model runs in `zig build test`, and each new part joins TASK-47's tests.
+  - **Real models:** the ones chosen pass the TASK-10 and TASK-24 checks and chat through their own templates. Tokenizers match Hugging Face's. Results in `bench/olmoe/`.
+
+#### [TASK-72] Other New Hybrids
+- **Milestone**: None (after v1)
+- **Status**: To Do (added Dec 7)
+- **Priority**: `could` | **Area**: `code`
+- **Description**: Added Dec 7 (user's decision). The remaining text MoEs in llama.cpp, less used or stranger. Each is read first, and the user picks which to build.
+  - **Muse Spark** (`muse-spark`, 816B): latent experts and residuals that keep their norm.
+  - **Inkling 2** and its looped version (`inkling2`, `inkling2_loop`): learned position biases, SiTU, and layers run several times.
+  - **Metis 1.6** (`metis16`): Mamba-2, hyper-connections, repeated passes and a memory.
+  - **Clover** (`clover-moe`): recurrent and attention layers.
+  - **Out:** speech models (Zonos 3).
+- **Acceptance Criteria**:
+  - **Chosen families:** as TASK-66's. **Left out:** each with its reason.
+  - **Same results:** every existing family matches bit for bit before and after (`record.sh`, against `bench-t60/same` or the newest baseline).
+
+#### [TASK-73] Diffusion and Embedding MoEs
+- **Milestone**: None (after v1)
+- **Status**: To Do (added Dec 7)
+- **Priority**: `could` | **Area**: `code`
+- **Description**: Added Dec 7 (user's decision). MoEs that do not generate one token after another, so the server's loop does not fit them.
+  - **Diffusion:** LLaDA-MoE (`llada-moe`) and RND1 (`rnd1`) fill in masked tokens over several passes, with attention in both directions and no KV cache.
+  - **Embeddings:** Nomic Embed v2 MoE (`nomic-bert-moe`), with attention in both directions, pooling and a `/v1/embeddings` endpoint.
+- **Acceptance Criteria**:
+  - **Diffusion:** one real model gives its reference's logits, and its tokens under the same schedule, and answers in chat.
+  - **Embeddings:** Nomic's vectors match its reference within 1e-3.
+  - **Same results:** every existing family matches bit for bit before and after (`record.sh`, against `bench-t60/same` or the newest baseline).
+
+#### [TASK-74] Speculative Decoding with MTP
+- **Milestone**: None (after v1)
+- **Status**: To Do (added Dec 7)
+- **Priority**: `could` | **Area**: `code`
+- **Description**: Added Dec 7 (user's decision). Many supported models ship extra layers that guess the next tokens (DeepSeek V3, GLM-4.5 and later, Qwen3.5 and later, MiMo). The engine ignores them. This is speed, not coverage: output stays the same.
+  - **Draft and check:** the MTP layer drafts tokens, and the next step checks them all at once. Rejected tokens are undone in the KV cache and, for hybrids, in the recurrent state.
+  - **Files:** MTP layers inside a GGUF and in a separate one (Unsloth's `mtp-` file for Qwen4).
+  - **Split runs:** every rank agrees on what was accepted.
+  - **Out:** separate draft models (DFlash, DSpark, EAGLE).
+- **Acceptance Criteria**:
+  - **Exact:** greedy output is identical with MTP on and off, in one process and split, except at shown near-ties.
+  - **Faster:** tokens per second and the acceptance rate are recorded for two real models. Results in `bench/olmoe/`.
+  - **Same results:** every existing family matches bit for bit before and after (`record.sh`, against `bench-t60/same` or the newest baseline).
+
+#### [TASK-75] Image and Video Input
+- **Milestone**: None (after v1)
+- **Status**: To Do (added Dec 7)
+- **Priority**: `could` | **Area**: `code`
+- **Description**: Added Dec 7 (user's decision). The engine is text only. Many MoEs it runs also take images: Qwen3.5 to Qwen4, Llama 4 and, once added, Qwen3-VL-MoE and Gemma 4.
+  - **First:** Qwen's vision encoder from the `mmproj` GGUF, with three-part rope positions, for one of Qwen3.6 or Qwen4. Qwen3-VL's extra inputs to early layers follow.
+  - **Then:** Llama 4's and Gemma 4's encoders, and video as sampled frames.
+  - **Server:** image content in `/v1/chat/completions` and an attach button in the chat page. Images come in the request, and the server never fetches a URL.
+  - **Image decoding** handles untrusted files, so the decoder is chosen with the user.
+  - **Out:** audio, and making images.
+- **Acceptance Criteria**:
+  - **Encoder:** its output matches transformers' on test images.
+  - **Whole model:** one Qwen passes its golden on prompts with images, and answers about an image in the chat page. Results in `bench/olmoe/`.
+  - **Same results:** every existing family matches bit for bit before and after (`record.sh`, against `bench-t60/same` or the newest baseline).
+
+#### [TASK-76] The Last CPU-Only Parts on the GPU
+- **Milestone**: None (after v1)
+- **Status**: To Do (added Dec 7)
+- **Priority**: `could` | **Area**: `code`
+- **Description**: Added Dec 7 (user's decision). What TASK-54 and TASK-60 left on the CPU.
+  - **Kernels:** Mamba-1 (Jamba), lightning attention (MiniMax-M1), hyper-connections (GLM-5.3-Flash) and Grok-1's experts, which can use Grok-2's GELU kernel.
+  - **Newer parts:** any that TASK-66 to TASK-72 leave on the CPU.
+- **Acceptance Criteria**:
+  - **Correct:** each kernel passes TASK-47's tests, and Jamba Mini still passes on the GPU. CPU paths stay bit for bit.
+  - **Faster:** Jamba Mini's decode is recorded before and after (14.9 tokens/s on Dec 7), and GLM-5.3-Flash's if two Sparks are free. Jamba Mini is downloaded again, since it was deleted.
+
+#### [TASK-77] Coverage List, Refused Variants and Clear Errors
+- **Milestone**: None (after v1)
+- **Status**: To Do (added Dec 7)
+- **Priority**: `could` | **Area**: `code`
+- **Description**: Added Dec 7 (user's decision). An unsupported model fails with `NotOlmoe` or `Unsupported`, and nothing lists what is missing. Best done early, since it keeps TASK-66 to TASK-72 honest.
+  - **Coverage list:** a script in `tools/` compares llama.cpp's architectures and weight formats with the engine's, and writes `docs/models.md`: what runs, how it was checked (real or tiny model), and what is missing.
+  - **Errors:** an unsupported architecture, format, tokenizer or setting is named in the error, in the terminal and the dashboard.
+  - **Refused variants:** every `error.Unsupported` in the family code is checked against published models, and the ones real files hit are fixed. Known: DeepSeek GGUFs with an unsplit `attn_kv_b`, Mixtral-type models with rope scaling, and old GGUFs with one tensor per expert, if refused.
+  - **Out:** dense models, refused on purpose.
+- **Acceptance Criteria**:
+  - **List:** `docs/models.md` is generated and linked from the README.
+  - **Errors:** tests cover each kind.
+  - **Variants:** each refusal is fixed, or listed with its reason.
+  - **Same results:** every existing family matches bit for bit before and after (`record.sh`, against `bench-t60/same` or the newest baseline).
+
+#### [TASK-78] Real Runs of Families Checked Only by Tiny Models
+- **Milestone**: None (after v1)
+- **Status**: To Do (added Dec 7)
+- **Priority**: `could` | **Area**: `code`
+- **Description**: Added Dec 7 (user's decision). Several families passed only on tiny models because the real ones are large: Grok-1, DBRX, Arctic, DeepSeek V3.2, Hunyuan-A13B, dots.llm1, MiniMax-M2, Mistral Large 3, GLM-4.7, MiniMax-M1, Maverick and LongCat-Flash.
+  - **Which:** the user picks, by use and size. DBRX (132B), Hunyuan-A13B (80B) and dots.llm1 (143B) should fit on one Spark at 3 to 4 bits. MiniMax-M2 (230B) may fit at about 3. The rest need 1 to 2 bits, streamed experts (TASK-14) or more machines.
+  - **Disk:** one at a time on `gx10-02`, and what to delete is asked each time. `gx10-01` and `gx10-03` hold no model data while their servers run, unless the user agrees for that run.
+  - **References:** too large for transformers in memory, so layer by layer from disk, or llama.cpp's logits where it is known to agree.
+- **Acceptance Criteria**:
+  - **Each model run:** passes the TASK-10 and TASK-24 checks, or every difference is explained, and it chats. Results in `bench/olmoe/`.
+  - **Not run:** each is listed with the memory and disk it needs.
+
 ---
 
 ## 4. Scope Tiers & Cut Lines
@@ -1129,7 +1383,7 @@ Columns: `Backlog` | `To Do` | `In Progress` | `Review` | `Done`
 | Column | Tasks |
 |---|---|
 | **Backlog** | TASK-13 (`cut` Nov 11; `bench/storage/2026-11-11-compression.md`), TASK-19, TASK-20, TASK-34 (Vulkan, waits for a borrowed Arc A750), TASK-35 (Metal and macOS, waits for a borrowed M4 MacBook) |
-| **To Do** | (none) |
+| **To Do** | In suggested order: TASK-61 (Qwen4-35B-A3B), TASK-62 (remaining GGUF formats), TASK-77 (coverage list and errors), TASK-63 (safetensors for every family), TASK-64 (quantized safetensors), TASK-66 (families from existing parts), TASK-67 (sliding-window families), TASK-68 (small models with new parts), TASK-70 (Kimi and Ling 3), TASK-69 (GLM-5 and sparse attention), TASK-71 (DeepSeek V4), TASK-76 (last GPU kernels), TASK-74 (MTP), TASK-75 (images), TASK-78 (real runs of large models), TASK-72 (other hybrids), TASK-73 (diffusion and embeddings), TASK-65 (below 1 bit) |
 | **In Progress** | (none) |
 | **Review** | None |
 | **Done** | TASK-60 (Grok-2 at UD-IQ1_S: a dense block beside the experts, GELU on the GPU, logit caps and attention that grows with position, Dec 7; `bench/olmoe/2026-12-07-grok2.md`), TASK-54 (GPU kernels for the parts that ran on the CPU: attention with sinks and windows, MLA, KDA, Mamba-2 and gpt-oss's experts, Dec 7; `bench/olmoe/2026-12-07-gpu-kernels.md`), TASK-53 (LongCat-Flash and MiniMax-M1: zero-compute experts, the MoE shortcut, the n-gram embedding and lightning attention, LongCat-Flash-Lite at Q4_K_M, Dec 7; `bench/olmoe/2026-12-07-longcat-minimax.md`), TASK-52 (Mamba-1 and Jamba: Jamba Mini 1.7 at IQ4_XS, Dec 6; `bench/olmoe/2026-12-06-jamba.md`), TASK-51 (Llama 4: chunked attention, layers without rope and their query scale, input-scaled routing and Maverick's dense layers, Scout at Q4, Dec 6; `bench/olmoe/2026-12-06-llama4.md`), TASK-50 (Mamba-2, squared-ReLU experts and LatentMoE: Nemotron 3 Nano, Nemotron 3.5 Bolt and Granite 4 hybrids, two real models, Dec 6; `bench/olmoe/2026-12-06-mamba2.md`), TASK-49 (seven families from small new parts, three real models, Dec 6; `bench/olmoe/2026-12-06-small-parts.md`), TASK-48 (eight families from existing parts, four real models, Dec 6; `bench/olmoe/2026-12-06-new-families.md`), TASK-47 (part tests across CPU and GPU, and a regex engine for new pre-tokenizer patterns, Dec 6; `bench/olmoe/2026-12-06-part-tests.md`), TASK-32 (GLM-5.3-Flash over two Sparks, 128k completed, Dec 5; `bench/olmoe/2026-11-17-glm53.md`), TASK-46 (one reference harness for every family, Dec 5; `bench/olmoe/2026-12-05-ref-harness.md`), TASK-59 (fast piece transfer, a swarm over UDP or the fastest measured link, Dec 4; `bench/serve/2026-12-04-swarm.md`), TASK-57 (peer-to-peer pieces and rebalancing, Dec 4; `bench/serve/2026-12-04-rebalance.md`), TASK-56 (expert placement by tier and use, Dec 4; `bench/serve/2026-12-04-placement.md`), TASK-55 (model shares from Hugging Face and the dashboard, Dec 4; `bench/serve/2026-12-03-shares.md`), TASK-58 (Hugging Face safetensors checkpoints loaded natively, Dec 3; `bench/safetensors/2026-12-03-safetensors.md`), TASK-42 (model families built from shared parts, Nov 20; `bench/olmoe/2026-11-20-shared-parts.md`), TASK-45 (Windows installer, updates and uninstall, Nov 20; `bench/serve/2026-11-20-windows-installer.md`), TASK-44 (Windows tray launcher and settings in the dashboard, Nov 20; `bench/serve/2026-11-20-windows-launcher.md`), TASK-43 (native Windows dashboard and node agent, Nov 20; `bench/olmoe/2026-11-20-windows-dashboard.md`), TASK-40 (native Windows engine, Nov 20; `bench/olmoe/2026-11-20-windows-native.md`), TASK-39 (Mixtral, DeepSeek V3 as Moonlight-16B, and gpt-oss, Nov 18; `bench/olmoe/2026-11-18-families.md`), TASK-38 (chat templates read from the GGUF, Nov 18; `bench/olmoe/2026-11-18-chat-templates.md`), TASK-37 (SentencePiece and more pre-tokenizers, Nov 18; `bench/olmoe/2026-11-18-tokenizers.md`), TASK-36 (every GGUF quant format on the CPU and GPU, Nov 18; `bench/olmoe/2026-11-18-quant-formats.md`), TASK-41 (prefetch and cache misses in the live view, Nov 18; `bench/trace/2026-11-18-prefetch.md`), TASK-25 (operator dashboard, Nov 17; `bench/serve/2026-11-17-dashboard.md`), TASK-31 (Qwen3.8-Flash-Next, experts streamed from NVMe, Nov 17; `bench/olmoe/2026-11-17-qwen38.md`), TASK-29 (Qwen3.6-35B-A3B, hybrid linear attention, Nov 16; `bench/olmoe/2026-11-16-qwen35.md`), TASK-33 (any number of expert nodes, Nov 16; `bench/olmoe/2026-11-16-nodes.md`), TASK-01 to TASK-06 (PoC released as `v0.1.0-poc` on Oct 27; PoC result in `POC.md`), TASK-27 (compact KV cache formats, Nov 16; `bench/olmoe/2026-11-16-kv-formats.md`), TASK-18 (Pages showcase of recorded runs, Nov 16; https://aiforgames2026.github.io/DistributedMoEEngine/), TASK-17 (capacity and memory guardrails, Nov 16; `bench/rc/2026-11-16-guardrails.md`), TASK-15 (one-hour soak and cross-machine run, Nov 16; `bench/rc/2026-11-16-soak.md`), TASK-16 (recording and replay, Nov 15; `bench/trace/2026-11-15-recording.md`), TASK-30 (server and built-in chat harness, Nov 15; `bench/serve/2026-11-15-server-latency.md`), TASK-16b (live telemetry, Nov 15; `bench/serve/2026-11-15-live-telemetry.md`), TASK-23 (Testing Session 1, Nov 13; `bench/playtest/session-1.md`), TASK-07 (acceptance met Nov 5; `bench/transport/2026-11-05.md`), TASK-08 (acceptance met Nov 5; `bench/storage/gx10-03-2026-11-05.md`), TASK-10 (acceptance met Nov 5; `bench/olmoe/2026-11-05.md`), TASK-21 (direct TCP path, Nov 5; `bench/transport/2026-11-05-direct-path.md`), TASK-26 (Ampere run passed Nov 10; `bench/olmoe/2026-11-10-ampere.md`), TASK-24 (generation over RDMA passed Nov 10; `bench/olmoe/2026-11-10-generate.md`), TASK-11 (lookahead and expert cache passed on `gx10-03` Nov 10; `bench/olmoe/2026-11-10-lookahead.md`), TASK-14 (30-minute forced-misprediction soak passed on `gx10-03` Nov 11; `bench/olmoe/2026-11-10-miss-handling.md`), TASK-15b (two Sparks over RDMA, Nov 11; `bench/rc/2026-11-11-two-sparks.md`; one unexplained differing round in an earlier repeat), TASK-09 (tracker across two Sparks, Nov 11; `bench/tracker/2026-11-11.md`), TASK-22 (CPU expert on the desktop with a GB10 router, Nov 11; `bench/olmoe/2026-11-11-cpu-expert.md`), TASK-12 (128k context with the KV middle on NVMe, Qwen3-30B-A3B, Nov 11; `bench/olmoe/2026-11-11-long-context.md`), TASK-28 (saved prompt prefixes, 128k first token in 4.2 s instead of 510 s, Nov 11; `bench/olmoe/2026-11-11-prefix-cache.md`) |
@@ -1211,6 +1465,24 @@ Columns: `Backlog` | `To Do` | `In Progress` | `Review` | `Done`
 | TASK-58 | 08 (loader), 42 (family table), 25 and 43 (dashboard, agents) | 55 (per-file hashes) |
 | TASK-59 | 55, 57 (peer links, unit hashes) | (none) |
 | TASK-60 | 49 (Grok-1's parts) | (none) |
+| TASK-61 | 31 (Qwen3.8's parts) | (none) |
+| TASK-62 | 36 | 65 |
+| TASK-63 | 58 | 64 |
+| TASK-64 | 58, 63 | (none) |
+| TASK-65 | 62 | (none) |
+| TASK-66 | 46 | 75 (Qwen3-VL) |
+| TASK-67 | 46, 54 (windows) | (none) |
+| TASK-68 | 46 | 75 (Gemma 4) |
+| TASK-69 | 32, 49 (DSA) | (none) |
+| TASK-70 | 32 (KDA, MLA), 69 (K3.1's DSA) | (none) |
+| TASK-71 | 31, 32 (hyper-connections), 53 (n-gram embedding) | (none) |
+| TASK-72 | 46, 50 (Mamba-2) | (none) |
+| TASK-73 | 46 | (none) |
+| TASK-74 | 24 | (none) |
+| TASK-75 | 30 (server), 61 if Qwen4 | (none) |
+| TASK-76 | 47, 54 | (none) |
+| TASK-77 | 42 (family table) | (none) |
+| TASK-78 | 48, 49, 51, 53 | (none) |
 
 **Critical path (MVP)**: TASK-05 → TASK-01 → TASK-02 → TASK-07 → TASK-10 → TASK-24 → TASK-30 → TASK-16 → TASK-18 (TASK-15 feeds TASK-16 in parallel).
 

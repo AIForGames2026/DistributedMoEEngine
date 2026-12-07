@@ -26,6 +26,17 @@ function el(tag, attrs, ...kids) {
   return e;
 }
 
+function icon(name) {
+  const ns = "http://www.w3.org/2000/svg";
+  const svg = document.createElementNS(ns, "svg");
+  svg.setAttribute("class", "icon");
+  svg.setAttribute("aria-hidden", "true");
+  const use = document.createElementNS(ns, "use");
+  use.setAttribute("href", "#i-" + name);
+  svg.append(use);
+  return svg;
+}
+
 function gb(mb) {
   return (mb / 1024).toFixed(1) + " GB";
 }
@@ -33,6 +44,15 @@ function gb(mb) {
 function size(bytes) {
   return (bytes / 1e9).toFixed(1) + " GB";
 }
+
+// Left alone while it is the same, so a selection in it survives.
+function setText(box, text) {
+  if (box.textContent !== text) {
+    box.textContent = text;
+  }
+}
+
+const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
 
 async function api(path, body) {
   const res = await fetch(path, body === undefined ? { cache: "no-store" } : {
@@ -52,18 +72,98 @@ async function api(path, body) {
   return data;
 }
 
+// A message stays until it is closed, in the one place such messages show.
+function toast(text, good) {
+  const box = $("toasts");
+  const note = el("div", { class: "toast" + (good ? " good" : "") }, el("span", {}, text), el("button", { type: "button", class: "ghost", "aria-label": "Close", onclick: () => {
+    note.remove();
+    if (box.children.length === 0) {
+      box.hidePopover();
+    }
+  } }, icon("close")));
+  box.append(note);
+  while (box.children.length > 4) {
+    box.firstChild.remove();
+  }
+  if (!box.matches(":popover-open")) {
+    box.showPopover();
+  }
+}
+
+// Asks in a dialog; resolves to whether the answer was yes.
+function ask(title, text, yes, danger) {
+  const dlg = $("askdlg");
+  $("asktitle").textContent = title;
+  $("asktext").textContent = text;
+  $("askyes").textContent = yes;
+  $("askyes").className = danger ? "danger" : "primary";
+  dlg.returnValue = "";
+  dlg.showModal();
+  return new Promise((resolve) => {
+    dlg.addEventListener("close", () => resolve(dlg.returnValue === "yes"), { once: true });
+  });
+}
+$("askno").addEventListener("click", () => $("askdlg").close(""));
+$("askyes").addEventListener("click", () => $("askdlg").close("yes"));
+for (const b of document.querySelectorAll("[data-close]")) {
+  b.addEventListener("click", () => b.closest("dialog").close());
+}
+
+// Puts an open popover beside its button, inside the window.
+function place(box, button) {
+  const r = button.getBoundingClientRect();
+  const w = box.offsetWidth;
+  const h = box.offsetHeight;
+  const below = r.bottom + 6 + h <= innerHeight || r.top < h;
+  box.style.left = Math.max(8, Math.min(innerWidth - w - 8, r.right - w < 8 ? r.left : r.right - w)) + "px";
+  box.style.top = Math.max(8, Math.min(innerHeight - h - 8, below ? r.bottom + 6 : r.top - h - 6)) + "px";
+}
+
+let menuFor = null;
+let menuClosed = 0;
+$("menu").addEventListener("beforetoggle", (ev) => {
+  if (ev.newState === "closed") {
+    menuClosed = performance.now();
+  }
+});
+addEventListener("scroll", () => {
+  if ($("menu").matches(":popover-open")) {
+    $("menu").hidePopover();
+  }
+}, true);
+
+function openMenu(button, items) {
+  // The press that closed it also lands on its button.
+  if (menuFor === button && performance.now() - menuClosed < 300) {
+    menuFor = null;
+    return;
+  }
+  menuFor = button;
+  const menu = $("menu");
+  menu.replaceChildren(...items.filter(Boolean).map(([text, run, cls]) => el("button", { type: "button", class: cls || "", onclick: () => {
+    menu.hidePopover();
+    run();
+  } }, text)));
+  menu.showPopover();
+  place(menu, button);
+  menu.firstChild.focus();
+}
+
+function moreButton(label, items) {
+  return el("button", { type: "button", class: "ghost", "aria-label": label, onclick: (ev) => openMenu(ev.currentTarget, items()) }, icon("more"));
+}
+
 function showLogin() {
   $("login").hidden = false;
-  $("app").hidden = true;
-  $("settingsview").hidden = true;
-  $("searchview").hidden = true;
-  $("tabs").hidden = true;
-  $("dlbtn").hidden = true;
-  $("dlpanel").hidden = true;
-  document.body.classList.remove("searching");
-  $("status").hidden = true;
-  $("logout").hidden = true;
-  $("settingsbtn").hidden = true;
+  $("shell").hidden = true;
+  for (const p of document.querySelectorAll("[popover]")) {
+    if (p.matches(":popover-open")) {
+      p.hidePopover();
+    }
+  }
+  for (const d of document.querySelectorAll("dialog[open]")) {
+    d.close();
+  }
   if (polling) {
     clearInterval(polling);
     polling = null;
@@ -76,42 +176,40 @@ function showLogin() {
   $("token").focus();
 }
 
-function showApp() {
+async function showApp() {
   $("login").hidden = true;
-  $("status").hidden = false;
-  $("logout").hidden = false;
-  $("settingsbtn").hidden = false;
-  $("tabs").hidden = false;
-  $("dlbtn").hidden = false;
+  $("shell").hidden = false;
   if (!polling) {
     polling = setInterval(refresh, 1000);
   }
+  await refresh();
   showView();
-  refresh();
 }
 
-// The Settings view lives at #settings, so the tray can open it directly, and Model Search at #search.
+// Each page has its own address, so the tray can open Settings directly.
+const views = { "": "app", "#models": "modelsview", "#search": "searchview", "#nodes": "nodesview", "#live": "liveview", "#logs": "logsview", "#settings": "settingsview" };
+
 function showView() {
-  const settings = location.hash === "#settings";
-  const searching = location.hash === "#search";
-  $("app").hidden = settings || searching;
-  $("settingsview").hidden = !settings;
-  $("searchview").hidden = !searching;
-  document.body.classList.toggle("searching", searching);
+  const hash = views[location.hash] ? location.hash : "";
+  for (const id of Object.values(views)) {
+    $(id).hidden = id !== views[hash];
+  }
   for (const a of document.querySelectorAll("#tabs a")) {
-    const on = !settings && (a.hash === "#search") === searching;
-    if (on) {
+    if (a.hash === hash) {
       a.setAttribute("aria-current", "page");
     } else {
       a.removeAttribute("aria-current");
     }
   }
-  if (searching && typeof openSearch === "function") {
+  if (hash === "#settings") {
+    loadSettings();
+  } else if (hash === "#logs") {
+    loadLogs();
+  } else if (hash === "#search") {
     openSearch();
   }
-  $("settingsbtn").textContent = settings ? "Back to the dashboard" : "Settings";
-  if (settings) {
-    loadSettings();
+  if (last) {
+    renderLive(last);
   }
 }
 
@@ -121,9 +219,30 @@ window.addEventListener("hashchange", () => {
   }
 });
 
-$("settingsbtn").addEventListener("click", () => {
-  location.hash = location.hash === "#settings" ? "" : "#settings";
-});
+// Opens Run with a model picked, and its nodes ticked.
+function useModel(name, nodes) {
+  location.hash = "";
+  showView();
+  $("model").value = name;
+  pickNodes(nodes || sharedNodes(name));
+  $("load").focus();
+}
+
+// The nodes a model was last shared with, which it must load on.
+function sharedNodes(name) {
+  const run = last && last.share;
+  return run && run.model === name && !run.busy && !run.failed ? run.nodes : [];
+}
+
+function pickNodes(names) {
+  $("picks").dataset.want = JSON.stringify(names);
+  $("picks").dataset.sig = "";
+  if (last) {
+    renderModelForm(last);
+  }
+}
+
+$("model").addEventListener("change", () => pickNodes(sharedNodes($("model").value)));
 
 let secrets = {};
 
@@ -152,7 +271,7 @@ function fillSettings(s) {
   $("settingsfile").textContent = s.file || "";
   const managed = s.file != null;
   $("unmanaged").hidden = managed;
-  for (const e of document.querySelectorAll("#settingsview .form input, #settingsview .form select, #savesettings")) {
+  for (const e of document.querySelectorAll("#settingsview .settings input, #settingsview .settings select, #savesettings")) {
     e.disabled = !managed;
   }
   $("s-gpu").disabled = !managed || !s.gpu_build;
@@ -167,12 +286,12 @@ function fillCaps(caps) {
       names.push(c.node);
     }
   }
-  const field = (v) => el("input", { type: "number", min: "0", step: "0.5", value: v == null ? "" : String(Math.round(v / 102.4) / 10) });
+  const field = (v, what) => el("input", { type: "number", min: "0", step: "0.5", "aria-label": what, value: v == null ? "" : String(Math.round(v / 102.4) / 10) });
   $("s-caps").replaceChildren(...names.map((name) => {
     const c = caps.find((x) => x.node === name) || {};
     return el("tr", { "data-node": name },
       el("td", {}, name === "" ? el("span", {}, (last && last.local.name) || "this machine", el("span", { class: "muted" }, " (this machine)")) : name),
-      el("td", {}, field(c.vram_mb)), el("td", {}, field(c.ram_mb)), el("td", {}, field(c.disk_mb)));
+      el("td", {}, field(c.vram_mb, "VRAM cap")), el("td", {}, field(c.ram_mb, "RAM cap")), el("td", {}, field(c.disk_mb, "Storage cap")));
   }));
 }
 
@@ -190,6 +309,7 @@ function readCaps() {
 
 async function loadSettings() {
   $("settingserror").textContent = "";
+  $("settingsmsg").hidden = true;
   try {
     fillSettings(await api("/api/settings"));
   } catch (e) {
@@ -216,9 +336,19 @@ async function copyText(text, what) {
   $("copied").textContent = `Copied the ${what}. Treat it like a password.`;
 }
 
+// Copies, and says so on the button for a moment.
+async function copyOn(button, text) {
+  await copyPlain(text);
+  button.textContent = "Copied";
+  setTimeout(() => {
+    button.textContent = "Copy";
+  }, 1500);
+}
+
 $("copytoken").addEventListener("click", () => copyText(secrets.token, "admin token"));
 $("copysecret").addEventListener("click", () => copyText(secrets.secret, "node secret"));
 $("copykey").addEventListener("click", () => copyText(secrets.key, "API key"));
+$("copybase").addEventListener("click", () => copyOn($("copybase"), $("baseurl").textContent));
 $("savepass").addEventListener("click", async () => {
   $("passmsg").textContent = "";
   const text = $("s-pass").value.trim();
@@ -273,28 +403,28 @@ $("restart").addEventListener("click", async () => {
 });
 
 async function refresh() {
+  let s;
   try {
-    const s = await api("/api/state");
-    render(s);
+    s = await api("/api/state");
   } catch (e) {
-    // A failed poll keeps the last view; the next one retries.
+    return; // A failed poll keeps the last view; the next one retries.
   }
+  render(s);
 }
 
 function render(s) {
   last = s;
-  renderStatus(s.run);
   renderNodes(s);
   renderModelForm(s);
   renderRun(s);
+  renderLive(s);
   renderEndpoint(s);
+  renderModels(s);
   renderShare(s);
   renderRebalance(s);
   fillLogsNodes(s);
   renderHandoff(s.handoff);
-  if (typeof renderSearch === "function") {
-    renderSearch(s);
-  }
+  renderSearch(s);
 }
 
 function renderHandoff(h) {
@@ -312,38 +442,118 @@ function renderHandoff(h) {
   }
 }
 
-function handOff(name) {
+async function handOff(name) {
   const loaded = last && (last.run.state === "running" || last.run.state === "starting");
   const what = loaded ? `The loaded model stops; ${name} loads it again on the same nodes. ` : "";
-  if (!confirm(`Make ${name} the operator?\n\n${what}This machine's settings, secrets, approvals and share records move to ${name}, every online node links there, and this machine joins it as a node. Sign in to ${name}'s page with the same admin token.`)) {
+  if (await ask(`Make ${name} the operator?`, `${what}This machine's settings, secrets, approvals and share records move to ${name}, every online node links there, and this machine joins it as a node. Sign in to ${name}'s page with the same admin token.`, "Make operator")) {
+    await act("/api/handoff", { node: name });
+    location.hash = "";
+  }
+}
+
+// Checkboxes for the online nodes, kept as they are while the same nodes are online.
+function onlinePicks(box, checked) {
+  const online = onlineNodes();
+  const sig = online.join("|");
+  if (box.dataset.sig === sig && !checked) {
     return;
   }
-  act("/api/handoff", { node: name });
+  const on = new Set(checked || [...box.querySelectorAll("input:checked")].map((i) => i.value));
+  box.dataset.sig = sig;
+  const picks = online.map((name) => {
+    const input = el("input", { type: "checkbox", value: name });
+    input.checked = on.has(name);
+    return el("label", { class: "pick" }, input, name);
+  });
+  if (picks.length === 0) {
+    picks.push(el("span", { class: "muted" }, "No approved node is online."));
+  }
+  box.replaceChildren(...picks);
+}
+
+function onlineNodes() {
+  return last ? last.nodes.filter((n) => n.approved && n.online).map((n) => n.name) : [];
+}
+
+const ticked = (box) => [...box.querySelectorAll("input:checked")].map((i) => i.value);
+
+// The machines that hold a model, this one included.
+function holders(s, m) {
+  const names = s.nodes.filter((n) => n.report && n.report.models.some((x) => x.name === m.name && x.bytes === m.bytes)).map((n) => n.name);
+  return [s.local.name, ...names];
+}
+
+let modelsSig = "";
+
+function renderModels(s) {
+  $("modelsdir").textContent = s.local.models_dir ? `Models folder: ${s.local.models_dir}` : "";
+  const indexing = s.local.indexing || [];
+  const sig = JSON.stringify([s.local.models.map((m) => [m, holders(s, m)]), indexing, s.run.state, s.run.model, onlineNodes()]);
+  if (sig === modelsSig) {
+    return;
+  }
+  modelsSig = sig;
+  const loaded = s.run.state === "running" ? s.run.model : null;
+  const rows = s.local.models.map((m) => {
+    const on = holders(s, m);
+    return el("tr", {},
+      el("td", {}, el("div", { class: "name" }, m.name), m.name === loaded ? el("span", { class: "badge" }, el("span", { class: "dot ok" }), "Loaded") : null),
+      el("td", {}, size(m.bytes)),
+      el("td", { title: on.join(", ") }, on.length === 1 ? "This machine" : plural(on.length, "machine")),
+      el("td", { class: "actions" },
+        el("button", { type: "button", class: "small", onclick: () => useModel(m.name) }, "Load"),
+        on.length > 1 ? moreButton(`More for ${m.name}`, () => [["Rebalance across nodes", () => openRebalance(m)]]) : null));
+  });
+  for (const f of indexing) {
+    rows.push(el("tr", {}, el("td", { class: "muted", colspan: 4 }, indexNote(f))));
+  }
+  $("modellist").replaceChildren(rows.length ? el("div", { class: "scroll" }, el("table", {},
+    el("thead", {}, el("tr", {}, ...["Model", "Size", "Stored on", ""].map((h) => el("th", {}, h)))),
+    el("tbody", {}, ...rows))) : el("div", { class: "empty" }, el("p", {}, "No models yet."), el("div", { class: "row" }, el("a", { class: "button", href: "#search" }, "Find a model"))));
+}
+
+// A share's progress from 0 to 1, or null when there is none to show.
+function shareDone(run) {
+  return run && run.busy && run.total > 0 ? run.done / run.total : null;
 }
 
 function renderShare(s) {
-  const online = s.nodes.filter((n) => n.approved && n.online).map((n) => n.name);
-  const sig = online.join("|");
-  if ($("sharepicks").dataset.sig !== sig) {
-    const checked = new Set([...document.querySelectorAll("#sharepicks input:checked")].map((i) => i.value));
-    $("sharepicks").dataset.sig = sig;
-    const picks = online.map((name) => {
-      const box = el("input", { type: "checkbox", value: name });
-      box.checked = checked.has(name);
-      return el("label", { class: "pick" }, box, name);
-    });
-    if (picks.length === 0) {
-      picks.push(el("span", { class: "muted" }, "No approved node is online."));
-    }
-    $("sharepicks").replaceChildren(...picks);
+  if ($("sharedlg").open) {
+    onlinePicks($("sharepicks"));
   }
   const run = s.share;
   const busy = !!(run && run.busy);
   $("sharego").disabled = busy;
-  $("shareverify").disabled = busy || !run || !run.model;
-  $("sharemsg").textContent = run ? (run.model ? run.model + ": " : "") + run.message : "No share made since the dashboard started.";
-  $("sharemsg").className = "message" + (run && run.failed ? " error" : "");
+  $("sharecard").hidden = !run;
+  if (!run) {
+    return;
+  }
+  $("sharetitle").textContent = `${busy ? "Sharing" : run.failed ? "Could not share" : "Shared"} ${run.model || run.repo}`;
+  $("shareverify").hidden = busy || !run.model;
+  const part = shareDone(run);
+  $("shareprogress").hidden = part === null;
+  $("shareprogress").value = part || 0;
+  $("sharemsg").textContent = run.message;
+  $("sharemsg").className = run.failed ? "error" : "muted";
 }
+
+$("shareopen").addEventListener("click", () => {
+  $("shareerror").textContent = "";
+  onlinePicks($("sharepicks"), onlineNodes());
+  $("sharedlg").showModal();
+});
+
+$("sharego").addEventListener("click", async () => {
+  $("shareerror").textContent = "";
+  try {
+    await api("/api/shares", { repo: $("sharerepo").value.trim(), file: $("sharefile").value.trim(), revision: $("sharerev").value.trim() || "main", source: $("sharesource").value, nodes: ticked($("sharepicks")) });
+    $("sharedlg").close();
+  } catch (e) {
+    $("shareerror").textContent = e.message;
+  }
+  refresh();
+});
+$("shareverify").addEventListener("click", () => act("/api/shares/verify", {}));
 
 // A rebalance of a shared model (TASK-57): what it would move, and how it is going.
 function renderRebalance(s) {
@@ -351,55 +561,61 @@ function renderRebalance(s) {
   const busy = !!(rb && rb.busy);
   $("rbplan").disabled = busy;
   $("rbgo").disabled = busy;
-  if (!$("rbmodel").value && s.run.model) {
-    $("rbmodel").placeholder = s.run.model;
-  }
+  $("rbcard").hidden = !rb;
   if (!rb) {
-    $("rbmsg").textContent = "";
     return;
   }
-  const steps = rb.steps > 1 ? ", step " + rb.step + " of " + rb.steps : "";
-  $("rbmsg").textContent = rb.model + steps + ": " + rb.message;
-  $("rbmsg").className = "message" + (rb.failed ? " error" : "");
+  const steps = rb.steps > 1 ? ` (step ${rb.step} of ${rb.steps})` : "";
+  $("rbtitle").textContent = `${busy ? "Rebalancing" : rb.failed ? "Could not rebalance" : "Rebalanced"} ${rb.model}${steps}`;
+  $("rbmsg").textContent = rb.message;
+  $("rbmsg").className = rb.failed ? "error" : "muted";
 }
 
-function rebalanceBody(dry) {
-  const model = $("rbmodel").value.trim() || $("rbmodel").placeholder;
-  const list = $("rbnodes").value.split(",").map((n) => n.trim()).filter((n) => n);
-  const body = { model, dry };
-  if (list.length > 0) {
-    body.nodes = list;
-  }
-  return body;
+let rbName = "";
+let rbBefore = "";
+
+function openRebalance(m) {
+  rbName = m.name;
+  $("rbmodel").textContent = `${m.name}: only what moves is copied, mostly from node to node.`;
+  $("rbplanmsg").hidden = true;
+  $("rberror").textContent = "";
+  onlinePicks($("rbpicks"), holders(last, m).slice(1));
+  rbBefore = ticked($("rbpicks")).join("|");
+  $("rbdlg").showModal();
 }
 
 function planText(p) {
   const cost = p.cost_now >= 0 ? "; expected cost per expert call " + p.cost_now.toFixed(2) + " now, " + p.cost_new.toFixed(2) + " after" : "";
   const moves = p.nodes.filter((n) => n.in > 0 || n.out > 0).map((n) => n.name + " takes " + size(n.in) + " and gives " + size(n.out) + (n.after ? "" : " (leaves)"));
-  const head = p.units === 0 && p.bytes === 0 ? "Nothing would move" : "Would move " + p.units + " units, " + size(p.bytes) + ", in " + p.steps + " step" + (p.steps === 1 ? "" : "s");
+  const head = p.units === 0 && p.bytes === 0 ? "Nothing would move" : "Would move " + plural(p.units, "unit") + ", " + size(p.bytes) + ", in " + plural(p.steps, "step");
   return head + cost + (moves.length ? ". " + moves.join("; ") + "." : ".");
 }
 
 async function rebalanceAct(dry) {
   $("rberror").textContent = "";
+  const nodes = ticked($("rbpicks"));
+  const body = { model: rbName, dry };
+  if (nodes.join("|") !== rbBefore) {
+    if (nodes.length === 0) {
+      $("rberror").textContent = "Choose at least one node.";
+      return;
+    }
+    body.nodes = nodes;
+  }
   try {
-    const p = await api("/api/shares/rebalance", rebalanceBody(dry));
+    const p = await api("/api/shares/rebalance", body);
     $("rbplanmsg").textContent = planText(p);
+    $("rbplanmsg").hidden = false;
+    if (!dry) {
+      $("rbdlg").close();
+    }
   } catch (e) {
     $("rberror").textContent = e.message;
   }
   refresh();
 }
-
-async function shareAct(path, body) {
-  $("shareerror").textContent = "";
-  try {
-    await api(path, body);
-  } catch (e) {
-    $("shareerror").textContent = e.message;
-  }
-  refresh();
-}
+$("rbplan").addEventListener("click", () => rebalanceAct(true));
+$("rbgo").addEventListener("click", () => rebalanceAct(false));
 
 const stateLook = {
   idle: ["", "Idle"],
@@ -409,20 +625,10 @@ const stateLook = {
   failed: ["bad", "Failed"],
 };
 
-function renderStatus(run) {
-  const [cls, label] = stateLook[run.state] || ["", run.state];
-  $("statusdot").className = "dot " + cls;
-  $("statusstate").textContent = label;
-  $("statusmsg").textContent = run.model ? run.model : "";
-}
-
-function rankCell(r) {
-  if (!r) {
-    return el("span", { class: "muted" }, "none");
-  }
+function rankBadge(r) {
   const look = r.state === "listening" ? "ok" : r.state === "exited" ? "bad" : "warn";
-  const text = `rank ${r.rank} of ${r.ranks}, ${r.state}` + (r.exit != null ? ` (${r.exit})` : "");
-  return el("span", { class: "badge wrap" }, el("span", { class: "dot " + look }), text);
+  const text = `Rank ${r.rank} of ${r.ranks}, ${r.state}` + (r.exit != null ? ` (${r.exit})` : "");
+  return el("span", { class: "badge" }, el("span", { class: "dot " + look }), text);
 }
 
 let nodesSig = "";
@@ -433,15 +639,11 @@ function renderNodes(s) {
   // free memory and indexing progress move often, so they are updated in place.
   const sig = JSON.stringify([s.local.name, s.local.models.length, indexSig(s.local.indexing), s.run.state, s.node_port,
     s.build && s.build.sha256, s.nodes.map((n) => [n.name, n.approved, n.trusted, n.passphrase, n.online, n.addr, n.updating, n.update, n.report && n.report.build && n.report.build.sha256, n.report && [n.report.mem_total_mb, n.report.gpu,
-      n.report.models.length, indexSig(n.report.indexing), n.report.rdma.map((d) => d.dev).join(","), n.report.rank && [n.report.rank.rank, n.report.rank.state, n.report.rank.exit, !!n.report.rank.log]]])]);
+      n.report.models.length, indexSig(n.report.indexing), n.report.rdma.map((d) => d.dev).join(","), n.report.rank && [n.report.rank.rank, n.report.rank.state, n.report.rank.exit]]])]);
   if (sig === nodesSig) {
     updateMemory(body, "", s.local);
     updateIndexNotes(body, "", s.local.indexing);
     for (const n of s.nodes) {
-      const pre = body.querySelector(`pre[data-node="${CSS.escape(n.name)}"]`);
-      if (pre && n.report && n.report.rank) {
-        pre.textContent = n.report.rank.log;
-      }
       if (n.report) {
         updateMemory(body, n.name, n.report);
         updateIndexNotes(body, n.name, n.report.indexing);
@@ -450,73 +652,92 @@ function renderNodes(s) {
     return;
   }
   nodesSig = sig;
-  const open = new Set([...body.querySelectorAll("details[open]")].map((d) => d.dataset.node));
-  body.replaceChildren();
   const local = s.local;
-  body.append(el("tr", {},
-    el("td", {}, el("b", {}, local.name), el("div", { class: "muted" }, "this machine, rank 0"), s.build ? el("div", { class: "muted mono", title: buildTitle(s.build) }, s.build.version) : ""),
-    el("td", {}, el("span", { class: "badge" }, el("span", { class: "dot ok" }), "dashboard")),
-    el("td", { "data-mem": "" }, memText(local)),
-    el("td", {}, local.gpu || el("span", { class: "muted" }, "none")),
-    modelsCell("", local.models, local.indexing),
-    el("td", {}, s.run.state === "running" || s.run.state === "starting" ? el("span", { class: "badge" }, "router") : el("span", { class: "muted" }, "none")),
-    el("td", {}),
-  ));
+  const routing = s.run.state === "running" || s.run.state === "starting";
+  const cards = [el("section", { class: "card node" },
+    el("div", { class: "head" }, el("span", { class: "dot ok" }), el("b", {}, local.name), el("span", { class: "badge" }, "This machine")),
+    el("div", { class: "meta" }, s.build ? el("span", { title: buildTitle(s.build) }, s.build.version) : "Operator"),
+    ...machineBody("", local, routing ? el("span", { class: "badge" }, el("span", { class: "dot ok" }), "Router") : null))];
   let online = 0;
+  let waiting = 0;
   const behind = [];
   for (const n of s.nodes) {
     const r = n.report;
     online += n.online ? 1 : 0;
-    const status = !n.online ? ["", "offline"] : n.approved ? ["ok", "online"] : ["warn", "waiting for approval"];
-    const actions = el("td", { class: "actions" });
-    if (!n.approved) {
-      actions.append(el("button", { class: "small primary", onclick: () => act("/api/nodes/approve", { name: n.name }) }, "Approve"));
-    }
-    actions.append(el("button", { class: "small", onclick: () => act("/api/nodes/forget", { name: n.name }) }, n.approved ? "Remove" : "Ignore"));
-    if (n.online) {
-      actions.append(el("button", { class: "small", onclick: () => openLogs(n.name) }, "Logs"));
-    }
-    if (n.approved) {
-      actions.append(el("button", { class: "small", title: "A trusted node skips slow checks", onclick: () => act("/api/nodes/trust", { name: n.name, trusted: !n.trusted }) }, n.trusted ? "Untrust" : "Trust"));
-    }
-    if (n.approved && n.online) {
-      actions.append(el("button", { class: "small", title: "Hand the operator role to this node", onclick: () => handOff(n.name) }, "Make operator"));
-    }
-    if (canUpdate(s, n)) {
+    waiting += n.approved ? 0 : 1;
+    const newer = canUpdate(s, n);
+    if (newer) {
       behind.push(n.name);
-      actions.append(el("button", { class: "small", title: `Send this dashboard's build (${s.build.version}) to ${n.name}, which restarts on it`, onclick: () => updateNodes([n.name]) }, "Update"));
     }
     const sameBuild = r && r.build && s.build && r.build.sha256 === s.build.sha256;
-    const updateNote = n.update && (n.updating || !sameBuild) ? el("div", { class: n.update.startsWith("update failed") ? "error" : "muted" }, n.update) : "";
-    const rdma = r && r.rdma.length ? el("div", { class: "muted mono" }, r.rdma.map((d) => d.dev).join(", ")) : null;
-    const row = el("tr", {},
-      el("td", {}, el("b", {}, n.name), el("div", { class: "muted mono" }, n.addr), rdma,
-        r ? el("div", { class: "muted mono", title: r.build ? buildTitle(r.build) + (sameBuild ? "\nthe operator's build" : "\nnot the operator's build") : "a build from before updates from the operator" }, r.build ? r.build.version : "older build") : ""),
-      el("td", {}, el("span", { class: "badge" }, el("span", { class: "dot " + status[0] }), status[1]),
-        n.trusted ? el("span", { class: "badge", style: "margin-left:6px" }, "trusted") : "",
-        n.passphrase ? el("div", { class: "muted" }, "joined with the passphrase") : "", updateNote),
-      el("td", { "data-mem": n.name }, r ? memText(r) : "-"),
-      el("td", {}, r ? (r.gpu || el("span", { class: "muted" }, "none")) : "-"),
-      r ? modelsCell(n.name, r.models, r.indexing) : el("td", {}, "-"),
-      el("td", {}, r ? rankCell(r.rank) : "-"),
-      actions,
-    );
-    body.append(row);
-    if (r && r.rank && r.rank.log) {
-      const logRow = el("tr", {}, el("td", { colspan: 7 },
-        el("details", { "data-node": n.name, open: open.has(n.name) }, el("summary", {}, `Rank log on ${n.name}`), el("pre", { class: "mono", "data-node": n.name }, r.rank.log))));
-      body.append(logRow);
+    const status = !n.online ? ["", "Offline"] : n.approved ? ["ok", "Online"] : ["warn", "Waiting for approval"];
+    const buttons = [];
+    if (!n.approved) {
+      buttons.push(el("button", { type: "button", class: "small primary", onclick: () => act("/api/nodes/approve", { name: n.name }) }, "Approve"),
+        el("button", { type: "button", class: "small", onclick: () => act("/api/nodes/forget", { name: n.name }) }, "Ignore"));
     }
+    if (newer) {
+      buttons.push(el("button", { type: "button", class: "small", title: `Send this dashboard's build (${s.build.version}) to ${n.name}, which restarts on it`, onclick: () => updateNodes([n.name]) }, "Update"));
+    }
+    const menu = () => [
+      n.online && ["View logs", () => openLogs(n.name)],
+      n.approved && [n.trusted ? "Stop trusting" : "Trust (skips slow checks)", () => act("/api/nodes/trust", { name: n.name, trusted: !n.trusted })],
+      n.approved && n.online && ["Make it the operator", () => handOff(n.name)],
+      n.approved && ["Remove", () => removeNode(n.name), "danger"],
+    ];
+    cards.push(el("section", { class: "card node" + (n.online ? "" : " offline") },
+      el("div", { class: "head" }, el("span", { class: "dot " + status[0] }), el("b", { title: n.name }, n.name), el("span", { class: "badge" }, status[1]), el("span", { class: "grow" }),
+        n.approved || n.online ? moreButton(`More for ${n.name}`, menu) : null),
+      el("div", { class: "meta" }, n.addr, r ? el("span", { title: r.build ? buildTitle(r.build) + (sameBuild ? "\nthe operator's build" : "\nnot the operator's build") : "a build from before updates from the operator" }, " · " + (r.build ? r.build.version : "older build")) : null,
+        r && r.rdma.length ? " · RDMA " + r.rdma.map((d) => d.dev).join(", ") : null),
+      ...(r ? machineBody(n.name, r, r.rank ? rankBadge(r.rank) : null, n.trusted ? el("span", { class: "badge" }, "Trusted") : null, n.passphrase ? el("span", { class: "badge" }, "Joined by passphrase") : null) : []),
+      n.update && (n.updating || !sameBuild) ? el("div", { class: "small " + (n.update.startsWith("update failed") ? "error" : "muted") }, n.update) : null,
+      buttons.length ? el("div", { class: "row" }, ...buttons) : null));
   }
   if (s.nodes.length === 0) {
-    body.append(el("tr", {}, el("td", { colspan: 7, class: "empty" }, "No node agents have linked yet. Open \"Add a node\" below to start one.")));
-    $("addnode").open = true;
+    cards.push(el("section", { class: "card node" }, el("div", { class: "empty" }, el("p", {}, "Add another machine to run larger models."), el("div", { class: "row" }, el("button", { type: "button", onclick: () => $("adddlg").showModal() }, "Add a node")))));
   }
-  $("nodecount").textContent = `${s.nodes.length} known, ${online} online`;
+  body.replaceChildren(...cards);
+  $("nodecount").textContent = s.nodes.length ? `${online} of ${s.nodes.length} online` : "";
+  $("waiting").textContent = waiting || "";
   $("updateall").hidden = behind.length < 2;
   $("updateall").onclick = () => updateNodes(behind);
-  const host = location.hostname || "DASHBOARD_IP";
-  $("agentcmd").textContent = `tfswarm node --dashboard ${host}:${s.node_port} --models /path/to/models --secret-file node.secret`;
+  $("agentcmd").textContent = `tfswarm node --dashboard ${location.hostname || "DASHBOARD_IP"}:${s.node_port} --models /path/to/models --secret-file node.secret`;
+}
+
+// What every machine's card shows: its GPU, memory, models and badges.
+function machineBody(machine, m, ...badges) {
+  return [
+    el("div", { class: "small" }, m.gpu || "No GPU"),
+    el("div", { class: "meters", "data-mem": machine }, ...meters(m)),
+    el("div", { class: "badges" }, el("span", { class: "badge" }, plural(m.models.length, "model")), ...badges),
+    ...(m.indexing || []).map((f) => el("div", { class: "muted small", "data-index": `${machine}/${f.name}` }, indexNote(f))),
+  ];
+}
+
+function meters(m) {
+  const t = m.tiers;
+  const out = [];
+  const add = (label, free, total) => {
+    const used = Math.min(1, Math.max(0, 1 - free / total));
+    out.push(el("span", {}, label), el("div", { class: "bar" }, el("i", { class: used > 0.9 ? "full" : "", style: `width:${(used * 100).toFixed(0)}%` })), el("span", {}, `${gb(free)} of ${gb(total)} free`));
+  };
+  if (m.mem_total_mb) {
+    add("RAM", m.mem_available_mb, m.mem_total_mb);
+  }
+  if (t && t.vram_total_mb && !t.unified) {
+    add("VRAM", t.vram_free_mb, t.vram_total_mb);
+  }
+  if (t && t.disk_free_mb) {
+    out.push(el("span", {}, t.hdd ? "HDD" : "SSD"), el("span", {}), el("span", {}, `${gb(t.disk_free_mb)} free`));
+  }
+  return out;
+}
+
+async function removeNode(name) {
+  if (await ask(`Remove ${name}?`, "It can no longer run models here until you approve it again.", "Remove", true)) {
+    act("/api/nodes/forget", { name });
+  }
 }
 
 function buildTitle(b) {
@@ -531,59 +752,40 @@ function canUpdate(s, n) {
 }
 
 async function updateNodes(names) {
-  if (!confirm(`Send this dashboard's build to ${names.join(", ")}? Each node checks it, puts it in place of its own and restarts on it.`)) {
+  if (!await ask(names.length === 1 ? `Update ${names[0]}?` : `Update ${names.length} nodes?`, `Sends this dashboard's build to ${names.join(", ")}. Each node checks it, puts it in place of its own and restarts on it.`, "Update")) {
     return;
   }
-  $("nodeerror").textContent = "";
-  const failed = [];
   for (const name of names) {
     try {
       await api("/api/nodes/update", { name });
     } catch (e) {
-      failed.push(`${name}: ${e.message}`);
+      toast(`${name}: ${e.message}`);
     }
   }
-  $("nodeerror").textContent = failed.join(" ");
   refresh();
 }
 
-function memText(m) {
-  const t = m.tiers;
-  let text = `${gb(m.mem_available_mb)} of ${gb(m.mem_total_mb)}`;
-  if (t && t.vram_total_mb && !t.unified) {
-    text += `; VRAM ${gb(t.vram_free_mb)} of ${gb(t.vram_total_mb)}`;
-  }
-  if (t && t.disk_free_mb) {
-    text += `; ${gb(t.disk_free_mb)} free on ${t.hdd ? "HDD" : "SSD"}`;
-  }
-  return text;
-}
-
 function updateMemory(body, machine, m) {
-  const td = body.querySelector(`td[data-mem="${CSS.escape(machine)}"]`);
-  if (td) {
-    td.textContent = memText(m);
+  const box = body.querySelector(`div[data-mem="${CSS.escape(machine)}"]`);
+  if (box) {
+    box.replaceChildren(...meters(m));
   }
 }
 
 // Files a machine is still checksumming (its .tfsum index), which it cannot load yet.
-// The percent is left out so the table is not rebuilt as it climbs; it is updated in place.
+// The percent is left out so the cards are not rebuilt as it climbs; it is updated in place.
 function indexSig(files) {
   return (files || []).map((f) => [f.name, f.state]);
 }
 
 function indexNote(f) {
   if (f.state === "indexing") {
-    return `indexing ${f.name} (${f.percent ?? 0}%)`;
+    return `Indexing ${f.name} (${f.percent ?? 0}%)`;
   }
   if (f.state === "failed") {
-    return `cannot index ${f.name}: ${f.why}`;
+    return `Cannot index ${f.name}: ${f.why}`;
   }
   return `${f.name}: waiting to index`;
-}
-
-function modelsCell(machine, models, indexing) {
-  return el("td", {}, String(models.length), ...(indexing || []).map((f) => el("div", { class: "muted", "data-index": `${machine}/${f.name}` }, indexNote(f))));
 }
 
 function updateIndexNotes(body, machine, files) {
@@ -600,37 +802,42 @@ function renderModelForm(s) {
   const names = s.local.models.map((m) => m.name);
   const current = sel.value || s.run.model || names[0];
   const indexing = (s.local.indexing || []).some((f) => f.state !== "failed");
-  const key = names.join("|") + (indexing ? "|indexing" : "");
+  const key = names.join("|");
   if (sel.dataset.names !== key) {
     sel.replaceChildren(...s.local.models.map((m) => el("option", { value: m.name }, `${m.name} (${size(m.bytes)})`)));
     sel.dataset.names = key;
-    if (names.length === 0) {
-      sel.append(el("option", { value: "" }, indexing ? "Indexing models; they appear here when ready" : s.managed ? "No models found; set the models folder in Settings" : "No models found in the --models directory"));
-    }
   }
+  $("loadcard").hidden = names.length === 0;
+  $("nomodels").hidden = names.length > 0;
+  $("nomodelstext").textContent = indexing ? "Indexing models. They appear here when ready." : "No models yet. Find one to download, or choose the folder yours are in.";
   if (names.includes(current)) {
     sel.value = current;
   }
   const model = s.local.models.find((m) => m.name === sel.value);
-  const checked = new Set([...document.querySelectorAll("#picks input:checked")].map((i) => i.value));
-  if ($("picks").dataset.init !== "1" && s.run.nodes) {
-    s.run.nodes.forEach((n) => checked.add(n));
+  const box = $("picks");
+  let checked = new Set(ticked(box));
+  if (box.dataset.init !== "1") {
+    checked = new Set(s.run.nodes || sharedNodes(sel.value));
+    box.dataset.init = "1";
   }
-  $("picks").dataset.init = "1";
+  if (box.dataset.want) {
+    checked = new Set(JSON.parse(box.dataset.want));
+    delete box.dataset.want;
+  }
   const usable = s.nodes.filter((n) => n.approved).map((n) => {
     const has = n.report && model && n.report.models.some((m) => m.name === model.name && m.bytes === model.bytes);
     const pending = n.report && model && (n.report.indexing || []).find((f) => f.name === model.name && f.bytes === model.bytes);
     return [n.name, !n.online ? "offline" : pending ? (pending.state === "failed" ? "cannot index this model" : "still indexing this model") : !has ? "no copy of this model" : ""];
   });
+  $("picksfield").hidden = usable.length === 0;
   const sig = JSON.stringify(usable);
-  if (sig !== $("picks").dataset.sig) {
-    $("picks").dataset.sig = sig;
+  if (sig !== box.dataset.sig) {
+    box.dataset.sig = sig;
     renderPicks(usable, checked);
   }
   const busy = s.run.state === "starting" || s.run.state === "stopping";
   $("load").disabled = busy || !model;
-  $("stop").disabled = !(s.run.state === "running" || s.run.state === "starting");
-  $("load").textContent = s.run.state === "running" ? "Reload" : "Load";
+  $("load").textContent = s.run.state === "running" ? (model && model.name === s.run.model ? "Reload" : "Switch to this model") : "Load";
   if (!$("ctx").dataset.init && s.run.settings) {
     const st = s.run.settings;
     $("transport").value = st.transport;
@@ -652,34 +859,46 @@ function renderModelForm(s) {
 }
 
 function renderPicks(usable, checked) {
-  const picks = [];
-  for (const [name, why] of usable) {
+  $("picks").replaceChildren(...usable.map(([name, why]) => {
     const box = el("input", { type: "checkbox", value: name, disabled: why !== "" });
     box.checked = why === "" && checked.has(name);
-    picks.push(el("label", { class: "pick" + (why ? " off" : ""), title: why }, box, name, why ? el("span", { class: "muted" }, ` (${why})`) : null));
-  }
-  if (picks.length === 0) {
-    picks.push(el("span", { class: "muted" }, "None approved yet; the model runs on this machine alone."));
-  }
-  $("picks").replaceChildren(...picks);
+    return el("label", { class: "pick" + (why ? " off" : "") }, box, name, why ? el("span", { class: "hint" }, why) : null);
+  }));
 }
 
 function renderRun(s) {
   const run = s.run;
+  const [look, label] = stateLook[run.state] || ["", run.state];
+  $("statusdot").className = "dot " + look;
+  $("statusstate").textContent = label;
+  $("statusmsg").textContent = run.model || "No model loaded";
   const secs = Math.round(run.since_s);
   const when = run.state === "idle" ? "" : ` (${secs < 120 ? secs + " s" : Math.round(secs / 60) + " min"})`;
-  $("runmsg").textContent = (run.message || "Nothing loaded yet.") + when;
-  $("runmsg").className = "message" + (run.state === "failed" ? " error" : "");
-  $("command").textContent = run.command || "(no model loaded)";
+  $("run").className = "card " + run.state;
+  $("rundot").className = "dot " + look;
+  $("runtitle").textContent = run.state === "idle" || !run.model ? "No model loaded" : run.model;
+  $("runmsg").textContent = (run.message || "Choose a model and press Load.") + when;
+  $("runmsg").className = run.state === "failed" ? "error" : "muted";
+  $("stop").hidden = !(run.state === "running" || run.state === "starting");
+  $("openlive").hidden = run.state !== "running";
+  setText($("command"), run.command || "(no model loaded)");
   renderPlaced(run.placed, s);
-  $("routerlog").textContent = s.router_log || "(no router log yet)";
-  const live = run.state === "running";
+  setText($("routerlog"), run.router_log || "(no router log yet)");
+}
+
+// The diagram runs only while its page is open.
+function renderLive(s) {
+  const running = s.run.state === "running";
+  const live = running && !$("liveview").hidden;
+  $("liveempty").hidden = running;
+  $("liveopen").hidden = !running;
+  if (!running) {
+    modelId = null;
+  }
   if (live !== liveShown) {
     liveShown = live;
     $("live").hidden = !live;
-    $("liveempty").hidden = live;
     $("live").src = live ? "/live" : "about:blank";
-    modelId = null;
   }
 }
 
@@ -691,15 +910,15 @@ function renderPlaced(p, s) {
     return;
   }
   box.dataset.sig = sig;
-  box.hidden = !p;
+  $("placedbox").hidden = !p;
   if (!p) {
     box.replaceChildren();
     return;
   }
-  const words = { tiered: "tiered", equal: "equal split", equal_by_tier: "equal by tier" };
+  const words = { tiered: "Tiered", equal: "Equal split", equal_by_tier: "Equal by tier" };
   const cell = (t) => t[0] ? `${t[0]} (${gb(t[1])})` : el("span", { class: "muted" }, "-");
   box.replaceChildren(
-    el("p", { class: "muted", style: "margin:10px 0 6px" }, `Expert placement: ${words[p.policy] || p.policy}` + (p.use ? ", by use counts" : p.policy === "tiered" ? ", no use counts yet (a calibration run records some for the next load)" : "")),
+    el("p", { class: "muted small" }, (words[p.policy] || p.policy) + (p.use ? ", by use counts" : p.policy === "tiered" ? ", no use counts yet (a calibration run records some for the next load)" : "")),
     el("table", {},
       el("thead", {}, el("tr", {}, ...["Machine", "VRAM", "RAM", "NVMe", "HDD"].map((h) => el("th", {}, h)))),
       el("tbody", {}, ...p.ranks.map((r, i) => el("tr", {},
@@ -710,25 +929,32 @@ function renderPlaced(p, s) {
 function renderEndpoint(s) {
   const base = `${location.origin}/v1`;
   const running = s.run.state === "running";
-  $("endpointsub").textContent = s.api_key ? "API key required" : "open on this network";
+  $("endpointsub").textContent = s.api_key ? "API key required" : "No key needed";
   if (running && modelId === null) {
     modelId = "";
     fetch("/v1/models").then((r) => r.json()).then((d) => { modelId = d.data[0].id; }).catch(() => { modelId = null; });
   }
   const id = modelId || "MODEL";
   const auth = s.api_key ? ` \\\n  -H "Authorization: Bearer $API_KEY"` : "";
-  $("endpoint").textContent = `${base}\n\ncurl ${base}/chat/completions${auth} \\\n  -H "Content-Type: application/json" \\\n  -d '{"model": "${id}", "messages": [{"role": "user", "content": "Hello"}]}'`;
-  $("send").disabled = !running;
+  setText($("baseurl"), base);
+  setText($("endpoint"), `curl ${base}/chat/completions${auth} \\\n  -H "Content-Type: application/json" \\\n  -d '{"model": "${id}", "messages": [{"role": "user", "content": "Hello"}]}'`);
+  $("send").disabled = !running || sending;
 }
 
-async function act(path, body) {
-  $("loaderror").textContent = "";
+async function act(path, body, where) {
+  if (where) {
+    where.textContent = "";
+  }
   try {
     await api(path, body);
   } catch (e) {
-    $("loaderror").textContent = e.message;
+    if (where) {
+      where.textContent = e.message;
+    } else {
+      toast(e.message);
+    }
   }
-  refresh();
+  await refresh();
 }
 
 $("loginform").addEventListener("submit", async (ev) => {
@@ -755,17 +981,21 @@ function fillLogsNodes(s) {
     return;
   }
   const keep = sel.value;
-  sel.replaceChildren(...want.map((v) => el("option", { value: v }, v === "" ? "This dashboard" : v)));
+  sel.replaceChildren(...want.map((v) => el("option", { value: v }, v === "" ? "This machine" : v)));
   sel.value = want.includes(keep) ? keep : "";
 }
 
 async function loadLogs() {
-  if (logsBusy || !$("logsview").open) {
+  if (logsBusy || $("shell").hidden || $("logsview").hidden) {
     return;
   }
   logsBusy = true;
+  const asked = $("logsnode").value + "\n" + $("logsfile").value;
   try {
     const r = await api("/api/nodes/logs", { node: $("logsnode").value, file: $("logsfile").value, bytes: 65536 });
+    if (asked !== $("logsnode").value + "\n" + $("logsfile").value) {
+      return;
+    }
     const fsel = $("logsfile");
     const names = r.files.map((f) => f.name);
     if (names.join("\n") !== [...fsel.options].map((o) => o.value).join("\n")) {
@@ -774,7 +1004,10 @@ async function loadLogs() {
     fsel.value = r.file;
     const pre = $("logstext");
     const atEnd = pre.scrollTop + pre.clientHeight >= pre.scrollHeight - 8;
-    pre.textContent = r.text || (names.includes(r.file) ? "(empty)" : "(no such log on this machine)");
+    const text = r.text || (names.includes(r.file) ? "(empty)" : "(no such log on this machine)");
+    if (pre.textContent !== text) {
+      pre.textContent = text;
+    }
     if (atEnd) {
       pre.scrollTop = pre.scrollHeight;
     }
@@ -787,75 +1020,63 @@ async function loadLogs() {
 }
 
 function openLogs(node) {
-  $("logsview").open = true;
   if (last) {
     fillLogsNodes(last);
   }
   $("logsnode").value = node;
   $("logsfile").replaceChildren();
   $("logstext").textContent = "";
-  loadLogs();
-  $("logsview").scrollIntoView({ behavior: "smooth", block: "start" });
+  location.hash = "#logs";
 }
-
 $("logsnode").addEventListener("change", () => {
   $("logsfile").replaceChildren();
   loadLogs();
 });
 $("logsfile").addEventListener("change", loadLogs);
 $("logsrefresh").addEventListener("click", loadLogs);
-$("logsview").addEventListener("toggle", loadLogs);
 setInterval(() => {
   if ($("logsfollow").checked) {
     loadLogs();
   }
 }, 2000);
 
-$("refreshpaths").addEventListener("click", async () => {
-  $("pathsnote").textContent = "";
+$("addnode").addEventListener("click", () => $("adddlg").showModal());
+$("nodesmore").addEventListener("click", (ev) => openMenu(ev.currentTarget, [["Refresh peer paths", async () => {
   try {
     const r = await api("/api/peers/refresh", {});
-    $("pathsnote").textContent = `${r.nodes} node${r.nodes === 1 ? "" : "s"} will try every way on their next move.`;
+    toast(`${plural(r.nodes, "node")} will try every way to reach its peers on the next move.`, true);
   } catch (e) {
-    $("pathsnote").textContent = e.message;
+    toast(e.message);
   }
-});
+}]]));
 
 $("logout").addEventListener("click", async () => {
   await fetch("/api/logout", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
   showLogin();
 });
 
-$("load").addEventListener("click", () => {
-  const nodes = [...document.querySelectorAll("#picks input:checked")].map((i) => i.value);
-  act("/api/load", {
-    model: $("model").value,
-    nodes,
-    transport: $("transport").value,
-    ctx: Number($("ctx").value),
-    payload: $("payload").value,
-    kv_format: $("kv").value,
-    cache: Number($("cache").value),
-    gpu: $("gpu").checked,
-    reuse: $("reuse").checked,
-  });
-});
+$("load").addEventListener("click", () => act("/api/load", {
+  model: $("model").value,
+  nodes: ticked($("picks")),
+  transport: $("transport").value,
+  ctx: Number($("ctx").value),
+  payload: $("payload").value,
+  kv_format: $("kv").value,
+  cache: Number($("cache").value),
+  gpu: $("gpu").checked,
+  reuse: $("reuse").checked,
+}, $("loaderror")));
 
 $("stop").addEventListener("click", () => act("/api/stop", {}));
 
-$("sharego").addEventListener("click", () => {
-  const nodes = [...document.querySelectorAll("#sharepicks input:checked")].map((i) => i.value);
-  shareAct("/api/shares", { repo: $("sharerepo").value.trim(), file: $("sharefile").value.trim(), revision: $("sharerev").value.trim() || "main", source: $("sharesource").value, nodes });
-});
-$("shareverify").addEventListener("click", () => shareAct("/api/shares/verify", {}));
-$("rbplan").addEventListener("click", () => rebalanceAct(true));
-$("rbgo").addEventListener("click", () => rebalanceAct(false));
+let sending = false;
 
 $("send").addEventListener("click", async () => {
   const text = $("prompt").value.trim();
   if (!text) {
     return;
   }
+  sending = true;
   $("send").disabled = true;
   $("reply").textContent = "";
   $("sendstats").textContent = "waiting for the first token...";
@@ -912,13 +1133,6 @@ $("send").addEventListener("click", async () => {
     $("sendstats").textContent = "";
     $("reply").textContent = "Request failed: " + e.message;
   }
+  sending = false;
   $("send").disabled = !(last && last.run.state === "running");
 });
-
-fetch("/api/state", { cache: "no-store" }).then((res) => {
-  if (res.status === 401) {
-    showLogin();
-  } else {
-    showApp();
-  }
-}).catch(showLogin);

@@ -3,469 +3,342 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
 <title>TFSwarm Operator</title>
-<style>
-:root {
-  --bg: #f6f7f9;
-  --panel: #ffffff;
-  --ink: #1b1f24;
-  --muted: #4d5866;
-  --line: #dde2e8;
-  --soft: #eef1f4;
-  --accent: #1d4ed8;
-  --accent-ink: #ffffff;
-  --ok: #15803d;
-  --warn: #b45309;
-  --bad: #b91c1c;
-  --radius: 10px;
-  font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
-}
-@media (prefers-color-scheme: dark) {
-  :root {
-    --bg: #0f1216;
-    --panel: #171b21;
-    --ink: #e6e9ed;
-    --muted: #93a0b0;
-    --line: #2a313a;
-    --soft: #1f252d;
-    --accent: #6091ff;
-    --accent-ink: #0f1216;
-    --ok: #4ade80;
-    --warn: #fbbf24;
-    --bad: #f87171;
-  }
-}
-* { box-sizing: border-box; }
-[hidden] { display: none !important; }
-html, body { margin: 0; }
-body { background: var(--bg); color: var(--ink); font-size: 14px; line-height: 1.45; }
-header { display: flex; gap: 16px; align-items: center; padding: 10px 16px; border-bottom: 1px solid var(--line); background: var(--panel); flex-wrap: wrap; position: sticky; top: 0; z-index: 2; }
-header h1 { font-size: 16px; margin: 0; font-weight: 650; }
-header .grow { flex: 1; }
-.status { display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: 13px; min-width: 0; }
-.status b { color: var(--ink); font-weight: 600; }
-.dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--muted); flex: none; }
-.dot.ok { background: var(--ok); }
-.dot.warn { background: var(--warn); }
-.dot.bad { background: var(--bad); }
-main { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); gap: 16px; padding: 16px; max-width: 1600px; margin: 0 auto; }
-.col { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
-section { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 14px 16px; min-width: 0; }
-section h2 { font-size: 14px; margin: 0 0 10px; font-weight: 650; display: flex; align-items: baseline; gap: 8px; }
-section h2 .sub { color: var(--muted); font-weight: 400; font-size: 13px; }
-table { width: 100%; border-collapse: collapse; font-size: 13px; }
-th { text-align: left; color: var(--muted); font-weight: 500; padding: 6px 8px; border-bottom: 1px solid var(--line); white-space: nowrap; }
-td { padding: 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
-td.actions { white-space: nowrap; text-align: right; }
-td.actions button + button { margin-left: 6px; }
-.badge.wrap { white-space: normal; }
-tr:last-child td { border-bottom: 0; }
-.scroll { overflow-x: auto; }
-.badge { display: inline-flex; align-items: center; gap: 6px; padding: 1px 8px; border-radius: 999px; background: var(--soft); font-size: 12px; white-space: nowrap; }
-.muted { color: var(--muted); }
-.mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12px; }
-button { font: inherit; padding: 6px 12px; border-radius: 8px; border: 1px solid var(--line); background: var(--panel); color: var(--ink); cursor: pointer; }
-button:hover:not(:disabled) { border-color: var(--muted); }
-button.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); font-weight: 600; }
-button.danger { color: var(--bad); }
-button:disabled { opacity: 0.5; cursor: default; }
-button.small { padding: 2px 10px; font-size: 12px; }
-input, select, textarea { font: inherit; color: var(--ink); background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 6px 8px; min-width: 0; }
-textarea { width: 100%; resize: vertical; }
-.form { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px 12px; margin-bottom: 12px; }
-.form label { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--muted); }
-.form label.check { flex-direction: row; align-items: center; gap: 8px; color: var(--ink); font-size: 13px; }
-.form .wide { grid-column: 1 / -1; }
-.picks { display: flex; flex-wrap: wrap; gap: 8px; }
-.pick { display: inline-flex; align-items: center; gap: 6px; border: 1px solid var(--line); border-radius: 8px; padding: 4px 10px; font-size: 13px; color: var(--ink); }
-.pick.off { color: var(--muted); }
-.row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
-.message { margin: 10px 0 0; padding: 8px 10px; border-radius: 8px; background: var(--soft); font-size: 13px; }
-.error { color: var(--bad); }
-pre { margin: 0; background: var(--soft); border-radius: 8px; padding: 8px 10px; max-height: 260px; overflow: auto; white-space: pre-wrap; word-break: break-word; }
-details summary { cursor: pointer; color: var(--muted); font-size: 13px; margin: 6px 0; }
-.reply { white-space: pre-wrap; background: var(--soft); border-radius: 8px; padding: 8px 10px; margin-top: 8px; min-height: 2.5em; }
-iframe { width: 100%; height: 560px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); }
-.empty { color: var(--muted); padding: 10px 0; }
-#login { max-width: 420px; margin: 12vh auto; }
-#login p { color: var(--muted); margin: 0 0 12px; }
-#login form { display: flex; gap: 8px; }
-#login input { flex: 1; }
-main.single { grid-template-columns: minmax(0, 1fr); max-width: 760px; }
-.secrets { display: flex; flex-direction: column; gap: 10px; }
-.secret { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
-#tabs { display: flex; gap: 4px; }
-#tabs a { color: var(--muted); text-decoration: none; padding: 5px 12px; border-radius: 8px; }
-#tabs a:hover { color: var(--ink); }
-#tabs a[aria-current] { color: var(--ink); background: var(--soft); font-weight: 600; }
-.dlwrap { position: relative; }
-#dlpanel { position: absolute; right: 0; top: calc(100% + 8px); width: min(420px, 92vw); max-height: 70vh; overflow: auto; background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 14px 16px; box-shadow: 0 10px 30px rgb(0 0 0 / 0.25); }
-#dlpanel h2 { font-size: 14px; margin: 0 0 8px; }
-#dlfilter { width: 100%; margin-bottom: 4px; }
-#dlpanel h3 { display: flex; justify-content: space-between; align-items: center; font-size: 13px; font-weight: 500; margin: 8px 0; }
-.dl { padding: 8px 0; border-top: 1px solid var(--line); }
-.dl progress { width: 100%; height: 6px; accent-color: var(--accent); }
-.line { display: flex; align-items: center; gap: 8px; min-width: 0; }
-.line > :first-child { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.line .what { white-space: normal; }
-.line .fixed { flex: none; }
-.line.sub { color: var(--muted); font-size: 12px; }
-.pill { flex: none; padding: 0 8px; border-radius: 999px; border: 1px solid var(--line); font-size: 12px; color: var(--muted); white-space: nowrap; }
-.grow { flex: 1; }
-body.searching { height: 100vh; display: flex; flex-direction: column; overflow: hidden; }
-#searchview { flex: 1; min-height: 0; width: 100%; max-width: none; margin: 0; padding: 0; gap: 0; grid-template-columns: 210px minmax(280px, 400px) minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); }
-#searchview, #dlpanel { color-scheme: light dark; }
-#hubside { padding: 16px; border-right: 1px solid var(--line); overflow: auto; }
-#hubside h3 { margin: 20px 0 8px; font-size: 11px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); }
-#hubside h3:first-child { margin-top: 0; }
-#hubside label { display: flex; gap: 8px; align-items: baseline; padding: 3px 0; }
-#hubside .note { color: var(--muted); font-size: 12px; margin: 0 0 4px 22px; }
-#hubsort button { display: flex; width: 100%; justify-content: space-between; border: 0; background: none; padding: 5px 8px; text-align: left; }
-#hubsort button:hover { background: var(--soft); }
-#hubsort button[aria-pressed=true] { font-weight: 600; background: var(--soft); }
-#hubsort button[aria-pressed=true]::after { content: "\2713"; }
-#hubmid { display: flex; flex-direction: column; min-height: 0; border-right: 1px solid var(--line); background: var(--panel); }
-.hubbox { position: relative; margin: 14px 14px 8px; }
-.hubbox input { width: 100%; padding: 8px 32px 8px 12px; }
-.hubbox button { position: absolute; right: 4px; top: 50%; transform: translateY(-50%); border: 0; background: none; padding: 4px 8px; color: var(--muted); }
-.hubtop { padding: 0 14px 6px; font-weight: 600; font-size: 13px; }
-#hublist { flex: 1; min-height: 0; overflow: auto; padding: 0 8px 12px; outline-offset: -2px; }
-.hubrow { padding: 8px 10px; border-radius: 8px; cursor: pointer; }
-.hubrow:hover { background: var(--soft); }
-.hubrow.on { background: var(--accent); color: var(--accent-ink); }
-.hubrow.on .sub, .hubrow.on .pill, .hubrow.on .why { color: inherit; border-color: currentColor; }
-.hubrow.off:not(.on) b { color: var(--muted); }
-.why { color: var(--warn); font-size: 12px; }
-.hubnote { padding: 16px 10px; color: var(--muted); }
-.hubnote.error { color: var(--bad); }
-#hublist .more { width: 100%; margin-top: 8px; }
-#hubpage { overflow: auto; padding: 18px 24px 40px; min-width: 0; }
-#hubpage > * { max-width: 900px; }
-.hubhead { display: flex; gap: 10px; align-items: center; margin-bottom: 10px; }
-.hubhead h2 { font-size: 18px; margin: 0; overflow-wrap: anywhere; }
-a.button { color: var(--ink); text-decoration: none; border: 1px solid var(--line); border-radius: 8px; padding: 2px 10px; font-size: 12px; }
-.chips { display: flex; flex-wrap: wrap; gap: 8px; margin: 14px 0; }
-.chips div { display: flex; gap: 8px; border: 1px solid var(--line); border-radius: 8px; padding: 3px 10px; font-size: 12px; }
-.chips span { color: var(--muted); }
-#hubchoice { margin-bottom: 18px; position: relative; }
-#hubchoice h3 { margin: 0 0 10px; font-size: 14px; }
-#hubpick { display: flex; width: 100%; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 10px; text-align: left; }
-.opt { display: flex; align-items: center; gap: 8px; min-width: 0; }
-.opt .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.tag { flex: none; border: 1px solid var(--line); border-radius: 5px; padding: 0 6px; font-size: 11px; color: var(--muted); }
-.tag.strong { color: var(--ink); background: var(--soft); }
-.tag.best { color: var(--ok); border-color: currentColor; }
-#huboptions { position: absolute; z-index: 1; left: 16px; right: 16px; max-height: 360px; overflow: auto; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 6px; margin-top: -6px; box-shadow: 0 10px 30px rgb(0 0 0 / 0.25); }
-#huboptions .head { padding: 4px 8px; font-size: 12px; }
-#huboptions button { display: flex; width: 100%; align-items: center; gap: 8px; border: 0; background: none; padding: 6px 8px; text-align: left; }
-#huboptions button:hover { background: var(--soft); }
-#huboptions button.off .opt, #huboptions button.off .bytes { opacity: 0.5; }
-#huboptions .mark { flex: none; width: 1em; }
-#huboptions .bytes { flex: none; min-width: 72px; text-align: right; color: var(--muted); }
-.fit { font-size: 12px; border-radius: 6px; padding: 2px 8px; border: 1px solid currentColor; }
-.fit.dotonly { flex: none; width: 8px; height: 8px; padding: 0; border-radius: 50%; background: currentColor; }
-.fit.ok, .verdict.ok { color: var(--ok); }
-.fit.info { color: var(--accent); }
-.fit.warn, .verdict.warn { color: var(--warn); }
-.verdict { margin-top: 10px; font-size: 13px; color: var(--muted); }
-.verdict.ok::before { content: "\2713  "; }
-.verdict.bad { color: var(--bad); }
-.verdict.bad::before { content: "\2715  "; }
-.readme { overflow-wrap: anywhere; line-height: 1.6; }
-.readme a { color: var(--accent); }
-.readme code { background: var(--soft); border-radius: 4px; padding: 1px 4px; font-size: 12px; }
-.readme pre { max-height: none; white-space: pre; word-break: normal; overflow-x: auto; }
-.readme table { width: auto; }
-.readme blockquote { margin: 10px 0; padding: 2px 12px; border-left: 3px solid var(--line); color: var(--muted); }
-.readme hr { border: 0; border-top: 1px solid var(--line); }
-@media (max-width: 900px) {
-  body.searching { height: auto; display: block; overflow: visible; }
-  #searchview { grid-template-columns: minmax(0, 1fr); grid-template-rows: none; }
-  #hubside { border-right: 0; }
-  #hublist { max-height: 45vh; }
-}
-@media (max-width: 1000px) {
-  main { grid-template-columns: minmax(0, 1fr); }
-}
-</style>
+<link rel="stylesheet" href="/dashboard.css">
 </head>
 <body>
-<header>
-  <h1>TFSwarm Operator</h1>
-  <nav id="tabs" aria-label="Views" hidden><a href="#">Dashboard</a><a href="#search">Model Search</a></nav>
-  <div class="status" id="status" hidden><span class="dot" id="statusdot"></span><b id="statusstate"></b><span id="statusmsg"></span></div>
-  <div class="grow"></div>
-  <div class="dlwrap">
-    <button id="dlbtn" class="small" aria-expanded="false" hidden>Downloads</button>
-    <div id="dlpanel" hidden>
-      <h2>Downloads</h2>
-      <div id="dlerror" class="error"></div>
-      <input id="dlfilter" type="text" spellcheck="false" autocomplete="off" placeholder="Filter downloads..." aria-label="Filter downloads">
-      <div id="dlgoing"><h3>Ongoing</h3><div id="dllist"></div></div>
-      <div id="dlover"><h3>Completed <button id="dlclear" type="button" class="small">Clear</button></h3><div id="dldone"></div></div>
-      <div id="dlempty" class="muted">Models you download from Model Search show here.</div>
-    </div>
-  </div>
-  <button id="settingsbtn" class="small" hidden>Settings</button>
-  <button id="logout" class="small" hidden>Sign out</button>
-</header>
+<svg hidden aria-hidden="true">
+  <symbol id="i-brand" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><circle cx="4.5" cy="6" r="2"/><circle cx="19.5" cy="6" r="2"/><circle cx="4.5" cy="18" r="2"/><circle cx="19.5" cy="18" r="2"/><path d="M6.2 7.3 9.6 10M17.8 7.3 14.4 10M6.2 16.7 9.6 14M17.8 16.7 14.4 14"/></symbol>
+  <symbol id="i-run" viewBox="0 0 24 24"><path d="M7 4.5v15l12-7.5z"/></symbol>
+  <symbol id="i-models" viewBox="0 0 24 24"><path d="M12 3 3.5 7.5 12 12l8.5-4.5zM3.5 12l8.5 4.5 8.5-4.5M3.5 16.5 12 21l8.5-4.5"/></symbol>
+  <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/></symbol>
+  <symbol id="i-nodes" viewBox="0 0 24 24"><rect x="3.5" y="4" width="17" height="6.5" rx="1.5"/><rect x="3.5" y="13.5" width="17" height="6.5" rx="1.5"/><path d="M7 7.2h.01M7 16.8h.01"/></symbol>
+  <symbol id="i-live" viewBox="0 0 24 24"><path d="M3 12h4l3-8 4 16 3-8h4"/></symbol>
+  <symbol id="i-logs" viewBox="0 0 24 24"><path d="M5 6h14M5 12h14M5 18h9"/></symbol>
+  <symbol id="i-settings" viewBox="0 0 24 24"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></symbol>
+  <symbol id="i-down" viewBox="0 0 24 24"><path d="M12 4v11M7 10.5l5 5 5-5M4.5 20h15"/></symbol>
+  <symbol id="i-out" viewBox="0 0 24 24"><path d="M10 4H5v16h5M14 8l4 4-4 4M18 12H9"/></symbol>
+  <symbol id="i-more" viewBox="0 0 24 24"><path d="M5.5 12h.01M12 12h.01M18.5 12h.01" stroke-width="3"/></symbol>
+  <symbol id="i-close" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></symbol>
+</svg>
 
-<section id="login" hidden>
-  <h2>Sign in</h2>
-  <p>Paste the admin token. It is in <span class="mono">dashboard.token</span> (or the file given with <span class="mono">--token-file</span>) on the machine running the dashboard.</p>
-  <form id="loginform">
-    <input id="token" type="password" autocomplete="current-password" placeholder="Admin token" aria-label="Admin token">
-    <button class="primary" type="submit">Sign in</button>
-  </form>
-  <p id="loginerror" class="error" hidden></p>
-</section>
+<div id="login" hidden>
+  <section class="card">
+    <h1 class="brand"><svg class="icon" aria-hidden="true"><use href="#i-brand"/></svg><span>TFSwarm Operator</span></h1>
+    <p class="muted">Paste the admin token. It is in <span class="mono">dashboard.token</span> (or the file given with <span class="mono">--token-file</span>) on the machine running the dashboard.</p>
+    <form id="loginform">
+      <input id="token" type="password" autocomplete="current-password" placeholder="Admin token" aria-label="Admin token">
+      <button class="primary" type="submit">Sign in</button>
+    </form>
+    <p id="loginerror" class="error" role="alert" hidden></p>
+  </section>
+</div>
 
-<main id="app" hidden>
-  <div class="col">
-    <div class="message" id="handoffbar" hidden><span id="handoffmsg"></span> <a id="handofflink" hidden></a></div>
-    <section>
-      <h2>Nodes <span class="sub" id="nodecount"></span></h2>
-      <div class="scroll">
-        <table>
-          <thead><tr><th>Node</th><th>Status</th><th>Memory free</th><th>GPU</th><th>Models</th><th>Rank</th><th></th></tr></thead>
-          <tbody id="nodes"></tbody>
-        </table>
+<div id="shell" hidden>
+  <header id="side">
+    <div class="brand"><svg class="icon" aria-hidden="true"><use href="#i-brand"/></svg><span>TFSwarm</span></div>
+    <nav id="tabs" aria-label="Pages">
+      <a class="navitem" href="#" title="Run"><svg class="icon" aria-hidden="true"><use href="#i-run"/></svg><span class="text">Run</span></a>
+      <a class="navitem" href="#models" title="My Models"><svg class="icon" aria-hidden="true"><use href="#i-models"/></svg><span class="text">My Models</span></a>
+      <a class="navitem" href="#search" title="Model Search"><svg class="icon" aria-hidden="true"><use href="#i-search"/></svg><span class="text">Model Search</span></a>
+      <a class="navitem" href="#nodes" title="Nodes"><svg class="icon" aria-hidden="true"><use href="#i-nodes"/></svg><span class="text">Nodes</span><span class="count" id="waiting" title="Waiting for approval"></span></a>
+      <a class="navitem" href="#live" title="Live View"><svg class="icon" aria-hidden="true"><use href="#i-live"/></svg><span class="text">Live View</span></a>
+      <a class="navitem" href="#logs" title="Logs"><svg class="icon" aria-hidden="true"><use href="#i-logs"/></svg><span class="text">Logs</span></a>
+      <a class="navitem" href="#settings" title="Settings"><svg class="icon" aria-hidden="true"><use href="#i-settings"/></svg><span class="text">Settings</span></a>
+    </nav>
+    <div class="grow"></div>
+    <a id="status" href="#"><span class="row"><span class="dot" id="statusdot"></span><span id="statusstate"></span></span><span id="statusmsg"></span></a>
+    <button id="dlbtn" class="navitem" type="button" popovertarget="dlpanel" title="Downloads"><svg class="icon" aria-hidden="true"><use href="#i-down"/></svg><span class="text">Downloads</span><span class="count" id="dlcount"></span></button>
+    <button id="logout" class="navitem" type="button" title="Sign out"><svg class="icon" aria-hidden="true"><use href="#i-out"/></svg><span class="text">Sign out</span></button>
+  </header>
+
+  <main id="views">
+    <div id="app" class="view" hidden>
+      <div class="page">
+        <div class="top"><h1>Run</h1></div>
+        <div class="message" id="handoffbar" hidden><span id="handoffmsg"></span> <a id="handofflink" hidden></a></div>
+        <section class="card" id="run" aria-label="Loaded model">
+          <span class="dot" id="rundot"></span>
+          <div class="what"><h2 id="runtitle"></h2><div id="runmsg" class="muted"></div></div>
+          <a class="button" id="openlive" href="#live" hidden>Live view</a>
+          <button class="danger" id="stop" type="button" hidden>Stop</button>
+        </section>
+        <div class="two">
+          <section class="card" id="nomodels" hidden>
+            <div class="empty">
+              <p id="nomodelstext"></p>
+              <div class="row"><a class="button" href="#search">Find a model</a><a class="button" href="#settings">Models folder</a></div>
+            </div>
+          </section>
+          <section class="card" id="loadcard">
+            <h2>Load a model</h2>
+            <label class="field">Model
+              <select id="model"></select>
+            </label>
+            <div class="field" id="picksfield">Nodes
+              <div class="picks" id="picks"></div>
+              <span class="hint">This machine always takes part.</span>
+            </div>
+            <div class="fields">
+              <label class="field">Context (tokens)
+                <input id="ctx" type="number" min="256" step="256" value="4096">
+              </label>
+              <label class="check" id="gpulabel"><input id="gpu" type="checkbox"> Use the GPU</label>
+            </div>
+            <details>
+              <summary>Advanced options</summary>
+              <div class="fields">
+                <label class="field">Transport
+                  <select id="transport"><option value="tcp">TCP</option><option value="rdma">RDMA</option></select>
+                </label>
+                <label class="field">Payload
+                  <select id="payload"><option>fp8</option><option>bf16</option><option>f32</option></select>
+                </label>
+                <label class="field">KV cache
+                  <select id="kv"><option>f32</option><option>bf16</option><option>fp8</option><option>bf16_fp8</option></select>
+                </label>
+                <label class="field">Expert cache slots
+                  <input id="cache" type="number" min="0" value="0" title="0 loads every expert; more streams experts from the drive into this many slots">
+                </label>
+                <label class="check wide"><input id="reuse" type="checkbox" checked> Reuse prompt prefixes</label>
+              </div>
+            </details>
+            <div class="row"><button class="primary" id="load" type="button">Load</button><span id="loaderror" class="error" role="alert"></span></div>
+          </section>
+          <div class="stack">
+            <section class="card">
+              <h2>Try it</h2>
+              <textarea id="prompt" rows="3" aria-label="Prompt">What is a mixture-of-experts model? Answer in two sentences.</textarea>
+              <div class="row"><button id="send" type="button">Send</button><span class="muted small" id="sendstats"></span></div>
+              <div class="reply" id="reply"></div>
+            </section>
+            <section class="card">
+              <div class="row"><h2>API</h2><span class="badge" id="endpointsub"></span></div>
+              <p class="muted small">OpenAI-compatible. Use this as the base URL in any client.</p>
+              <div class="copyrow"><code class="mono" id="baseurl"></code><button id="copybase" class="small" type="button">Copy</button></div>
+              <details><summary>Example request</summary><pre class="mono" id="endpoint" tabindex="0" aria-label="Example request"></pre></details>
+            </section>
+          </div>
+        </div>
+        <details id="placedbox" hidden><summary>Expert placement</summary><section class="card scroll" id="placed"></section></details>
+        <details>
+          <summary>Router command and log</summary>
+          <div class="stack"><pre class="mono" id="command" tabindex="0" aria-label="Router command"></pre><pre class="mono" id="routerlog" tabindex="0" aria-label="Router log"></pre></div>
+        </details>
       </div>
-      <p style="margin-top:8px"><button class="small" id="updateall" type="button" hidden>Update all nodes</button> <span id="nodeerror" class="error"></span></p>
-      <p class="muted" style="margin-top:8px">Each node remembers the fastest way to reach each peer and tries every way again once a day.
-        <button class="small" id="refreshpaths" type="button">Refresh peer paths</button> <span id="pathsnote"></span></p>
-      <details id="logsview">
-        <summary>Logs</summary>
-        <div class="row">
-          <label>Machine <select id="logsnode"></select></label>
-          <label>File <select id="logsfile"></select></label>
+    </div>
+
+    <div id="modelsview" class="view" hidden>
+      <div class="page">
+        <div class="top"><h1>My Models</h1><span class="grow"></span><button id="shareopen" type="button">Share by repository</button><a class="button" href="#search">Find models</a></div>
+        <section class="card" id="sharecard" hidden>
+          <div class="row"><h2 id="sharetitle"></h2><span class="grow"></span><button id="shareverify" class="small" type="button">Check again</button></div>
+          <progress id="shareprogress" max="1" aria-label="Share progress" hidden></progress>
+          <div id="sharemsg" class="muted"></div>
+        </section>
+        <section class="card" id="rbcard" hidden>
+          <h2 id="rbtitle"></h2>
+          <div id="rbmsg" class="muted"></div>
+        </section>
+        <section class="card list" id="modellist"></section>
+        <p class="muted small" id="modelsdir"></p>
+      </div>
+    </div>
+
+    <div id="searchview" class="view" hidden>
+      <search id="hubside" aria-label="Filters">
+        <h2>Compatibility</h2>
+        <label><input id="hub-runs" type="checkbox"> Runs on TFSwarm</label>
+        <div class="note">Hides models it cannot run</div>
+        <h2>Format</h2>
+        <label><input id="hub-gguf" type="checkbox"> GGUF</label>
+        <label><input id="hub-safetensors" type="checkbox"> Safetensors</label>
+        <h2>Hardware</h2>
+        <label><input id="hub-fits" type="checkbox"> Fits in memory</label>
+        <div class="note" id="hubcap"></div>
+        <h2>Sort by</h2>
+        <div id="hubsort">
+          <button type="button" data-sort="match">Best Match</button>
+          <button type="button" data-sort="likes">Most Likes</button>
+          <button type="button" data-sort="downloads">Most Downloads</button>
+          <button type="button" data-sort="updated">Recently Updated</button>
+        </div>
+      </search>
+      <div id="hubmid">
+        <div class="hubbox">
+          <input id="hubquery" type="text" spellcheck="false" autocomplete="off" placeholder="Search Hugging Face..." aria-label="Search models" aria-controls="hublist">
+          <button id="hubclear" class="ghost" type="button" title="Clear" aria-label="Clear" hidden><svg class="icon" aria-hidden="true"><use href="#i-close"/></svg></button>
+        </div>
+        <div class="line hubtop"><span id="hubtitle" aria-live="polite">Popular models</span><button id="hubrefresh" class="small" type="button">Refresh</button></div>
+        <div id="hublist" role="listbox" tabindex="0" aria-label="Models"></div>
+      </div>
+      <div id="hubpage"></div>
+    </div>
+
+    <div id="nodesview" class="view" hidden>
+      <div class="page">
+        <div class="top"><h1>Nodes</h1><span class="muted" id="nodecount"></span><span class="grow"></span><button id="updateall" type="button" hidden>Update all</button><button class="primary" id="addnode" type="button">Add a node</button><button class="ghost" id="nodesmore" type="button" aria-label="More"><svg class="icon" aria-hidden="true"><use href="#i-more"/></svg></button></div>
+        <div id="nodes"></div>
+      </div>
+    </div>
+
+    <div id="liveview" class="view" hidden>
+      <div class="page full">
+        <div class="top"><h1>Live View</h1><span class="grow"></span><a class="button small" id="liveopen" href="/live" target="_blank" rel="noopener" hidden>Open in a new tab</a></div>
+        <section class="card" id="liveempty"><div class="empty"><p>Load a model to watch its experts work.</p><div class="row"><a class="button" href="#">Load a model</a></div></div></section>
+        <iframe id="live" title="Live expert diagram" hidden></iframe>
+      </div>
+    </div>
+
+    <div id="logsview" class="view" hidden>
+      <div class="page full">
+        <div class="top">
+          <h1>Logs</h1><span class="grow"></span><span id="logsnote" class="error"></span>
+          <select id="logsnode" aria-label="Machine"></select>
+          <select id="logsfile" aria-label="File"></select>
           <label class="check"><input id="logsfollow" type="checkbox" checked> Follow</label>
-          <button class="small" id="logsrefresh" type="button">Refresh</button>
-          <span id="logsnote" class="muted"></span>
+          <button id="logsrefresh" type="button">Refresh</button>
         </div>
-        <pre class="mono" id="logstext" style="max-height:28em;overflow:auto;margin-top:8px"></pre>
-      </details>
-      <details id="addnode">
-        <summary>Add a node</summary>
-        <p class="muted">On a Windows PC, run <span class="mono">tfswarm-operator.exe</span>, choose "Join a dashboard", enter this machine's address and paste the node secret (Settings, "Copy node secret"). On Linux, copy the node secret file over and start the agent:</p>
-        <pre class="mono" id="agentcmd"></pre>
-        <p class="muted" style="margin-top:8px">It appears here as waiting for approval; approve it and it can hold experts from the next load.</p>
-      </details>
-    </section>
+        <pre class="mono" id="logstext" tabindex="0" aria-label="Log"></pre>
+      </div>
+    </div>
 
-    <section>
-      <h2>Model</h2>
-      <div class="form">
-        <label class="wide">Model
-          <select id="model"></select>
-        </label>
-        <div class="wide">
-          <div class="muted" style="font-size:12px;margin-bottom:4px">Expert nodes (rank 0 runs here and holds its share too)</div>
-          <div class="picks" id="picks"></div>
+    <div id="settingsview" class="view" hidden>
+      <div class="page narrow">
+        <div class="top"><h1>Settings</h1><span class="grow"></span><span class="muted mono" id="settingsfile"></span></div>
+        <p class="message" id="unmanaged" hidden>This dashboard was started from the command line without <span class="mono">--settings</span>, so its options come from there and are shown read-only.</p>
+        <section class="card settings">
+          <h2>General</h2>
+          <label class="field">Models folder
+            <input id="s-models" type="text" spellcheck="false" placeholder="E:\models">
+          </label>
+          <label class="check" id="gpurow"><input id="s-gpu" type="checkbox"> Load models on the GPU by default</label>
+        </section>
+        <section class="card">
+          <h2>Access</h2>
+          <div class="settings stack">
+            <label class="check"><input id="s-open" type="checkbox"><span>Let other machines open this page<br><span class="hint">Plain HTTP: private networks only.</span></span></label>
+            <label class="check"><input id="s-key" type="checkbox"><span>Require an API key for <span class="mono">/v1</span></span></label>
+          </div>
+          <div class="secret"><div><b>Admin token</b><div class="hint">Signs in to this page from another machine.</div></div><button id="copytoken" class="small" type="button">Copy</button></div>
+          <div class="secret"><div><b>Node secret</b><div class="hint">Paste it into setup on a PC that joins as a node.</div></div><button id="copysecret" class="small" type="button">Copy</button></div>
+          <div class="secret" id="apikeyrow" hidden><div><b>API key</b><div class="hint">The Bearer token clients send to <span class="mono">/v1</span>.</div></div><button id="copykey" class="small" type="button">Copy</button></div>
+          <p class="muted small" id="copied" aria-live="polite"></p>
+        </section>
+        <section class="card">
+          <h2>Cluster passphrase</h2>
+          <p class="muted small">A short way for trusted machines to join instead of the node secret. You still approve each one. Leave it empty to turn it off.</p>
+          <div class="row">
+            <input id="s-pass" class="grow" type="text" spellcheck="false" autocomplete="off" placeholder="8 or more characters" aria-label="Cluster passphrase">
+            <button id="savepass" type="button">Save passphrase</button>
+          </div>
+          <span id="passmsg" class="muted small" aria-live="polite"></span>
+          <details><summary>What trusting a machine skips</summary>
+            <p class="muted small">A trusted node's pieces skip their hash check, a share held only by trusted nodes skips the SHA-256 relay, and a trusted node's rank skips the CRC check when it loads. Bytes from Hugging Face are always checked. You can trust or untrust any approved node from its menu on the Nodes page.</p>
+          </details>
+        </section>
+        <section class="card settings">
+          <h2>Expert placement</h2>
+          <p class="muted small">Where each layer's experts go: GPU memory, then RAM, then storage. Changes apply at the next load.</p>
+          <label class="field">Policy
+            <select id="s-policy">
+              <option value="tiered">Tiered: the most used experts on the fastest, closest memory</option>
+              <option value="equal">Equal split by expert index</option>
+              <option value="equal_by_tier">Equal share of each tier on every machine</option>
+            </select>
+          </label>
+          <details><summary>Tuning and limits</summary>
+            <div class="stack">
+              <div class="fields">
+                <label class="field" title="How much a millisecond of round trip to a node counts against the speed of a tier">Latency weight<input id="s-latency" type="number" min="0" max="1000" step="0.1"></label>
+                <label class="field">Expert cache slots<input id="s-slots" type="number" min="4" max="65536"></label>
+                <label class="field" title="Memory kept free on each machine for the KV cache and buffers">Reserve per machine (MB)<input id="s-reserve" type="number" min="0"></label>
+              </div>
+              <div class="scroll"><table>
+                <thead><tr><th>Machine</th><th>VRAM cap (GB)</th><th>RAM cap (GB)</th><th>Storage cap (GB)</th></tr></thead>
+                <tbody id="s-caps"></tbody>
+              </table></div>
+              <p class="hint">Blank means no cap. Each node's own limits (its <span class="mono">--keep</span> options) apply on top. On a Spark, GPU memory and RAM are one tier, held to the smaller cap.</p>
+            </div>
+          </details>
+        </section>
+        <section class="card settings">
+          <h2>Ports</h2>
+          <div class="fields">
+            <label class="field">Page<input id="s-port" type="number" min="1024" max="65535"></label>
+            <label class="field">Node agents<input id="s-node-port" type="number" min="1024" max="65535"></label>
+            <label class="field">Router<input id="s-router-port" type="number" min="1024" max="65535"></label>
+            <label class="field">First expert<input id="s-expert-port" type="number" min="1024" max="65535"></label>
+          </div>
+        </section>
+        <div class="message" id="restartbar" hidden>
+          Changes to who can open the page and to the ports apply after a restart, which stops any loaded model.
+          <div class="row" style="margin-top:10px"><button id="restart" class="danger" type="button">Restart the dashboard</button></div>
         </div>
-        <label>Transport
-          <select id="transport"><option value="tcp">TCP</option><option value="rdma">RDMA</option></select>
-        </label>
-        <label>Context (tokens)
-          <input id="ctx" type="number" min="256" step="256" value="4096">
-        </label>
-        <label>Payload
-          <select id="payload"><option>fp8</option><option>bf16</option><option>f32</option></select>
-        </label>
-        <label>KV cache
-          <select id="kv"><option>f32</option><option>bf16</option><option>fp8</option><option>bf16_fp8</option></select>
-        </label>
-        <label>Expert cache slots
-          <input id="cache" type="number" min="0" value="0" title="0 loads every expert; more streams experts from the drive into this many slots">
-        </label>
-        <label class="check" id="gpulabel"><input id="gpu" type="checkbox"> GPU (CUDA)</label>
-        <label class="check"><input id="reuse" type="checkbox" checked> Reuse prompt prefixes</label>
+        <div class="savebar"><button class="primary" id="savesettings" type="button">Save settings</button><span id="settingsmsg" class="muted" aria-live="polite" hidden></span><span id="settingserror" class="error" role="alert"></span></div>
       </div>
-      <div class="row">
-        <button class="primary" id="load">Load</button>
-        <button class="danger" id="stop">Stop</button>
-        <span id="loaderror" class="error"></span>
-      </div>
-      <div class="message" id="runmsg"></div>
-      <div id="placed" hidden></div>
-      <details>
-        <summary>Router command and log</summary>
-        <pre class="mono" id="command"></pre>
-        <pre class="mono" id="routerlog" style="margin-top:8px"></pre>
-      </details>
-    </section>
+    </div>
+  </main>
+</div>
 
-    <section>
-      <h2>Share from Hugging Face <span class="sub">each node stores only its share</span></h2>
-      <div class="form">
-        <label class="wide">Repository
-          <input id="sharerepo" placeholder="allenai/OLMoE-1B-7B-0924-Instruct-GGUF">
-        </label>
-        <label class="wide">File (a .gguf, its first part if split; empty for a safetensors checkpoint)
-          <input id="sharefile" placeholder="olmoe-1b-7b-0924-instruct-q8_0.gguf">
-        </label>
-        <label>Revision
-          <input id="sharerev" value="main">
-        </label>
-        <label>Source
-          <select id="sharesource"><option value="hf">Hugging Face (each node fetches)</option><option value="dashboard">This machine's copy</option></select>
-        </label>
-        <div class="wide">
-          <div class="muted" style="font-size:12px;margin-bottom:4px">Nodes, in rank order (rank 0 is this machine); load with the same nodes</div>
-          <div class="picks" id="sharepicks"></div>
-        </div>
-      </div>
-      <div class="row">
-        <button class="primary" id="sharego">Share</button>
-        <button id="shareverify">Check again</button>
-        <span id="shareerror" class="error"></span>
-      </div>
-      <div class="message" id="sharemsg"></div>
-    </section>
+<div id="dlpanel" popover>
+  <h2>Downloads</h2>
+  <div id="dlerror" class="error"></div>
+  <input id="dlfilter" type="text" spellcheck="false" autocomplete="off" placeholder="Filter downloads..." aria-label="Filter downloads">
+  <div id="dlgoing"><h3>Ongoing</h3><div id="dlshare" class="dl" hidden><div class="line"><b></b><span class="fixed pct"></span></div><progress max="1" aria-label="Share progress"></progress><div class="line sub"><span class="what"></span></div></div><div id="dllist"></div></div>
+  <div id="dlover"><h3>Completed <button id="dlclear" type="button" class="small">Clear</button></h3><div id="dldone"></div></div>
+  <div id="dlempty" class="muted">Models you download from Model Search show here.</div>
+</div>
 
-    <section>
-      <h2>Rebalance a share <span class="sub">only what moves is copied, mostly from node to node</span></h2>
-      <div class="form">
-        <label class="wide">Shared model
-          <input id="rbmodel" placeholder="olmoe-1b-7b-0924-instruct-q8_0.gguf">
-        </label>
-        <label class="wide">Nodes after, in rank order (empty keeps today's; add one to join, leave one out to remove it)
-          <input id="rbnodes" placeholder="spark-a, spark-b">
-        </label>
-      </div>
-      <div class="row">
-        <button id="rbplan">Plan</button>
-        <button class="primary" id="rbgo">Rebalance</button>
-        <span id="rberror" class="error"></span>
-      </div>
-      <div class="message" id="rbplanmsg"></div>
-      <div class="message" id="rbmsg"></div>
-    </section>
+<div id="menu" popover></div>
+<div id="toasts" popover="manual" role="region" aria-label="Notifications" aria-live="polite"></div>
+
+<dialog id="askdlg" aria-labelledby="asktitle">
+  <h1 id="asktitle"></h1>
+  <p id="asktext" class="muted"></p>
+  <div class="end"><button id="askno" type="button" autofocus>Cancel</button><button id="askyes" type="button" class="primary"></button></div>
+</dialog>
+
+<dialog id="adddlg" aria-labelledby="addtitle" closedby="any">
+  <h1 id="addtitle">Add a node</h1>
+  <p><b>Windows:</b> run <span class="mono">tfswarm-operator.exe</span>, choose "Join a dashboard", enter this machine's address and paste the node secret (Settings, Access).</p>
+  <p><b>Linux:</b> copy the node secret file over and start the agent:</p>
+  <pre class="mono" id="agentcmd" tabindex="0" aria-label="Agent command"></pre>
+  <p class="muted">It then appears on this page, waiting for your approval.</p>
+  <div class="end"><button type="button" data-close autofocus>Done</button></div>
+</dialog>
+
+<dialog id="sharedlg" aria-labelledby="sharedlgtitle">
+  <h1 id="sharedlgtitle">Share by repository</h1>
+  <p class="muted">Splits a Hugging Face model so each machine stores only its part. Model Search does this too, with fewer steps.</p>
+  <label class="field">Repository
+    <input id="sharerepo" placeholder="allenai/OLMoE-1B-7B-0924-Instruct-GGUF" autofocus>
+  </label>
+  <label class="field">File
+    <input id="sharefile" placeholder="olmoe-1b-7b-0924-instruct-q8_0.gguf">
+    <span class="hint">A .gguf (its first part if split), or empty for a safetensors checkpoint.</span>
+  </label>
+  <div class="fields">
+    <label class="field">Revision<input id="sharerev" value="main"></label>
+    <label class="field">Source
+      <select id="sharesource"><option value="auto">Automatic</option><option value="hf">Hugging Face</option><option value="dashboard">This machine's copy</option></select>
+    </label>
   </div>
+  <div class="field">Nodes <div class="picks" id="sharepicks"></div></div>
+  <div id="shareerror" class="error" role="alert"></div>
+  <div class="end"><button type="button" data-close>Cancel</button><button class="primary" id="sharego" type="button">Share</button></div>
+</dialog>
 
-  <div class="col">
-    <section>
-      <h2>Endpoint <span class="sub" id="endpointsub"></span></h2>
-      <p class="muted" style="margin:0 0 8px">OpenAI-compatible; point any client that takes a custom base URL here.</p>
-      <pre class="mono" id="endpoint"></pre>
-      <div style="margin-top:12px">
-        <textarea id="prompt" rows="3" placeholder="Send a test request through the endpoint">What is a mixture-of-experts model? Answer in two sentences.</textarea>
-        <div class="row" style="margin-top:8px">
-          <button id="send" class="primary">Send</button>
-          <span class="muted" id="sendstats"></span>
-        </div>
-        <div class="reply" id="reply"></div>
-      </div>
-    </section>
+<dialog id="rbdlg" aria-labelledby="rbdlgtitle">
+  <h1 id="rbdlgtitle">Rebalance</h1>
+  <p class="muted" id="rbmodel"></p>
+  <div class="field">Nodes that hold it afterwards <div class="picks" id="rbpicks"></div></div>
+  <div id="rbplanmsg" class="message" aria-live="polite" hidden></div>
+  <div id="rberror" class="error" role="alert"></div>
+  <div class="end"><button type="button" data-close>Cancel</button><button id="rbplan" type="button">Preview</button><button class="primary" id="rbgo" type="button">Rebalance</button></div>
+</dialog>
 
-    <section>
-      <h2>Live diagram <span class="sub"><a id="liveopen" href="/live" target="_blank" rel="noopener">open in a new tab</a></span></h2>
-      <div class="empty" id="liveempty">Shown once a model is loaded.</div>
-      <iframe id="live" title="Live expert diagram" hidden></iframe>
-    </section>
-  </div>
-</main>
-
-<main id="settingsview" class="single" hidden>
-  <section>
-    <h2>Secrets <span class="sub">to copy to other machines and clients</span></h2>
-    <div class="secrets">
-      <div class="secret"><div><b>Admin token</b><div class="muted">Signs in to this page from another machine.</div></div><button id="copytoken" class="small">Copy admin token</button></div>
-      <div class="secret"><div><b>Node secret</b><div class="muted">Paste it into setup on a PC that joins as a node.</div></div><button id="copysecret" class="small">Copy node secret</button></div>
-      <div class="secret" id="apikeyrow" hidden><div><b>API key</b><div class="muted">The Bearer token clients send to <span class="mono">/v1</span>.</div></div><button id="copykey" class="small">Copy API key</button></div>
-    </div>
-    <p class="muted" id="copied" style="margin:10px 0 0" aria-live="polite"></p>
-  </section>
-
-  <section>
-    <h2>Cluster passphrase <span class="sub">a short way for trusted machines to join</span></h2>
-    <p class="muted" style="margin-top:0">A node that links with this passphrase instead of the node secret still waits for your approval, and is trusted once approved.
-      A trusted node's pieces skip their hash check, a share held only by trusted nodes skips the SHA-256 relay, and a trusted node's rank skips the CRC check when it loads.
-      Bytes from Hugging Face are always checked. You can also trust or untrust any approved node in the Nodes table. Leave it empty to turn it off.</p>
-    <div class="row">
-      <input id="s-pass" type="text" spellcheck="false" autocomplete="off" placeholder="8 or more characters" aria-label="Cluster passphrase" style="min-width:260px">
-      <button id="savepass" class="small">Save passphrase</button>
-      <span id="passmsg" class="muted" aria-live="polite"></span>
-    </div>
-  </section>
-
-  <section>
-    <h2>Settings <span class="sub mono" id="settingsfile"></span></h2>
-    <p class="muted" id="unmanaged" hidden>This dashboard was started from the command line without <span class="mono">--settings</span>, so its options come from there and are shown read-only.</p>
-    <div class="form">
-      <label class="wide">Models folder
-        <input id="s-models" type="text" spellcheck="false" placeholder="E:\models">
-      </label>
-      <label class="check wide"><input id="s-open" type="checkbox"> Let other machines open this page (plain HTTP: private networks only)</label>
-      <label class="check wide"><input id="s-key" type="checkbox"> Require an API key for <span class="mono">/v1</span></label>
-      <label class="check wide" id="gpurow"><input id="s-gpu" type="checkbox"> Load models on the GPU by default (CUDA engine)</label>
-      <label>Page port<input id="s-port" type="number" min="1024" max="65535"></label>
-      <label>Node agent port<input id="s-node-port" type="number" min="1024" max="65535"></label>
-      <label>Router port<input id="s-router-port" type="number" min="1024" max="65535"></label>
-      <label>First expert port<input id="s-expert-port" type="number" min="1024" max="65535"></label>
-    </div>
-    <h3>Expert placement</h3>
-    <p class="muted">Where each layer's experts go: GPU memory, then RAM, then streamed from storage. Each node's own limits (its <span class="mono">--keep</span> options) apply on top of the caps here. Changes apply at the next load.</p>
-    <div class="form">
-      <label class="wide">Policy
-        <select id="s-policy">
-          <option value="tiered">Tiered: the most used experts on the fastest, closest memory</option>
-          <option value="equal">Equal split by expert index, as before</option>
-          <option value="equal_by_tier">Equal share of each tier on every machine</option>
-        </select>
-      </label>
-      <label title="How much a millisecond of round trip to a node counts against the speed of a tier">Latency weight<input id="s-latency" type="number" min="0" max="1000" step="0.1"></label>
-      <label>Expert cache slots<input id="s-slots" type="number" min="4" max="65536"></label>
-      <label title="Memory kept free on each machine for the KV cache and buffers">Reserve per machine (MB)<input id="s-reserve" type="number" min="0"></label>
-      <div class="wide">
-        <table>
-          <thead><tr><th>Machine</th><th>VRAM cap (GB)</th><th>RAM cap (GB)</th><th>Storage cap (GB)</th></tr></thead>
-          <tbody id="s-caps"></tbody>
-        </table>
-        <p class="muted" style="margin:6px 0 0">Blank means no cap. On a Spark, GPU memory and RAM are one tier, held to the smaller cap.</p>
-      </div>
-    </div>
-    <div class="row">
-      <button class="primary" id="savesettings">Save</button>
-      <span id="settingserror" class="error"></span>
-    </div>
-    <div class="message" id="settingsmsg" hidden></div>
-    <div class="message" id="restartbar" hidden>
-      Changes to who can open the page and to the ports apply after a restart, which stops any loaded model.
-      <div class="row" style="margin-top:8px"><button id="restart" class="danger">Restart the dashboard</button></div>
-    </div>
-  </section>
-</main>
-
-<main id="searchview" hidden>
-  <div id="hubside">
-    <h3>Compatibility</h3>
-    <label><input id="hub-runs" type="checkbox"> Runs on TFSwarm</label>
-    <div class="note">Hides models it cannot run</div>
-    <h3>Format</h3>
-    <label><input id="hub-gguf" type="checkbox"> GGUF</label>
-    <label><input id="hub-safetensors" type="checkbox"> Safetensors</label>
-    <h3>Hardware</h3>
-    <label><input id="hub-fits" type="checkbox"> Fits in memory</label>
-    <div class="note" id="hubcap"></div>
-    <h3>Sort by</h3>
-    <div id="hubsort">
-      <button type="button" data-sort="match">Best Match</button>
-      <button type="button" data-sort="likes">Most Likes</button>
-      <button type="button" data-sort="downloads">Most Downloads</button>
-      <button type="button" data-sort="updated">Recently Updated</button>
-    </div>
-  </div>
-  <div id="hubmid">
-    <div class="hubbox">
-      <input id="hubquery" type="text" spellcheck="false" autocomplete="off" placeholder="Search Hugging Face by name or author..." aria-label="Search models" aria-controls="hublist">
-      <button id="hubclear" type="button" title="Clear" aria-label="Clear" hidden>&#10005;</button>
-    </div>
-    <div class="line hubtop"><span id="hubtitle" aria-live="polite">Popular models</span><button id="hubrefresh" class="small" type="button">Refresh</button></div>
-    <div id="hublist" role="listbox" tabindex="0" aria-label="Models"></div>
-  </div>
-  <div id="hubpage"></div>
-</main>
 <script src="/dashboard.js"></script>
 <script src="/search.js"></script>
 </body>

@@ -14,6 +14,7 @@ const hub = {
   moe: new Map(), probing: false, probeBudget: PROBE_LIMIT,
   refused: new Map(),
   selected: null, picked: false, page: null, pageError: "", pageSeq: 0, option: null, checks: new Map(),
+  where: "", placed: false, skip: new Set(),
   speeds: new Map(), sig: "", listSig: "",
 };
 
@@ -319,6 +320,10 @@ async function loadPage(r, seq) {
   if (page) {
     page.options = page.options.filter((o) => o.format === r.format).sort((a, b) => a.bytes - b.bytes);
     hub.option = recommended(page.options) || page.options[0] || null;
+    const c = capacity();
+    if (hub.option && !hub.placed) {
+      hub.where = hub.option.bytes > c.local && hub.option.bytes <= c.all && !noShare(hub.option) ? "nodes" : "";
+    }
     checkOption();
   }
   drawPage();
@@ -385,16 +390,10 @@ function drawPage() {
     return;
   }
   const [owner] = r.id.split("/");
-  const copy = el("button", { type: "button", class: "small", title: "Copy the name", onclick: async () => {
-    await copyPlain(r.id);
-    copy.textContent = "Copied";
-    setTimeout(() => {
-      copy.textContent = "Copy";
-    }, 1500);
-  } }, "Copy");
+  const copy = el("button", { type: "button", class: "small", title: "Copy the name", onclick: () => copyOn(copy, r.id) }, "Copy");
   const chips = [["Params", count((p && p.params) || r.params)], ["Arch", (p && p.arch) || r.arch], ["Format", r.format === "gguf" ? "GGUF" : "Safetensors"], ["Context", p && p.context ? p.context.toLocaleString() + " tokens" : ""]];
   const kids = [
-    el("div", { class: "hubhead" }, el("h2", {}, r.id), copy),
+    el("div", { class: "hubhead" }, el("h1", {}, r.id), copy),
     el("div", { class: "row" },
       el("span", { class: "pill" }, "↓ " + r.downloads.toLocaleString()),
       el("span", { class: "pill" }, "♥ " + r.likes.toLocaleString()),
@@ -402,7 +401,7 @@ function drawPage() {
       el("span", { class: "grow" }),
       el("a", { class: "button small", href: "https://huggingface.co/" + r.id, target: "_blank", rel: "noopener noreferrer" }, "Model Card ↗")),
     el("div", { class: "chips" }, ...chips.filter((c) => c[1] && c[1] !== "0").map(([k, v]) => el("div", {}, el("span", {}, k), el("b", {}, v)))),
-    el("section", { id: "hubchoice" }),
+    el("section", { id: "hubchoice", class: "card" }),
   ];
   if (hub.pageError) {
     kids.push(el("p", { class: "error" }, hub.pageError));
@@ -434,7 +433,7 @@ function drawChoice() {
     return;
   }
   if (!o) {
-    box.replaceChildren(el("h3", {}, "Download Options"), el("p", { class: "error" }, "This repository has no model this engine could run."));
+    box.replaceChildren(el("h2", {}, "Download Options"), el("p", { class: "error" }, "This repository has no model this engine could run."));
     return;
   }
   const f = fit(o.bytes);
@@ -454,28 +453,106 @@ function drawChoice() {
   }
   const can = !o.why && !locked && !(c && c.ok === false) && !!c && !c.busy;
   const name = optionName(o);
-  const going = (last && last.downloads || []).find((d) => d.name === name && d.state !== "done");
-  const have = last && last.local.models.some((m) => m.name === name);
-  const indexing = last && (last.local.indexing || []).find((m) => m.name === name);
-  const online = last && last.nodes.some((n) => n.approved && n.online);
-  let main;
-  if (have) {
-    main = el("button", { type: "button", class: "primary", onclick: () => useModel(name) }, "Use in Dashboard");
-  } else if (indexing) {
-    main = el("button", { type: "button", disabled: true }, indexing.state === "failed" ? "Could not be indexed" : "Indexing...");
-  } else if (going) {
-    main = el("button", { type: "button", onclick: () => showDownloads(true) }, "In downloads");
-  } else {
-    main = el("button", { type: "button", class: "primary", disabled: !can, onclick: startDownload }, "Download " + fileSize(o.bytes));
+  const online = onlineNodes();
+  const across = online.length > 0 && hub.where === "nodes";
+  const buttons = across ? shareButtons(name, can && !noShare(o)) : [downloadButton(name, o, can)];
+  const radio = (value, text) => {
+    const input = el("input", { type: "radio", name: "hubwhere", value, onchange: () => {
+      hub.where = value;
+      hub.placed = true;
+      drawChoice();
+      $("hubchoice").querySelector("input[name=hubwhere]:checked").focus();
+    } });
+    input.checked = (value === "nodes") === across;
+    return el("label", {}, input, text);
+  };
+  if (across && noShare(o) && verdict.kind !== "bad") {
+    verdict = { kind: "bad", text: noShare(o) };
   }
-  const share = online ? el("button", { type: "button", disabled: !can, title: "Each node downloads and stores only its part", onclick: shareModel }, "Share across nodes") : null;
-  box.replaceChildren(
-    el("h3", {}, "Download Options"),
-    el("button", { type: "button", id: "hubpick", "aria-haspopup": "listbox", "aria-expanded": $("huboptions") ? "true" : "false", onclick: toggleOptions }, optionTitle(o), el("span", { class: "muted" }, fileSize(o.bytes) + " ▾")),
-    el("div", { class: "row" }, el("span", { class: "fit " + f.kind }, f.text), el("span", { class: "grow" }), share, main),
+  const picks = !across ? null : el("div", { class: "field" }, "Nodes", el("div", { class: "picks" }, ...online.map((n) => {
+    const input = el("input", { type: "checkbox", value: n, onchange: () => {
+      if (input.checked) {
+        hub.skip.delete(n);
+      } else {
+        hub.skip.add(n);
+      }
+      drawChoice();
+      const again = [...$("hubchoice").querySelectorAll(".picks input")].find((x) => x.value === n);
+      again.focus();
+    } });
+    input.checked = !hub.skip.has(n);
+    return el("label", { class: "pick" }, input, n);
+  })), el("span", { class: "hint" }, "This machine and each node you tick download and store only their own part."));
+  box.replaceChildren(...[
+    el("h2", {}, "Download Options"),
+    el("button", { type: "button", id: "hubpick", "aria-expanded": "false", onclick: toggleOptions }, optionTitle(o), el("span", { class: "muted" }, fileSize(o.bytes) + " \u25be")),
+    online.length ? el("div", { class: "segments", role: "radiogroup", "aria-label": "Where to store it" }, radio("here", "This machine"), radio("nodes", "Across nodes")) : null,
+    picks,
+    el("div", { class: "row" }, el("span", { class: "fit " + f.kind }, f.text), el("span", { class: "grow" }), ...buttons),
+    el("progress", { id: "hubshare", max: "1", "aria-label": "Share progress", hidden: true }),
+    el("div", { class: "verdict", id: "hubsharemsg", "aria-live": "polite" }),
     el("div", { class: "verdict " + verdict.kind, "aria-live": "polite" }, verdict.text),
-    el("div", { class: "error", id: "huberror" }),
-  );
+    el("div", { class: "error", id: "huberror", role: "alert" }),
+  ].filter(Boolean));
+  drawShare();
+}
+
+function downloadButton(name, o, can) {
+  const going = (last && last.downloads || []).find((d) => d.name === name && d.state !== "done");
+  const indexing = last && (last.local.indexing || []).find((m) => m.name === name);
+  if (last && last.local.models.some((m) => m.name === name)) {
+    return el("button", { type: "button", class: "primary", onclick: () => useModel(name) }, "Load it");
+  }
+  if (indexing) {
+    return el("button", { type: "button", disabled: true }, indexing.state === "failed" ? "Could not be indexed" : "Indexing...");
+  }
+  if (going) {
+    return el("button", { type: "button", onclick: () => showDownloads(true) }, "In downloads");
+  }
+  return el("button", { type: "button", class: "primary", disabled: !can, onclick: startDownload }, "Download " + fileSize(o.bytes));
+}
+
+// Why a model the engine runs cannot be split over machines, if it cannot.
+function noShare(o) {
+  return o.format === "safetensors" && o.label ? `${o.label} checkpoints cannot be split across nodes yet` : "";
+}
+
+const chosenNodes = () => onlineNodes().filter((n) => !hub.skip.has(n));
+
+function shareButtons(name, can) {
+  const run = last.share;
+  const nodes = chosenNodes();
+  const ours = run && run.model === name;
+  if (run && run.busy) {
+    return [el("button", { type: "button", disabled: true }, ours || run.repo === hub.page.id ? "Sharing..." : "Another model is being shared")];
+  }
+  if (ours && !run.failed && run.nodes.length === nodes.length && run.nodes.every((n) => nodes.includes(n))) {
+    const ready = last.local.models.some((m) => m.name === name);
+    return [el("button", { type: "button", class: "primary", disabled: !ready, onclick: () => useModel(name, run.nodes) }, ready ? `Load on ${nodes.length + 1} machines` : "Getting ready...")];
+  }
+  return [el("button", { type: "button", class: "primary", disabled: !can || nodes.length === 0, onclick: shareModel }, nodes.length === 0 ? "Choose a node" : `${ours && run.failed ? "Try again on" : "Share across"} ${nodes.length + 1} machines`)];
+}
+
+// How the share of the model on show is going.
+function drawShare() {
+  const bar = $("hubshare");
+  if (!bar || !hub.page || !hub.option) {
+    return;
+  }
+  const run = last && last.share;
+  const name = optionName(hub.option);
+  const show = !!run && hub.where === "nodes" && (run.model ? run.model === name : run.repo === hub.page.id);
+  const part = show ? shareDone(run) : null;
+  bar.hidden = part === null;
+  bar.value = part || 0;
+  const finished = show && !run.busy && !run.failed;
+  const text = finished ? `Shared and checked on this machine and ${plural(run.nodes.length, "node")}` : show ? run.message : "";
+  const note = $("hubsharemsg");
+  if (note.textContent !== text) {
+    note.textContent = text;
+  }
+  note.hidden = text === "";
+  note.className = "verdict" + (show && run.failed ? " bad" : finished ? " ok" : "");
 }
 
 function closeOptions() {
@@ -527,29 +604,30 @@ async function startDownload() {
   }
 }
 
-function shareModel() {
-  $("sharerepo").value = hub.page.id;
-  $("sharefile").value = hub.option.file;
-  $("sharerev").value = hub.page.commit;
-  $("sharesource").value = "hf";
-  location.hash = "";
-  showView();
-  $("sharerepo").scrollIntoView({ block: "center" });
-}
-
-function useModel(name) {
-  location.hash = "";
-  showView();
-  $("model").value = name;
-  render(last);
-  $("model").scrollIntoView({ block: "center" });
-  $("model").focus();
+async function shareModel() {
+  const button = this;
+  button.disabled = true;
+  $("huberror").textContent = "";
+  try {
+    await api("/api/shares", { repo: hub.page.id, file: hub.option.file, revision: hub.page.commit, source: "auto", nodes: chosenNodes() });
+    await refresh();
+  } catch (e) {
+    button.disabled = false;
+    $("huberror").textContent = e.message;
+  }
 }
 
 function showDownloads(on) {
-  $("dlpanel").hidden = !on;
-  $("dlbtn").setAttribute("aria-expanded", on ? "true" : "false");
+  const panel = $("dlpanel");
+  if (on !== panel.matches(":popover-open")) {
+    panel.togglePopover();
+  }
 }
+$("dlpanel").addEventListener("toggle", (ev) => {
+  if (ev.newState === "open") {
+    place($("dlpanel"), $("dlbtn"));
+  }
+});
 
 async function controlDownload(id, action) {
   try {
@@ -562,8 +640,8 @@ async function controlDownload(id, action) {
 }
 
 function downloadRow(d) {
-  const act = (action, text) => el("button", { type: "button", class: "small", "data-act": action, onclick: () => {
-    if (action !== "cancel" || confirm(`Cancel the download of ${d.name} and delete what has arrived?`)) {
+  const act = (action, text) => el("button", { type: "button", class: "small", "data-act": action, onclick: async () => {
+    if (action !== "cancel" || await ask("Cancel this download?", `What has arrived of ${d.name} is deleted.`, "Cancel download", true)) {
       controlDownload(d.id, action);
     }
   } }, text);
@@ -581,7 +659,7 @@ function downloadRow(d) {
 function drawDownloads(s) {
   const list = s.downloads || [];
   const now = performance.now();
-  const rows = [...document.querySelectorAll("#dlpanel .dl")];
+  const rows = [...document.querySelectorAll("#dlpanel .dl[data-id]")];
   for (const row of rows) {
     if (!list.some((d) => String(d.id) === row.dataset.id)) {
       row.remove();
@@ -626,10 +704,21 @@ function drawDownloads(s) {
     }
   }
   const busy = list.filter((d) => d.state === "downloading" || d.state === "checking").length;
-  $("dlbtn").textContent = busy ? `Downloads (${busy})` : "Downloads";
-  $("dlempty").hidden = list.length > 0;
+  const run = s.share && s.share.busy ? s.share : null;
+  const share = $("dlshare");
+  share.hidden = !run;
+  if (run) {
+    const part = shareDone(run);
+    share.querySelector("b").textContent = `${run.model || run.repo} (across nodes)`;
+    share.querySelector(".pct").textContent = part === null ? "" : Math.floor(part * 100) + "%";
+    share.querySelector("progress").hidden = part === null;
+    share.querySelector("progress").value = part || 0;
+    share.querySelector(".what").textContent = run.message;
+  }
+  $("dlcount").textContent = busy + (run ? 1 : 0) || "";
+  $("dlempty").hidden = list.length > 0 || !!run;
   $("dlfilter").hidden = list.length === 0;
-  $("dlgoing").hidden = !list.some((d) => d.state !== "done");
+  $("dlgoing").hidden = !run && !list.some((d) => d.state !== "done");
   $("dlover").hidden = !list.some((d) => d.state === "done");
 }
 
@@ -643,13 +732,14 @@ function renderSearch(s) {
     drawList();
   }
   // Only what changes the buttons redraws them.
-  const sig = JSON.stringify([s.downloads.map((d) => [d.name, d.state]), s.local.models.map((m) => m.name), s.local.indexing, s.nodes.map((n) => n.approved && n.online), cap]);
+  const sig = JSON.stringify([s.downloads.map((d) => [d.name, d.state]), s.local.models.map((m) => m.name), s.local.indexing, s.nodes.map((n) => [n.name, n.approved && n.online]), s.share && [s.share.model, s.share.busy, s.share.failed], cap]);
   if (sig !== hub.sig) {
     hub.sig = sig;
     if (!$("huboptions")) {
       drawChoice();
     }
   }
+  drawShare();
 }
 
 function openSearch() {
@@ -730,18 +820,13 @@ $("dlclear").addEventListener("click", async () => {
     await controlDownload(d.id, "cancel");
   }
 });
-$("dlbtn").addEventListener("click", () => showDownloads($("dlpanel").hidden));
 document.addEventListener("mousedown", (ev) => {
-  if (!ev.target.closest("#dlpanel, #dlbtn")) {
-    showDownloads(false);
-  }
   if (!ev.target.closest("#huboptions, #hubpick")) {
     closeOptions();
   }
 });
 document.addEventListener("keydown", (ev) => {
   if (ev.key === "Escape") {
-    showDownloads(false);
     closeOptions();
   }
 });
@@ -867,9 +952,10 @@ function safeLink(href, repo) {
   }
 }
 
-if (last) {
-  renderSearch(last);
-}
-if (location.hash === "#search" && $("login").hidden && !$("searchview").hidden) {
-  openSearch();
-}
+fetch("/api/state", { cache: "no-store" }).then((res) => {
+  if (res.status === 401) {
+    showLogin();
+  } else {
+    showApp();
+  }
+}).catch(showLogin);

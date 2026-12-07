@@ -73,6 +73,7 @@ const selfbuild = @import("selfbuild.zig");
 
 const page_html = @embedFile("dashboard.html");
 const page_js = @embedFile("dashboard.js");
+const page_css = @embedFile("dashboard.css");
 const search_js = @embedFile("search.js");
 
 const max_nodes = 32;
@@ -1025,6 +1026,10 @@ fn handle(a: std.mem.Allocator, fd: sock.Fd) !void
     if (std.mem.eql(u8, path, "/dashboard.js") and get)
     {
         return sendSimple(fd, 200, "text/javascript; charset=utf-8", page_js, "");
+    }
+    if (std.mem.eql(u8, path, "/dashboard.css") and get)
+    {
+        return sendSimple(fd, 200, "text/css; charset=utf-8", page_css, "");
     }
     if (std.mem.eql(u8, path, "/search.js") and get)
     {
@@ -3174,7 +3179,8 @@ const ShareRequest = struct {
     /// A .gguf (the first part, if split), or empty for a safetensors checkpoint folder.
     file: []const u8 = "",
     nodes: []const []const u8 = &.{},
-    /// "hf": every node fetches its own pieces; "dashboard": the dashboard sends them from its whole copy.
+    /// "hf": every node fetches its own pieces; "dashboard": the dashboard sends them from its whole copy;
+    /// "auto": the dashboard's copy if it has one.
     source: []const u8 = "hf",
 };
 
@@ -3203,6 +3209,9 @@ const ShareRun = struct {
     units: []share.Unit = &.{},
     busy: bool = true,
     failed: bool = false,
+    /// Bytes every machine has so far, and will need.
+    done: std.atomic.Value(u64) = .init(0),
+    total: std.atomic.Value(u64) = .init(0),
     message: std.ArrayList(u8) = .empty,
 
     fn say(self: *ShareRun, comptime fmt: []const u8, args: anytype) void
@@ -3233,9 +3242,9 @@ fn startShare(a: std.mem.Allocator, fd: sock.Fd, body: []const u8) !void
     {
         return apiError(fd, 400, "The file is a .gguf in the repository, or empty for a safetensors checkpoint.");
     }
-    if (!std.mem.eql(u8, req.source, "hf") and !std.mem.eql(u8, req.source, "dashboard"))
+    if (!std.mem.eql(u8, req.source, "hf") and !std.mem.eql(u8, req.source, "dashboard") and !std.mem.eql(u8, req.source, "auto"))
     {
-        return apiError(fd, 400, "The source is hf or dashboard.");
+        return apiError(fd, 400, "The source is hf, dashboard or auto.");
     }
     if (req.nodes.len == 0 or req.nodes.len > 63)
     {
@@ -3469,6 +3478,12 @@ fn shareSteps(run: *ShareRun, revision: []const u8, file: []const u8) !void
         return error.BadName;
     }
     const local_whole = proc.modelSize(a, models, run.model) != null and !proc.hasShare(a, models, run.model);
+    if (std.mem.eql(u8, run.source, "auto"))
+    {
+        state.lock();
+        run.source = if (local_whole) "dashboard" else "hf";
+        state.unlock();
+    }
     if (std.mem.eql(u8, run.source, "dashboard") and !local_whole)
     {
         run.say("the dashboard has no whole, indexed copy of {s} to send from", .{run.model});
@@ -3889,6 +3904,8 @@ fn waitPhase(run: *ShareRun, want: share_node.Phase, doing: []const u8) !void
         if (done != shown)
         {
             shown = done;
+            run.done.store(done, .monotonic);
+            run.total.store(total, .monotonic);
             run.say("{s} {s}: {d:.2} of {d:.2} GB", .{ doing, run.model, @as(f64, @floatFromInt(done)) / 1e9, @as(f64, @floatFromInt(total)) / 1e9 });
         }
     }
@@ -4302,7 +4319,9 @@ fn shareJson(a: std.mem.Allocator, out: *std.ArrayList(u8)) !void
     const run = share_run orelse return out.appendSlice(a, "null");
     try out.appendSlice(a, "{\"model\":");
     try proc.jsonString(a, out, run.model);
-    try out.print(a, ",\"busy\":{},\"failed\":{},\"source\":\"{s}\",\"message\":", .{ run.busy, run.failed, run.source });
+    try out.print(a, ",\"busy\":{},\"failed\":{},\"source\":\"{s}\",\"done\":{d},\"total\":{d},\"repo\":", .{ run.busy, run.failed, run.source, run.done.load(.monotonic), run.total.load(.monotonic) });
+    try proc.jsonString(a, out, run.repo);
+    try out.appendSlice(a, ",\"message\":");
     try proc.jsonString(a, out, run.message.items);
     try out.appendSlice(a, ",\"nodes\":[");
     for (run.nodes, 0..) |n, i|

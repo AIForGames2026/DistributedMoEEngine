@@ -516,6 +516,24 @@ fn phimoeConfig(h: gguf.Header) anyerror!Config
     return cfg;
 }
 
+/// Grok-2 (TASK-60): Grok-1's parts plus a dense block, two more caps and scores that grow with position.
+/// It follows SGLang, so the file's YaRN keys, which llama.cpp's converter adds, are not read.
+fn grok2Config(h: gguf.Header, cfg: *Config) !void
+{
+    var g: Keys = .init(h);
+    cfg.name = "Grok-2";
+    cfg.expert_gelu = .tanh;
+    cfg.dense_beside = std.math.sqrt1_2;
+    cfg.dense_ff = try g.int("feed_forward_length");
+    cfg.attn_temp_after = g.opt("attention.temperature_length") orelse 0;
+    cfg.router_softcap = g.float("router_logit_softcapping", 0);
+    cfg.logit_softcap = g.float("final_logit_softcapping", 0);
+    if (cfg.attn_softcap == 0 or cfg.attn_temp_after == 1)
+    {
+        return error.Unsupported;
+    }
+}
+
 /// Grok-1 (TASK-49): multipliers on the embeddings and logits, its own score scale capped by a
 /// tanh, norms after attention and the MoE block, and GELU experts weighed by top-k probabilities.
 fn grokConfig(h: gguf.Header) anyerror!Config
@@ -525,13 +543,16 @@ fn grokConfig(h: gguf.Header) anyerror!Config
     cfg.qk_norm = .none;
     cfg.route_norm = false;
     cfg.post_norms = true;
-    cfg.expert_gelu = true;
+    cfg.expert_gelu = .exact;
     cfg.embed_scale = g.float("embedding_scale", 1);
     cfg.logit_scale = g.float("logit_scale", 1);
     cfg.attn_scale = g.float("attention.output_scale", 0);
     cfg.attn_softcap = g.float("attn_logit_softcapping", 0);
-    // Grok-2's YaRN and dense blocks are not handled.
-    if (h.get(g.key("rope.scaling.type")) != null or h.tensor("blk.0.ffn_up.weight") != null)
+    if (h.tensor("blk.0.ffn_up.weight") != null)
+    {
+        try grok2Config(h, &cfg);
+    }
+    else if (h.get(g.key("rope.scaling.type")) != null)
     {
         return error.Unsupported;
     }

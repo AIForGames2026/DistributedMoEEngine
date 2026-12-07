@@ -681,6 +681,11 @@ pub fn mlp(e: Expert, limit: f32, x: []const f32, n: usize, g: []f32, u: []f32, 
 {
     const f = e.up.rows;
     const d = e.down.rows;
+    if (e.gelu and geluOnGpu(e, x, n, y))
+    {
+        addTo(out[0 .. n * d], y[0 .. n * d]);
+        return;
+    }
     if (e.ungated())
     {
         // Nemotron-H's dense blocks and shared experts (TASK-50): up, squared ReLU, down.
@@ -698,16 +703,58 @@ pub fn mlp(e: Expert, limit: f32, x: []const f32, n: usize, g: []f32, u: []f32, 
             e.gate.matmul(x, n, g, scratch);
             e.up.matmul(x, n, u, scratch);
         }
-        for (g[0 .. n * f], u[0 .. n * f]) |*a, b|
+        if (e.gelu)
         {
-            a.* = swiglu(a.*, b, limit);
+            const Gate = struct {
+                g: []f32,
+                u: []const f32,
+                fn run(self: @This(), first: usize, end: usize) void
+                {
+                    for (self.g[first..end], self.u[first..end]) |*a, b|
+                    {
+                        a.* = olmoe.gelu(a.*) * b;
+                    }
+                }
+            };
+            pool.parallelFor(olmoe.cpuThreads(), n * f, Gate{ .g = g, .u = u }, Gate.run);
+        }
+        else
+        {
+            for (g[0 .. n * f], u[0 .. n * f]) |*a, b|
+            {
+                a.* = swiglu(a.*, b, limit);
+            }
         }
     }
     e.down.matmul(g, n, y, scratch);
-    for (out[0 .. n * d], y[0 .. n * d]) |*o, v|
+    addTo(out[0 .. n * d], y[0 .. n * d]);
+}
+
+fn addTo(out: []f32, y: []const f32) void
+{
+    for (out, y) |*o, v|
     {
         o.* += v;
     }
+}
+
+/// Grok-2's dense block (TASK-60) as one expert that every token calls, in one GPU call.
+fn geluOnGpu(e: Expert, x: []const f32, n: usize, y: []f32) bool
+{
+    const run = olmoe.gpu_experts orelse return false;
+    const most = 2048;
+    if (n > most)
+    {
+        return false;
+    }
+    var rows: [most]u32 = undefined;
+    for (rows[0..n], 0..) |*r, i|
+    {
+        r.* = @intCast(i);
+    }
+    const ones: [most]f32 = @splat(1);
+    const first = [_]u32{ 0, @intCast(n) };
+    return run(.{ .experts = &.{e}, .first = &first, .src = rows[0..n], .inv = rows[0..n], .w = ones[0..n], .x = x[0 .. n * e.up.cols], .n = n, .k = 1, .y = y[0 .. n * e.down.rows] });
 }
 
 /// Buffers for one step, sized for `n` tokens.

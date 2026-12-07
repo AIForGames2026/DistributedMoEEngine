@@ -1,0 +1,6 @@
+positions 0 to 255: 0 of 16384 token-layers choose differently
+positions 256 to 511: 0 of 16384 token-layers choose differently
+positions 512 to 767: 0 of 16384 token-layers choose differently
+positions 768 to 1024: 0 of 16448 token-layers choose differently
+positions 1025 to 1199: 0 of 11200 token-layers choose differently
+last 64 logits: largest difference 3.41e-04, median position 1.60e-04; top-1 same 64 of 64

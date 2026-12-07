@@ -1,0 +1,17 @@
+load: non-expert weights and 512 of 512 experts held, 88.92 GB in 18.20 s, expert CRC32C OK
+gpu: NVIDIA GB10 (compute 12.1), weights used in place (shared memory) (88.92 GB in 7.45 s)
+local: prompt 0 (5 tokens, 697 ms): logits max err 5.25e-4 (last 5 positions), top-1 5/5, hidden max err 4.69e-2, experts chosen 640/640 same (100.000%), QSA blocks 0/0 same (100.000%) ok
+local: prompt 1 (18 tokens, 1488 ms): logits max err 1.90e-4 (last 18 positions), top-1 18/18, hidden max err 5.37e-2, experts chosen 2304/2304 same (100.000%), QSA blocks 0/0 same (100.000%) ok
+local: prompt 2 (15 tokens, 1354 ms): logits max err 2.95e-4 (last 15 positions), top-1 15/15, hidden max err 5.08e-2, experts chosen 1920/1920 same (100.000%), QSA blocks 0/0 same (100.000%) ok
+local: PASS: Grok-2 logits within 1e-2 of the PyTorch reference (worst 5.25e-4), every top-1 token identical
+local: generate prompt 0: 32 tokens in 10.78 s (3.0 tokens/s, prompt included)
+local:   tokens: 8262 480 40619 458 396 6290 423 7497 480 3370 73757 417 66815 2694 417 5402 281 160 177 179 249 3594 417 1719 4086 458 12599 510 396 27960 8087 15628
+local:   same as transformers' generate(): 32/32 tokens, logits max err 2.51e-3 at step 16 ok
+local: generate prompt 1: 32 tokens in 11.57 s (2.8 tokens/s, prompt included)
+local:   tokens: 11297 57446 3010 173 177 169 831 11297 57446 3010 173 178 1000 2899 2169 693 57446 168 177 176 1143 2 4952 543 23744 174 60760 2409 11999 49161 832 1174
+local:   same as transformers' generate(): 32/32 tokens, logits max err 3.17e-4 at step 30 ok
+local: generate prompt 2: 32 tokens in 11.93 s (2.7 tokens/s, prompt included)
+local:   tokens: 485 396 18021 2424 781 7509 458 7125 174 2662 172 396 18021 2424 423 396 21255 172 790 52616 16860 422 11784 172 458 2853 37879 174 742 581 897 172
+local:   same as transformers' generate(): 32/32 tokens, logits max err 5.82e-3 at step 31 ok
+local: PASS: generated tokens match transformers' generate(), logits within 1e-2 where held to it
+local: heap: 493 allocations, 493 frees, peak 260.2 MB, 0 bytes still allocated at exit (balanced)

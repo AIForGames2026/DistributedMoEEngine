@@ -1,0 +1,9 @@
+tiny-local: exit 0, local: PASS: Grok-2 logits within 1e-2 of the PyTorch reference (worst 9.98e-7), every top-1 token identical local: PASS: generated tokens match transformers' generate(), logits within 1e-2 where held to it 
+tiny-gpu: exit 0, local: PASS: Grok-2 logits within 1e-2 of the PyTorch reference (worst 1.10e-6), every top-1 token identical local: PASS: generated tokens match transformers' generate(), logits within 1e-2 where held to it 
+tiny-ahead: exit 0, local: PASS: Grok-2 logits within 1e-2 of the PyTorch reference (worst 1.10e-6), every top-1 token identical local: PASS: generated tokens match transformers' generate(), logits within 1e-2 where held to it 
+tiny-shm3-gpu: exit 0, shm: PASS: Grok-2 logits within 1e-2 of the PyTorch reference (worst 1.10e-6), every top-1 token identical shm: PASS: generated tokens match transformers' generate(), logits within 1e-2 where held to it 
+real-local-gpu: exit 0, local: PASS: Grok-2 logits within 1e-2 of the PyTorch reference (worst 5.25e-4), every top-1 token identical local: PASS: generated tokens match transformers' generate(), logits within 1e-2 where held to it 
+real-shm3-gpu: exit 0, shm: PASS: Grok-2 logits within 1e-2 of the PyTorch reference (worst 5.25e-4), every top-1 token identical shm: PASS: generated tokens match transformers' generate(), logits within 1e-2 where held to it 
+real-local-cpu: exit 0, local: PASS: Grok-2 logits within 1e-2 of the PyTorch reference (worst 5.09e-4), every top-1 token identical local: PASS: generated tokens match transformers' generate(), logits within 1e-2 where held to it 
+long-gpu: exit 0, local: PASS: Grok-2 logits within 1e-2 of the PyTorch reference (worst 0.00e0), every top-1 token identical local: PASS: generated tokens match transformers' generate(), logits within 1e-2 where held to it 
+CHECK_DONE

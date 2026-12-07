@@ -13,7 +13,7 @@ pub const tolerance_vs_cpu = 1e-4;
 pub const slack = 5;
 
 /// The kernels a model's parts must reach; matmuls always. `any` is attention for any head size (TASK-54).
-const Need = struct { attention: bool = false, qsa: bool = false, delta_rule: bool = false, experts: bool = true, any: bool = false, mla: bool = false, dsa: bool = false, kda: bool = false, mamba: bool = false, oai: bool = false };
+const Need = struct { attention: bool = false, qsa: bool = false, delta_rule: bool = false, experts: bool = true, any: bool = false, mla: bool = false, dsa: bool = false, kda: bool = false, mamba: bool = false, oai: bool = false, gelu: bool = false };
 
 /// The GPU-shaped models (tools/ref/ref_hf.py --tiny --gpu), whose heads fit the tuned attention
 /// kernels, then every family's tiny model, whose attention takes the kernels for any head size.
@@ -46,6 +46,7 @@ const models = .{
     .{ "dbrx_conv", Need{ .any = true } },
     .{ "phimoe_conv", Need{ .any = true } },
     .{ "grok-1_conv", Need{ .experts = false, .any = true } },
+    .{ "grok-2_conv", Need{ .any = true, .gelu = true } },
     .{ "arctic_conv", Need{ .any = true } },
     .{ "deepseek_v2_conv", Need{ .mla = true } },
     .{ "deepseek_v32_conv", Need{ .mla = true, .dsa = true } },
@@ -143,11 +144,12 @@ fn checkModel(comptime stem: []const u8, need: Need) !void
     const ran = gpu.ran;
     const second = try model.run(gpa, a);
 
-    std.debug.print("parts-gpu: {s}: kernels ran {d} matmuls, {d} fused, {d} expert groups, {d} attention, {d} QSA, {d} delta rule, {d} any-size attention, {d} MLA ({d} choosing), {d} KDA, {d} Mamba-2, {d} biased expert groups\n", .{ stem, ran.matmul, ran.matmuls, ran.experts, ran.attention, ran.qsa, ran.delta_rule, ran.attention_any, ran.mla, ran.dsa, ran.kda, ran.mamba, ran.experts_oai });
+    std.debug.print("parts-gpu: {s}: kernels ran {d} matmuls, {d} fused, {d} expert groups, {d} attention, {d} QSA, {d} delta rule, {d} any-size attention, {d} MLA ({d} choosing), {d} KDA, {d} Mamba-2, {d} biased and {d} GELU expert groups\n", .{ stem, ran.matmul, ran.matmuls, ran.experts, ran.attention, ran.qsa, ran.delta_rule, ran.attention_any, ran.mla, ran.dsa, ran.kda, ran.mamba, ran.experts_oai, ran.experts_gelu });
     const missing = (ran.matmul + ran.matmuls == 0) or (need.experts and ran.experts == 0) or (need.attention and ran.attention == 0) or
         (need.qsa and ran.qsa == 0) or (need.delta_rule and ran.delta_rule == 0) or
         (need.any and ran.attention_any == 0) or (need.mla and ran.mla == 0) or (need.dsa and ran.dsa == 0) or
-        (need.kda and ran.kda == 0) or (need.mamba and ran.mamba == 0) or (need.oai and ran.experts_oai == 0);
+        (need.kda and ran.kda == 0) or (need.mamba and ran.mamba == 0) or (need.oai and ran.experts_oai == 0) or
+        (need.gelu and ran.experts_gelu == 0);
     if (missing)
     {
         std.debug.print("parts-gpu: {s}: a part that has a kernel ran on the CPU\n", .{stem});

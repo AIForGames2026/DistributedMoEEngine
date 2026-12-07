@@ -1,0 +1,82 @@
+load: non-expert weights and 512 of 512 experts held, 88.92 GB in 18.22 s, expert CRC32C OK
+gpu: NVIDIA GB10 (compute 12.1), weights used in place (shared memory) (88.92 GB in 6.30 s)
+local: prompt 0, layer 0: hidden max err 4.27e-2, largest value 2.05e2
+FLIP 0 0 92
+local: prompt 0, layer 0: 1 expert choices differ, first at token 92, smallest own gap there -6.80e-34
+local: prompt 0, layer 1: hidden max err 4.27e-2, largest value 1.59e2
+local: prompt 0, layer 2: hidden max err 4.27e-2, largest value 1.58e2
+local: prompt 0, layer 3: hidden max err 4.27e-2, largest value 2.25e2
+local: prompt 0, layer 4: hidden max err 4.26e-2, largest value 2.96e2
+local: prompt 0, layer 5: hidden max err 4.26e-2, largest value 2.63e2
+local: prompt 0, layer 6: hidden max err 4.27e-2, largest value 3.32e2
+local: prompt 0, layer 7: hidden max err 7.97e-2, largest value 5.03e3
+local: prompt 0, layer 8: hidden max err 4.09e-2, largest value 1.07e4
+local: prompt 0, layer 9: hidden max err 9.36e-2, largest value 1.28e4
+local: prompt 0, layer 10: hidden max err 8.44e-2, largest value 1.75e4
+local: prompt 0, layer 11: hidden max err 3.63e-2, largest value 2.15e4
+local: prompt 0, layer 12: hidden max err 5.24e-2, largest value 2.22e4
+local: prompt 0, layer 13: hidden max err 4.39e-2, largest value 2.22e4
+local: prompt 0, layer 14: hidden max err 6.49e-2, largest value 2.23e4
+local: prompt 0, layer 15: hidden max err 5.46e-2, largest value 2.23e4
+local: prompt 0, layer 16: hidden max err 5.67e-2, largest value 2.23e4
+local: prompt 0, layer 17: hidden max err 4.11e-2, largest value 2.23e4
+local: prompt 0, layer 18: hidden max err 4.67e-2, largest value 2.23e4
+local: prompt 0, layer 19: hidden max err 3.82e-2, largest value 2.23e4
+local: prompt 0, layer 20: hidden max err 3.82e-2, largest value 2.23e4
+local: prompt 0, layer 21: hidden max err 3.70e-2, largest value 2.23e4
+local: prompt 0, layer 22: hidden max err 3.52e-2, largest value 2.23e4
+local: prompt 0, layer 23: hidden max err 5.47e-2, largest value 2.23e4
+local: prompt 0, layer 24: hidden max err 6.80e-2, largest value 2.23e4
+local: prompt 0, layer 25: hidden max err 6.64e-2, largest value 2.23e4
+local: prompt 0, layer 26: hidden max err 4.72e-2, largest value 2.23e4
+local: prompt 0, layer 27: hidden max err 1.17e0, largest value 2.23e4
+FLIP 0 27 63
+local: prompt 0, layer 27: 1 expert choices differ, first at token 63, smallest own gap there 0.00e0
+local: prompt 0, layer 28: hidden max err 1.72e0, largest value 2.24e4
+local: prompt 0, layer 29: hidden max err 1.67e0, largest value 2.24e4
+local: prompt 0, layer 30: hidden max err 1.40e0, largest value 2.24e4
+local: prompt 0, layer 31: hidden max err 2.09e0, largest value 2.24e4
+local: prompt 0, layer 32: hidden max err 1.03e1, largest value 2.24e4
+FLIP 0 32 67
+local: prompt 0, layer 32: 1 expert choices differ, first at token 67, smallest own gap there 0.00e0
+local: prompt 0, layer 33: hidden max err 1.34e1, largest value 2.24e4
+local: prompt 0, layer 34: hidden max err 3.93e0, largest value 2.24e4
+local: prompt 0, layer 35: hidden max err 5.17e0, largest value 2.24e4
+local: prompt 0, layer 36: hidden max err 6.70e0, largest value 2.25e4
+local: prompt 0, layer 37: hidden max err 6.78e0, largest value 2.25e4
+local: prompt 0, layer 38: hidden max err 7.99e0, largest value 2.25e4
+local: prompt 0, layer 39: hidden max err 9.84e0, largest value 2.26e4
+local: prompt 0, layer 40: hidden max err 9.33e0, largest value 2.27e4
+local: prompt 0, layer 41: hidden max err 8.33e0, largest value 2.27e4
+local: prompt 0, layer 42: hidden max err 1.04e1, largest value 2.29e4
+local: prompt 0, layer 43: hidden max err 7.65e0, largest value 2.32e4
+FLIP 0 43 93
+FLIP 0 43 108
+local: prompt 0, layer 43: 2 expert choices differ, first at token 93, smallest own gap there 3.60e-43
+local: prompt 0, layer 44: hidden max err 6.69e0, largest value 2.40e4
+local: prompt 0, layer 45: hidden max err 7.06e0, largest value 2.43e4
+local: prompt 0, layer 46: hidden max err 6.58e0, largest value 2.45e4
+FLIP 0 46 93
+local: prompt 0, layer 46: 1 expert choices differ, first at token 93, smallest own gap there 3.60e-43
+local: prompt 0, layer 47: hidden max err 6.73e0, largest value 2.48e4
+local: prompt 0, layer 48: hidden max err 9.72e0, largest value 2.50e4
+local: prompt 0, layer 49: hidden max err 1.14e1, largest value 2.52e4
+local: prompt 0, layer 50: hidden max err 1.00e1, largest value 2.53e4
+local: prompt 0, layer 51: hidden max err 9.51e0, largest value 2.54e4
+local: prompt 0, layer 52: hidden max err 7.61e0, largest value 2.55e4
+local: prompt 0, layer 53: hidden max err 9.96e0, largest value 2.56e4
+local: prompt 0, layer 54: hidden max err 1.18e1, largest value 2.57e4
+local: prompt 0, layer 55: hidden max err 1.66e1, largest value 2.60e4
+local: prompt 0, layer 56: hidden max err 1.69e1, largest value 2.61e4
+local: prompt 0, layer 57: hidden max err 1.53e1, largest value 2.62e4
+FLIP 0 57 94
+local: prompt 0, layer 57: 1 expert choices differ, first at token 94, smallest own gap there 2.12e-37
+local: prompt 0, layer 58: hidden max err 1.54e1, largest value 2.63e4
+local: prompt 0, layer 59: hidden max err 1.37e1, largest value 2.65e4
+local: prompt 0, layer 60: hidden max err 1.84e1, largest value 2.61e4
+local: prompt 0, layer 61: hidden max err 1.22e1, largest value 2.45e4
+local: prompt 0, layer 62: hidden max err 1.71e1, largest value 1.62e4
+local: prompt 0 (128 tokens, 5838 ms): logits max err 2.48e0 (last 128 positions), top-1 128/128, hidden max err 1.84e1, experts chosen 16377/16384 same (99.957%), QSA blocks 0/0 same (100.000%) FAIL
+local: FAIL: a short prompt's logits differ by up to 2.48e0 (target 1e-2) or a QSA block differs, a top-1 token differs, or a long prompt shares too few choices
+local: heap: 77 allocations, 77 frees, peak 846.1 MB, 0 bytes still allocated at exit (balanced)
+error: ForwardMismatch

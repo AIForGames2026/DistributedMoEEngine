@@ -199,14 +199,15 @@ __device__ __forceinline__ void ga_scores(const float *__restrict__ q, const uns
     }
 }
 
-// One query row's scores to probabilities times GA_UP, in place. A head's sink joins its softmax
-// with no value, and a window hides all but the last positions.
+// One query row's scores to probabilities times GA_UP, in place. A head's sink joins its softmax with no
+// value, a window hides all but the last positions, and scores grow past position `temp_after` (Grok-2).
 extern "C" __global__ void __launch_bounds__(256) tf_ga_softmax(float *__restrict__ s, const float *__restrict__ sinks, int n,
                                                                 int pos0, int heads, int kv_heads, int stride, float scale,
                                                                 float cap, int window, const int *__restrict__ sel, int top,
-                                                                int pool)
+                                                                int pool, int temp_after)
 {
     const int j = blockIdx.x, h = blockIdx.y, group = heads / kv_heads, t = j / group;
+    const float temp = temp_after > 0 && pos0 + t > temp_after ? log2f((float)(pos0 + t)) / log2f((float)temp_after) : 1.0f;
     GaRows rows;
     rows.sel = sel;
     rows.top = top;
@@ -225,7 +226,7 @@ extern "C" __global__ void __launch_bounds__(256) tf_ga_softmax(float *__restric
             continue;
         }
         float v = row[i] * scale;
-        v = cap != 0.0f ? cap * tanhf(v / cap) : v;
+        v = cap != 0.0f ? cap * tanhf(v / cap) * temp : v;
         row[i] = v;
         mx = fmaxf(mx, v);
     }

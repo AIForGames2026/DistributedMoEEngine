@@ -1,0 +1,79 @@
+layer 0: 12 s, largest |h| 204.6
+layer 1: 12 s, largest |h| 158.9
+layer 2: 12 s, largest |h| 159.3
+layer 3: 12 s, largest |h| 225.3
+layer 4: 12 s, largest |h| 295.9
+layer 5: 12 s, largest |h| 299.1
+layer 6: 12 s, largest |h| 362.6
+layer 7: 12 s, largest |h| 5298.7
+layer 8: 12 s, largest |h| 10830.5
+layer 9: 12 s, largest |h| 12914.6
+layer 10: 12 s, largest |h| 17518.9
+layer 11: 12 s, largest |h| 21492.4
+layer 12: 12 s, largest |h| 22162.7
+layer 13: 12 s, largest |h| 22209.2
+layer 14: 12 s, largest |h| 22254.3
+layer 15: 12 s, largest |h| 22271.0
+layer 16: 12 s, largest |h| 22270.7
+layer 17: 12 s, largest |h| 22269.7
+layer 18: 12 s, largest |h| 22288.4
+layer 19: 12 s, largest |h| 22290.3
+layer 20: 12 s, largest |h| 22303.6
+layer 21: 12 s, largest |h| 22305.5
+layer 22: 12 s, largest |h| 22308.3
+layer 23: 12 s, largest |h| 22314.8
+layer 24: 12 s, largest |h| 22327.2
+layer 25: 12 s, largest |h| 22329.5
+layer 26: 12 s, largest |h| 22347.9
+layer 27: 12 s, largest |h| 22349.5
+layer 28: 12 s, largest |h| 22352.5
+layer 29: 12 s, largest |h| 22353.0
+layer 30: 12 s, largest |h| 22358.1
+layer 31: 12 s, largest |h| 22371.6
+layer 32: 12 s, largest |h| 22378.0
+layer 33: 12 s, largest |h| 22388.2
+layer 34: 12 s, largest |h| 22414.7
+layer 35: 12 s, largest |h| 22442.4
+layer 36: 12 s, largest |h| 22478.1
+layer 37: 12 s, largest |h| 22530.9
+layer 38: 12 s, largest |h| 22541.2
+layer 39: 12 s, largest |h| 22611.7
+layer 40: 12 s, largest |h| 22668.4
+layer 41: 12 s, largest |h| 22745.4
+layer 42: 12 s, largest |h| 22883.3
+layer 43: 12 s, largest |h| 23186.9
+layer 44: 12 s, largest |h| 24042.6
+layer 45: 12 s, largest |h| 24291.0
+layer 46: 12 s, largest |h| 24540.1
+layer 47: 12 s, largest |h| 24789.6
+layer 48: 12 s, largest |h| 24967.9
+layer 49: 12 s, largest |h| 25195.9
+layer 50: 12 s, largest |h| 25286.7
+layer 51: 12 s, largest |h| 25425.7
+layer 52: 12 s, largest |h| 25501.7
+layer 53: 12 s, largest |h| 25594.7
+layer 54: 12 s, largest |h| 25714.9
+layer 55: 12 s, largest |h| 25982.6
+layer 56: 12 s, largest |h| 26072.1
+layer 57: 12 s, largest |h| 26213.8
+layer 58: 12 s, largest |h| 26287.9
+layer 59: 12 s, largest |h| 26472.9
+layer 60: 12 s, largest |h| 26137.8
+layer 61: 12 s, largest |h| 24538.9
+layer 62: 12 s, largest |h| 16430.9
+layer 63: 12 s, largest |h| 7242.7
+prompt 0: 5 tokens, 32 of 32 generated tokens are the argmax
+prompt 1: 18 tokens, 32 of 32 generated tokens are the argmax
+prompt 2: 15 tokens, 32 of 32 generated tokens are the argmax
+prompt 3: 1200 tokens, 32 of 32 generated tokens are the argmax
+sequence 0: 37 tokens, mean loss 0.8270, past position 512 nan
+sequence 1: 50 tokens, mean loss 0.6669, past position 512 nan
+sequence 2: 47 tokens, mean loss 1.6406, past position 512 nan
+sequence 3: 1232 tokens, mean loss 0.6229, past position 512 0.6527
+sequence 4 (YaRN): 37 tokens, mean loss 0.8197, past position 512 nan
+sequence 5 (YaRN): 50 tokens, mean loss 0.6660, past position 512 nan
+sequence 6 (YaRN): 47 tokens, mean loss 1.6416, past position 512 nan
+sequence 7 (YaRN): 1232 tokens, mean loss 0.6606, past position 512 0.7205
+smallest gap between the k-th and (k+1)-th router choice: 2.98e-08; generated tokens that differ: 0
+wrote models/t60/grok2_golden.tfref
+GOLDEN_EXIT=0

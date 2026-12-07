@@ -104,6 +104,11 @@ int tf_gpu_experts_oai(tf_gpu *g, int groups, const uint64_t *gate, const uint64
                        const uint64_t *bias, const int *first, const int *src, const int *inv, const float *w, const float *x,
                        int n, int k, int d, int f, float *y, int fmt, int fmt_down, float limit);
 
+/* tf_gpu_experts with GELU (TASK-60), the exact one or (approx) its tanh approximation. */
+int tf_gpu_experts_gelu(tf_gpu *g, int groups, const uint64_t *gate, const uint64_t *up, const uint64_t *down,
+                        const int *first, const int *src, const int *inv, const float *w, const float *x, int n, int k,
+                        int d, int f, float *y, int fmt, int fmt_down, int approx);
+
 /* A matrix for the calls below: its device address, weight format and shape. */
 typedef struct tf_gpu_mat {
     uint64_t dev;
@@ -111,10 +116,11 @@ typedef struct tf_gpu_mat {
 } tf_gpu_mat;
 
 /* tf_gpu_attention for any head size that is a multiple of 4 (TASK-54), with optional sinks, window
- * and cap on scores. The device keeps a copy of the sinks, so they must not change. */
+ * and cap on scores. Past position temp_after (0 for none), capped scores grow with the log of the
+ * query's position (TASK-60). The device keeps a copy of the sinks, so they must not change. */
 int tf_gpu_attention_any(tf_gpu *g, const float *q, int n, int pos0, int heads, int kv_heads, int kvd, float scale,
                          const uint64_t *tiles_k, const uint64_t *tiles_v, int tiles, float *out, int fmt, int hd,
-                         const float *sinks, int window, float cap);
+                         const float *sinks, int window, float cap, int temp_after);
 
 /* One MLA layer's attention (TASK-54) for n tokens from pos0. With ih above 0, DSA first chooses
  * each token's positions. */

@@ -1,0 +1,80 @@
+parts-gpu: qwen3_moe_gpu: kernels ran 24 matmuls, 12 fused, 12 expert groups, 12 attention, 0 QSA, 0 delta rule, 0 
+parts-gpu: qwen3_moe_gpu: against the CPU 9.54e-7, two GPU runs 0.00e0
+parts-gpu: qwen3_5_moe_gpu: kernels ran 66 matmuls, 48 fused, 24 expert groups, 6 attention, 0 QSA, 18 delta rule, 0 
+parts-gpu: qwen3_5_moe_gpu: against the CPU 6.23e-7, two GPU runs 0.00e0
+parts-gpu: qwen4_exp_gpu: kernels ran 144 matmuls, 48 fused, 24 expert groups, 1 attention, 5 QSA, 18 delta rule, 0 
+parts-gpu: qwen4_exp_gpu: against the CPU 2.98e-7, two GPU runs 0.00e0
+parts-gpu: qwen3_next_gpu: kernels ran 102 matmuls, 30 fused, 24 expert groups, 6 attention, 0 QSA, 18 delta rule, 0 
+parts-gpu: qwen3_next_gpu: against the CPU 6.35e-7, two GPU runs 0.00e0
+parts-gpu: llama4_gpu: kernels ran 60 matmuls, 48 fused, 12 expert groups, 24 attention, 0 QSA, 0 delta rule, 0 
+parts-gpu: llama4_gpu: against the CPU 5.66e-7, two GPU runs 0.00e0
+parts-gpu: glm5_next_gpu: kernels ran 108 matmuls, 30 fused, 12 expert groups, 0 attention, 0 QSA, 0 delta rule, 0 
+parts-gpu: glm5_next_gpu: against the CPU 4.17e-7, two GPU runs 0.00e0
+parts-gpu: olmoe_conv: kernels ran 24 matmuls, 12 fused, 12 expert groups, 0 attention, 0 QSA, 0 delta rule, 12 
+parts-gpu: olmoe_conv: against the CPU 5.96e-7, two GPU runs 0.00e0
+parts-gpu: qwen2_moe_conv: kernels ran 36 matmuls, 24 fused, 12 expert groups, 0 attention, 0 QSA, 0 delta rule, 12 
+parts-gpu: qwen2_moe_conv: against the CPU 5.33e-7, two GPU runs 0.00e0
+parts-gpu: qwen3_moe_conv: kernels ran 24 matmuls, 12 fused, 12 expert groups, 0 attention, 0 QSA, 0 delta rule, 12 
+parts-gpu: qwen3_moe_conv: against the CPU 1.44e-6, two GPU runs 0.00e0
+parts-gpu: mixtral_conv: kernels ran 24 matmuls, 12 fused, 12 expert groups, 0 attention, 0 QSA, 0 delta rule, 12 
+parts-gpu: mixtral_conv: against the CPU 3.48e-7, two GPU runs 0.00e0
+parts-gpu: deepseek_v3_conv: kernels ran 66 matmuls, 18 fused, 12 expert groups, 0 attention, 0 QSA, 0 delta rule, 0 
+parts-gpu: deepseek_v3_conv: against the CPU 4.31e-7, two GPU runs 0.00e0
+parts-gpu: gpt_oss_conv: kernels ran 33 matmuls, 18 fused, 18 expert groups, 0 attention, 0 QSA, 0 delta rule, 18 
+parts-gpu: gpt_oss_conv: against the CPU 6.89e-7, two GPU runs 0.00e0
+parts-gpu: qwen3_5_moe_conv: kernels ran 66 matmuls, 48 fused, 24 expert groups, 0 attention, 0 QSA, 0 delta rule, 6 
+parts-gpu: qwen3_5_moe_conv: against the CPU 9.54e-7, two GPU runs 0.00e0
+parts-gpu: qwen4_exp_conv: kernels ran 144 matmuls, 48 fused, 24 expert groups, 0 attention, 0 QSA, 0 delta rule, 1 
+parts-gpu: qwen4_exp_conv: against the CPU 6.77e-7, two GPU runs 0.00e0
+parts-gpu: glm5_next_conv: kernels ran 204 matmuls, 54 fused, 12 expert groups, 0 attention, 0 QSA, 0 delta rule, 0 
+parts-gpu: glm5_next_conv: against the CPU 5.53e-7, two GPU runs 0.00e0
+parts-gpu: dots1_conv: kernels ran 33 matmuls, 24 fused, 6 expert groups, 0 attention, 0 QSA, 0 delta rule, 12 
+parts-gpu: dots1_conv: against the CPU 4.53e-7, two GPU runs 0.00e0
+parts-gpu: glm4_moe_conv: kernels ran 48 matmuls, 36 fused, 12 expert groups, 0 attention, 0 QSA, 0 delta rule, 18 
+parts-gpu: glm4_moe_conv: against the CPU 5.19e-7, two GPU runs 0.00e0
+parts-gpu: glm4_moe_47_conv: kernels ran 48 matmuls, 36 fused, 12 expert groups, 0 attention, 0 QSA, 0 delta rule, 18 
+parts-gpu: glm4_moe_47_conv: against the CPU 5.82e-7, two GPU runs 0.00e0
+parts-gpu: qwen3_next_conv: kernels ran 102 matmuls, 30 fused, 24 expert groups, 0 attention, 0 QSA, 0 delta rule, 6 
+parts-gpu: qwen3_next_conv: against the CPU 7.76e-7, two GPU runs 0.00e0
+parts-gpu: minimax_m2_conv: kernels ran 24 matmuls, 12 fused, 12 expert groups, 0 attention, 0 QSA, 0 delta rule, 12 
+parts-gpu: minimax_m2_conv: against the CPU 2.91e-7, two GPU runs 0.00e0
+parts-gpu: hunyuan_v1_moe_conv: kernels ran 36 matmuls, 24 fused, 12 expert groups, 12 attention, 0 QSA, 0 delta rule, 
+parts-gpu: hunyuan_v1_moe_conv: against the CPU 4.69e-7, two GPU runs 0.00e0
+parts-gpu: ernie4_5_moe_conv: kernels ran 33 matmuls, 24 fused, 6 expert groups, 0 attention, 0 QSA, 0 delta rule, 12 
+parts-gpu: ernie4_5_moe_conv: against the CPU 5.48e-7, two GPU runs 0.00e0
+parts-gpu: mistral4_conv: kernels ran 84 matmuls, 18 fused, 12 expert groups, 0 attention, 0 QSA, 0 delta rule, 0 
+parts-gpu: mistral4_conv: against the CPU 6.15e-7, two GPU runs 0.00e0
+parts-gpu: bailing_moe_v2_conv: kernels ran 48 matmuls, 36 fused, 12 expert groups, 0 attention, 0 QSA, 0 delta rule, 
+parts-gpu: bailing_moe_v2_conv: against the CPU 4.27e-7, two GPU runs 0.00e0
+parts-gpu: granitemoe_conv: kernels ran 24 matmuls, 12 fused, 12 expert groups, 0 attention, 0 QSA, 0 delta rule, 12 
+parts-gpu: granitemoe_conv: against the CPU 3.82e-7, two GPU runs 0.00e0
+parts-gpu: dbrx_conv: kernels ran 30 matmuls, 12 fused, 12 expert groups, 0 attention, 0 QSA, 0 delta rule, 12 
+parts-gpu: dbrx_conv: against the CPU 3.90e-7, two GPU runs 0.00e0
+parts-gpu: phimoe_conv: kernels ran 24 matmuls, 12 fused, 12 expert groups, 0 attention, 0 QSA, 0 delta rule, 12 
+parts-gpu: phimoe_conv: against the CPU 4.35e-7, two GPU runs 0.00e0
+parts-gpu: grok-1_conv: kernels ran 261 matmuls, 12 fused, 0 expert groups, 0 attention, 0 QSA, 0 delta rule, 12 
+parts-gpu: grok-1_conv: against the CPU 7.45e-8, two GPU runs 0.00e0
+parts-gpu: grok-2_conv: kernels ran 24 matmuls, 12 fused, 24 expert groups, 0 attention, 0 QSA, 0 delta rule, 12 
+parts-gpu: grok-2_conv: against the CPU 3.59e-7, two GPU runs 0.00e0
+parts-gpu: arctic_conv: kernels ran 36 matmuls, 24 fused, 12 expert groups, 0 attention, 0 QSA, 0 delta rule, 12 
+parts-gpu: arctic_conv: against the CPU 4.06e-7, two GPU runs 0.00e0
+parts-gpu: deepseek_v2_conv: kernels ran 66 matmuls, 18 fused, 12 expert groups, 0 attention, 0 QSA, 0 delta rule, 0 
+parts-gpu: deepseek_v2_conv: against the CPU 1.44e-6, two GPU runs 0.00e0
+parts-gpu: deepseek_v32_conv: kernels ran 129 matmuls, 18 fused, 12 expert groups, 0 attention, 0 QSA, 0 delta rule, 0 
+parts-gpu: deepseek_v32_conv: against the CPU 6.95e-7, two GPU runs 0.00e0
+parts-gpu: nemotron_h_moe_conv: kernels ran 57 matmuls, 6 fused, 18 expert groups, 0 attention, 0 QSA, 0 delta rule, 6 
+parts-gpu: nemotron_h_moe_conv: against the CPU 4.97e-7, two GPU runs 0.00e0
+parts-gpu: nemotron_h_puzzle_conv: kernels ran 181 matmuls, 6 fused, 6 expert groups, 0 attention, 0 QSA, 0 delta 
+parts-gpu: nemotron_h_puzzle_conv: against the CPU 5.18e-7, two GPU runs 0.00e0
+parts-gpu: granitemoehybrid_conv: kernels ran 39 matmuls, 24 fused, 18 expert groups, 0 attention, 0 QSA, 0 delta 
+parts-gpu: granitemoehybrid_conv: against the CPU 4.67e-7, two GPU runs 0.00e0
+parts-gpu: llama4_conv: kernels ran 60 matmuls, 48 fused, 12 expert groups, 0 attention, 0 QSA, 0 delta rule, 6 
+parts-gpu: llama4_conv: against the CPU 5.07e-7, two GPU runs 0.00e0
+parts-gpu: jamba_conv: kernels ran 117 matmuls, 30 fused, 18 expert groups, 0 attention, 0 QSA, 0 delta rule, 12 
+parts-gpu: jamba_conv: against the CPU 6.55e-7, two GPU runs 0.00e0
+parts-gpu: longcat_flash_conv: kernels ran 111 matmuls, 24 fused, 12 expert groups, 0 attention, 0 QSA, 0 delta rule, 
+parts-gpu: longcat_flash_conv: against the CPU 5.80e-7, two GPU runs 0.00e0
+parts-gpu: longcat_flash_ngram_conv: kernels ran 165 matmuls, 36 fused, 18 expert groups, 0 attention, 0 QSA, 0 delta 
+parts-gpu: longcat_flash_ngram_conv: against the CPU 7.74e-7, two GPU runs 0.00e0
+parts-gpu: minimax_m1_conv: kernels ran 78 matmuls, 6 fused, 24 expert groups, 0 attention, 0 QSA, 0 delta rule, 6 
+parts-gpu: minimax_m1_conv: against the CPU 8.42e-7, two GPU runs 0.00e0

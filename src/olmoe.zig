@@ -54,6 +54,8 @@ pub const KvFormat = kv_format.KvFormat;
 pub const QkNorm = enum { none, whole, per_head, unit };
 pub const Router = enum { softmax, sigmoid, sparsemixer };
 pub const NormKind = enum { rms, layer };
+/// How experts gate: SiLU (or gpt-oss's SwiGLU), or GELU, exact or by its tanh approximation.
+pub const Gelu = enum { none, exact, tanh };
 
 pub const Config = struct {
     /// The family's name, for messages, and its name with YaRN turned on, if it differs.
@@ -182,6 +184,11 @@ pub const Config = struct {
     logit_scale: f32 = 1,
     /// Attention scores capped at plus or minus this by a tanh (Grok-1), 0 for none.
     attn_softcap: f32 = 0,
+    /// Grok-2 (TASK-60): past this position, the capped scores grow with the log of the query's position; 0 for none.
+    attn_temp_after: usize = 0,
+    /// Caps on the router's and the model's logits, by a tanh as `attn_softcap` (Grok-2), 0 for none.
+    router_softcap: f32 = 0,
+    logit_softcap: f32 = 0,
     /// The query, key and value projections clamped to plus or minus this (DBRX), 0 for none.
     qkv_clip: f32 = 0,
     /// Norms after attention and after the MoE block, before each residual add (Grok-1).
@@ -189,8 +196,10 @@ pub const Config = struct {
     /// A dense block beside the MoE block (Arctic): it reads the residual after attention, the
     /// MoE block reads the residual from before it, and both add into it.
     parallel_dense: bool = false,
-    /// Routed experts gate by GELU rather than SiLU (Grok-1).
-    expert_gelu: bool = false,
+    /// A GELU dense block on the MoE block's own input (Grok-2); their sum is multiplied by this. 0 for none.
+    dense_beside: f32 = 0,
+    /// Routed experts gate by GELU rather than SiLU (Grok-1's exact, Grok-2's approximate).
+    expert_gelu: Gelu = .none,
     /// LongRoPE (Phi-3.5-MoE): cos and sin scaled by this, 0 for none; its factors are in `Weights`.
     rope_mscale: f32 = 0,
     /// Experts outside the chosen groups cannot be chosen, rather than scoring 0 (DeepSeek V3.2).
@@ -347,6 +356,16 @@ pub const Config = struct {
     {
         const p: f32 = @floatFromInt((pos + self.attn_temp_offset) / self.attn_temp_len);
         return 1 + self.attn_temp * @log(1 + p);
+    }
+
+    /// Grok-2's multiplier on the query's scores at position `pos` (`attn_temp_after`).
+    pub fn scoreTemp(self: Config, pos: usize) f32
+    {
+        if (self.attn_temp_after == 0 or pos <= self.attn_temp_after)
+        {
+            return 1;
+        }
+        return @log2(@as(f32, @floatFromInt(pos))) / @log2(@as(f32, @floatFromInt(self.attn_temp_after)));
     }
 
     /// Whether `layer`'s attention rotates its queries and keys.
@@ -665,6 +684,8 @@ pub const AttentionJob = struct {
     sinks: []const f32 = &.{},
     window: usize = 0,
     softcap: f32 = 0,
+    /// `Config.attn_temp_after` (TASK-60).
+    temp_after: usize = 0,
 
     pub const tile_positions = 32;
     pub const head_dim = 128;
@@ -953,6 +974,25 @@ pub fn gelu(x: f32) f32
 {
     const v: f64 = x;
     return @floatCast(0.5 * v * (2 - erfc(v / std.math.sqrt2)));
+}
+
+/// GELU's tanh approximation, as torch's (Grok-2's experts).
+pub fn geluTanh(x: f32) f32
+{
+    return 0.5 * x * (1 + std.math.tanh(0.7978845608028654 * (x + 0.044715 * x * x * x)));
+}
+
+/// Every value capped at plus or minus `cap` by a tanh (Grok-1 and Grok-2), as it is for a cap of 0.
+pub fn softcap(values: []f32, cap: f32) void
+{
+    if (cap == 0)
+    {
+        return;
+    }
+    for (values) |*v|
+    {
+        v.* = cap * std.math.tanh(v.* / cap);
+    }
 }
 
 /// The complementary error function, to about 1e-7 relative (Numerical Recipes' Chebyshev fit).
@@ -1491,6 +1531,14 @@ pub const Expert = struct {
     gate_b: []const f32 = &.{},
     up_b: []const f32 = &.{},
     down_b: []const f32 = &.{},
+    /// Gates by exact GELU, whatever the routed experts do (Grok-2's dense blocks).
+    gelu: bool = false,
+
+    /// How it gates.
+    pub fn gating(self: Expert) Gelu
+    {
+        return if (self.gelu) .exact else expert_gelu;
+    }
 
     /// After the gate and up projections of `rows` calls: their biases, then the activation, into `g`.
     pub fn activate(self: Expert, g: []f32, u: []f32, rows: usize) void
@@ -1523,19 +1571,20 @@ pub const Expert = struct {
                     a.* = gptoss.swiglu(a.*, b, swiglu_limit);
                 }
             }
-            else if (expert_gelu)
+            else switch (self.gating())
             {
-                for (gr, ur) |*a, b|
+                .exact => for (gr, ur) |*a, b|
                 {
                     a.* = gelu(a.*) * b;
-                }
-            }
-            else
-            {
-                for (gr, ur) |*a, b|
+                },
+                .tanh => for (gr, ur) |*a, b|
+                {
+                    a.* = geluTanh(a.*) * b;
+                },
+                .none => for (gr, ur) |*a, b|
                 {
                     a.* = glm53.swiglu(a.*, b, swiglu_limit);
-                }
+                },
             }
         }
     }
@@ -1557,12 +1606,13 @@ pub const Expert = struct {
         }
     }
 
-    /// Whether the GPU's expert kernels can run it: no GELU, and biases only with gpt-oss's SwiGLU.
+    /// Whether the GPU's expert kernels can run it: no exact GELU except a dense block's, and biases
+    /// only with gpt-oss's SwiGLU.
     pub fn onGpu(self: Expert) bool
     {
         const biased = self.gate_b.len > 0 and self.up_b.len > 0 and self.down_b.len > 0;
         const plain = self.gate_b.len == 0 and self.up_b.len == 0 and self.down_b.len == 0;
-        return !expert_gelu and if (swiglu_oai) biased else plain;
+        return (expert_gelu != .exact or self.gelu) and if (swiglu_oai) biased else plain;
     }
 
     /// Nemotron-H's experts (TASK-50): an up and a down projection with a squared ReLU between.
@@ -1616,8 +1666,8 @@ pub var swiglu_limit: f32 = 0;
 /// Routed experts use gpt-oss's SwiGLU (TASK-39), set with `swiglu_limit`.
 pub var swiglu_oai: bool = false;
 
-/// Routed experts gate by GELU (Grok-1, TASK-49), which runs on the CPU.
-pub var expert_gelu: bool = false;
+/// Routed experts gate by GELU (TASK-49); Grok-1's exact one runs on the CPU.
+pub var expert_gelu: Gelu = .none;
 
 /// How the MoE block reaches its experts.
 pub const Moe = struct {
@@ -2242,6 +2292,15 @@ pub const Weights = struct {
             }
             else if (moe_here)
             {
+                if (cfg.dense_beside != 0)
+                {
+                    l.mlp = .{
+                        .gate = try g.mat(n(&buf, i, "ffn_gate"), cfg.dense_ff, d),
+                        .up = try g.mat(n(&buf, i, "ffn_up"), cfg.dense_ff, d),
+                        .down = try g.mat(n(&buf, i, "ffn_down"), d, cfg.dense_ff),
+                        .gelu = true,
+                    };
+                }
                 // A router's choice bias (sigmoid routers, and ERNIE 4.5's softmax one).
                 var b2: [64]u8 = undefined;
                 const bias = std.fmt.bufPrint(&b2, "blk.{d}.exp_probs_b.bias", .{i}) catch unreachable;
@@ -3295,6 +3354,7 @@ pub fn step(gpa: std.mem.Allocator, w: *const Weights, moe: Moe, cache: *KvCache
                 {
                     gptoss.addRows(probs[0 .. n * rcfg.experts], ex.router_b);
                 }
+                softcap(probs[0 .. n * rcfg.experts], cfg.router_softcap);
                 switch (cfg.router)
                 {
                     .softmax => pool.parallelFor(threads, n, TokenLoops.Route{ .cfg = rcfg, .probs = probs, .bias = l.route_bias, .idx = idx, .wts = wts }, TokenLoops.Route.run),
@@ -3397,6 +3457,13 @@ pub fn step(gpa: std.mem.Allocator, w: *const Weights, moe: Moe, cache: *KvCache
                 if (l.mlp) |e|
                 {
                     glm53.mlp(e, cfg.swiglu_limit, x, n, mlp_g, mlp_u, mlp_y, out, scratch);
+                }
+                if (cfg.dense_beside != 0)
+                {
+                    for (out) |*v|
+                    {
+                        v.* *= cfg.dense_beside;
+                    }
                 }
                 Profile.lap(&profile.experts, &pt);
                 if (dump) |f|
@@ -3501,7 +3568,7 @@ pub fn step(gpa: std.mem.Allocator, w: *const Weights, moe: Moe, cache: *KvCache
     }
 }
 
-/// The head's bias, then the logits' multiplier (TASK-49).
+/// The head's bias, then the logits' multiplier (TASK-49) and cap (TASK-60).
 fn headExtras(cfg: Config, w: *const Weights, logits: []f32) void
 {
     gptoss.addRows(logits, w.head_b);
@@ -3512,6 +3579,7 @@ fn headExtras(cfg: Config, w: *const Weights, logits: []f32) void
             v.* *= cfg.logit_scale;
         }
     }
+    softcap(logits, cfg.logit_softcap);
 }
 
 /// Which parts the model's layers use, so a step sizes only the buffers they need.
@@ -3734,6 +3802,7 @@ const Attention = struct {
                     .sinks = if (l.extras) |ex| ex.sinks else &.{},
                     .window = if (l.extras) |ex| ex.window else 0,
                     .softcap = cfg.attn_softcap,
+                    .temp_after = cfg.attn_temp_after,
                 });
                 t0 = t1;
             }
@@ -3755,6 +3824,7 @@ const Attention = struct {
             const last = pos0 + t;
             // gpt-oss: a sliding layer sees the last `sliding_window` positions, and a sink per head joins each softmax.
             const window = if (l.extras) |ex| ex.window else 0;
+            const temp = cfg.scoreTemp(last);
             const from = if (chunk > 0) last / chunk * chunk else if (window > 0 and last + 1 > window) last + 1 - window else 0;
             for (0..cfg.heads) |hd|
             {
@@ -3777,8 +3847,8 @@ const Attention = struct {
                     scores[s] = dot(qh, ks) * scale;
                     if (cfg.attn_softcap != 0)
                     {
-                        // Grok-1 caps each score by a tanh.
-                        scores[s] = cfg.attn_softcap * std.math.tanh(scores[s] / cfg.attn_softcap);
+                        // Grok-1 caps each score by a tanh, which Grok-2 then scales by the query's position.
+                        scores[s] = cfg.attn_softcap * std.math.tanh(scores[s] / cfg.attn_softcap) * temp;
                     }
                     mx = @max(mx, scores[s]);
                 }
@@ -5889,6 +5959,7 @@ test "tiny models of every family from llama.cpp's converter match transformers 
         .{ "dbrx_conv", "DBRX" },
         .{ "phimoe_conv", "Phi-3.5-MoE" },
         .{ "grok-1_conv", "Grok-1" },
+        .{ "grok-2_conv", "Grok-2" },
         .{ "arctic_conv", "Arctic" },
         .{ "deepseek_v2_conv", "DeepSeek V2" },
         .{ "deepseek_v32_conv", "DeepSeek V3.2" },

@@ -116,6 +116,8 @@ const pres = [_]Pre{
     .{ .name = "dbrx", .regexes = &.{glm4_regex}, .pattern = .glm4 },
     // TASK-51: Llama 4's pattern is GPT-4o's.
     .{ .name = "llama4", .regexes = &.{gpt4o_regex}, .pattern = .gpt4o, .ignore_merges = true },
+    // TASK-60: Grok-2's pattern is Qwen2's.
+    .{ .name = "grok-2", .regexes = &.{qwen2_regex}, .pattern = .qwen2, .ignore_merges = true },
     // Named for the family: `init` picks it for LongCat's files.
     .{ .name = "longcat", .regexes = &longcat_regexes },
 };

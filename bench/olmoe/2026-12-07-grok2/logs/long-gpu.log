@@ -1,0 +1,9 @@
+load: non-expert weights and 512 of 512 experts held, 88.92 GB in 18.16 s, expert CRC32C OK
+gpu: NVIDIA GB10 (compute 12.1), weights used in place (shared memory) (88.92 GB in 2.30 s)
+local: prompt 0 (1200 tokens, 20704 ms): logits max err 2.42e0 (last 64 positions, not held to 1e-2), top-1 64/64, hidden max err 0.00e0, experts chosen 153517/153600 same (99.946%), QSA blocks 0/0 same (100.000%) ok
+local: PASS: Grok-2 logits within 1e-2 of the PyTorch reference (worst 0.00e0), every top-1 token identical
+local: generate prompt 0: 32 tokens in 29.81 s (1.1 tokens/s, prompt included)
+local:   tokens: 548 9155 162 6718 423 387 8523 485 567 9827 470 19070 584 15067 3245 172 426 59322 396 8523 606 3155 172 426 1007 4213 138 9155 10272 172 567 36855
+local:   same as transformers' generate(): 32/32 tokens, logits max err 7.30e-1 at step 0, not held to 1e-2 ok
+local: PASS: generated tokens match transformers' generate(), logits within 1e-2 where held to it
+local: heap: 209 allocations, 209 frees, peak 2059.0 MB, 0 bytes still allocated at exit (balanced)

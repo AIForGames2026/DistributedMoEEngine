@@ -1,0 +1,8 @@
+without the attention cap: logits move by up to 1.16e+00
+without the growth with position: logits move by up to 3.41e-01
+without the router cap: logits move by up to 1.07e-01
+without the final cap: logits move by up to 1.92e-01
+without the dense block: logits move by up to 1.74e+00
+exact GELU in the experts: 2.02e-04
+approximate GELU in the dense block: 3.48e-04
+llama.cpp's YaRN: 2.53e-03

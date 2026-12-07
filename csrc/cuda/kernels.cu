@@ -57,6 +57,19 @@ extern "C" __global__ void tf_silu_mul(float *__restrict__ g, const float *__res
     }
 }
 
+// Grok-2's gating (TASK-60): its experts' approximate GELU, or its dense blocks' exact one.
+extern "C" __global__ void tf_gelu_mul(float *__restrict__ g, const float *__restrict__ u, int count, int approx)
+{
+    const int i = blockIdx.x * blockDim.x + threadIdx.x;
+    if (i < count)
+    {
+        const float a = g[i];
+        const float p = approx ? 0.5f * (1.0f + tanhf(0.7978845608028654f * (a + 0.044715f * a * a * a)))
+                               : 0.5f * erfcf(-a * 0.7071067811865476f);
+        g[i] = a * p * u[i];
+    }
+}
+
 // Nemotron-H's ungated experts (TASK-50): the up projection's squared ReLU, written where the gate's would be.
 extern "C" __global__ void tf_relu2(float *__restrict__ g, const float *__restrict__ u, int count)
 {

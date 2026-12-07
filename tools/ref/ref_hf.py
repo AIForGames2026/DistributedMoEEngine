@@ -48,6 +48,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from ref_moe import LazyRows, parse, serialize  # noqa: E402
 from ref_olmoe import PROMPTS, record  # noqa: E402
 from ref_gptoss import LazyExperts  # noqa: E402
+import ref_grok2  # noqa: E402
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 GOLDEN_DIR = os.path.join(HERE, "..", "..", "tests", "golden")
@@ -1132,6 +1133,11 @@ FAMILIES = {
     "grok-1": Family(config=pinned_cfg("grok-1", "Grok1Config"), model=lambda c: pinned_code("grok-1").Grok1ModelForCausalLM(c),
                      rename=grok_rename, save=save_renamed(grok_rename, grok_extra),
                      record="nocache", tiny=dict(max_attn_value=1.0)),
+    # Grok-2 (TASK-60) runs a port of SGLang's code. Low caps and a low start for the scores' growth, so the
+    # tiny model reaches them, and a smaller embedding multiplier, so its layers count.
+    "grok-2": Family(config=ref_grok2.config, model=ref_grok2.Grok2, rename=ref_grok2.rename, save=ref_grok2.save, experts=ref_grok2.experts,
+                     record="nocache", tiny=dict(model_type="grok-2", attn_temperature_len=6, attn_logit_softcapping=1.0,
+                                                 router_logit_softcapping=2.0, final_logit_softcapping=3.0, embedding_multiplier_scale=8.0)),
     # Arctic runs Snowflake's code (pinned above); the converter permutes its queries and keys as Llama's.
     "arctic": Family(config=pinned_cfg("arctic", "ArcticConfig"), model=lambda c: pinned_code("arctic").ArcticForCausalLM(c),
                      undo=undo_llama, record="nocache"),

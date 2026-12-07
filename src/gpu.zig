@@ -27,7 +27,8 @@ extern fn tf_gpu_qsa(g: *Handle, q: [*]const f32, iq: [*]const f32, n: c_int, po
 extern fn tf_gpu_delta_rule(g: *Handle, mixed: [*]const f32, beta: [*]const f32, decay: [*]const f32, n: c_int, cd: c_int, kh: c_int, dk: c_int, vh: c_int, dv: c_int, grouped: c_int, state: u64, core: [*]f32) c_int;
 extern fn tf_gpu_experts(g: *Handle, groups: c_int, gate: ?[*]const u64, up: [*]const u64, down: [*]const u64, first: [*]const c_int, src: [*]const c_int, inv: [*]const c_int, w: [*]const f32, x: [*]const f32, n: c_int, k: c_int, d: c_int, f: c_int, y: [*]f32, fmt: c_int, fmt_down: c_int, limit: f32) c_int;
 extern fn tf_gpu_experts_oai(g: *Handle, groups: c_int, gate: [*]const u64, up: [*]const u64, down: [*]const u64, bias: [*]const u64, first: [*]const c_int, src: [*]const c_int, inv: [*]const c_int, w: [*]const f32, x: [*]const f32, n: c_int, k: c_int, d: c_int, f: c_int, y: [*]f32, fmt: c_int, fmt_down: c_int, limit: f32) c_int;
-extern fn tf_gpu_attention_any(g: *Handle, q: [*]const f32, n: c_int, pos0: c_int, heads: c_int, kv_heads: c_int, kvd: c_int, scale: f32, tiles_k: [*]const u64, tiles_v: [*]const u64, tiles: c_int, out: [*]f32, fmt: c_int, hd: c_int, sinks: ?[*]const f32, window: c_int, cap: f32) c_int;
+extern fn tf_gpu_experts_gelu(g: *Handle, groups: c_int, gate: [*]const u64, up: [*]const u64, down: [*]const u64, first: [*]const c_int, src: [*]const c_int, inv: [*]const c_int, w: [*]const f32, x: [*]const f32, n: c_int, k: c_int, d: c_int, f: c_int, y: [*]f32, fmt: c_int, fmt_down: c_int, approx: c_int) c_int;
+extern fn tf_gpu_attention_any(g: *Handle, q: [*]const f32, n: c_int, pos0: c_int, heads: c_int, kv_heads: c_int, kvd: c_int, scale: f32, tiles_k: [*]const u64, tiles_v: [*]const u64, tiles: c_int, out: [*]f32, fmt: c_int, hd: c_int, sinks: ?[*]const f32, window: c_int, cap: f32, temp_after: c_int) c_int;
 extern fn tf_gpu_mla(g: *Handle, job: *const CMla) c_int;
 extern fn tf_gpu_kda(g: *Handle, job: *const CKda) c_int;
 extern fn tf_gpu_mamba(g: *Handle, job: *const CMamba) c_int;
@@ -196,7 +197,7 @@ fn qsa(job: olmoe.QsaJob) bool
 var qsa_failed = false;
 
 /// Calls each kernel ran to the end, so a test can tell the GPU ran a part rather than the CPU (TASK-47).
-pub var ran: struct { matmul: u64 = 0, matmuls: u64 = 0, experts: u64 = 0, attention: u64 = 0, delta_rule: u64 = 0, qsa: u64 = 0, attention_any: u64 = 0, mla: u64 = 0, dsa: u64 = 0, kda: u64 = 0, mamba: u64 = 0, experts_oai: u64 = 0 } = .{};
+pub var ran: struct { matmul: u64 = 0, matmuls: u64 = 0, experts: u64 = 0, attention: u64 = 0, delta_rule: u64 = 0, qsa: u64 = 0, attention_any: u64 = 0, mla: u64 = 0, dsa: u64 = 0, kda: u64 = 0, mamba: u64 = 0, experts_oai: u64 = 0, experts_gelu: u64 = 0 } = .{};
 
 fn deltaRule(job: olmoe.DeltaJob) bool
 {
@@ -285,7 +286,7 @@ fn attentionAny(job: olmoe.AttentionJob) bool
     {
         return false;
     }
-    const rc = tf_gpu_attention_any(handle.?, job.q.ptr, @intCast(job.n), @intCast(job.pos0), @intCast(job.heads), @intCast(job.kv_heads), @intCast(job.kvd), job.scale, job.tiles_k.ptr, job.tiles_v.ptr, @intCast(job.tiles_k.len), job.out.ptr, @intFromEnum(job.format), @intCast(job.hd), sinks, @intCast(job.window), job.softcap);
+    const rc = tf_gpu_attention_any(handle.?, job.q.ptr, @intCast(job.n), @intCast(job.pos0), @intCast(job.heads), @intCast(job.kv_heads), @intCast(job.kvd), job.scale, job.tiles_k.ptr, job.tiles_v.ptr, @intCast(job.tiles_k.len), job.out.ptr, @intFromEnum(job.format), @intCast(job.hd), sinks, @intCast(job.window), job.softcap, @intCast(job.temp_after));
     if (rc != 0)
     {
         std.log.err("gpu: attention failed ({d}); using the CPU from here on", .{-rc});
@@ -760,7 +761,9 @@ fn experts(job: olmoe.ExpertJob) bool
     }
     first[job.experts.len] = @intCast(job.first[job.experts.len]);
     const gates: ?[*]const u64 = if (ug) null else &gate;
-    const rc = if (biased)
+    const rc = if (e0.gating() != .none)
+        tf_gpu_experts_gelu(handle.?, @intCast(job.experts.len), &gate, &up, &down, &first, @ptrCast(job.src.ptr), @ptrCast(job.inv.ptr), job.w.ptr, job.x.ptr, @intCast(job.n), @intCast(job.k), @intCast(e0.up.cols), @intCast(e0.up.rows), job.y.ptr, fg, fd, @intFromBool(e0.gating() == .tanh))
+    else if (biased)
         tf_gpu_experts_oai(handle.?, @intCast(job.experts.len), &gate, &up, &down, &bias, &first, @ptrCast(job.src.ptr), @ptrCast(job.inv.ptr), job.w.ptr, job.x.ptr, @intCast(job.n), @intCast(job.k), @intCast(e0.up.cols), @intCast(e0.up.rows), job.y.ptr, fg, fd, olmoe.swiglu_limit)
     else
         tf_gpu_experts(handle.?, @intCast(job.experts.len), gates, &up, &down, &first, @ptrCast(job.src.ptr), @ptrCast(job.inv.ptr), job.w.ptr, job.x.ptr, @intCast(job.n), @intCast(job.k), @intCast(e0.up.cols), @intCast(e0.up.rows), job.y.ptr, fg, fd, olmoe.swiglu_limit);
@@ -772,6 +775,7 @@ fn experts(job: olmoe.ExpertJob) bool
     }
     ran.experts += 1;
     ran.experts_oai += @intFromBool(biased);
+    ran.experts_gelu += @intFromBool(e0.gating() != .none);
     return true;
 }
 
@@ -793,7 +797,7 @@ fn onCpu(m: olmoe.Mat, why: Fallback) bool
             .no_kernel => "no GPU kernel reads its format or width",
             .unmapped => "it is outside the memory mapped for the GPU",
             .mixed => "its experts' formats differ within one layer",
-            .activation => "the GPU's expert kernels have no GELU, and biases only with gpt-oss's SwiGLU",
+            .activation => "the GPU's expert kernels do not run Grok-1's GELU, and biases only with gpt-oss's SwiGLU",
         };
         std.log.warn("gpu: a {s} weight ({d}x{d}) runs on the CPU: {s}", .{ @tagName(m.format), m.rows, m.cols, reason });
     }

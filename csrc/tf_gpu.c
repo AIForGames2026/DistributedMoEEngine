@@ -74,7 +74,7 @@ struct tf_gpu {
     CUdeviceptr qsa_in, qsa_out, qsa_sc;
     size_t qsa_in_bytes, qsa_out_bytes, qsa_sc_bytes;
     CUfunction tm_q8, rowscale, silu_rows;
-    CUfunction q4k_grouped, q4k_grouped_wide, silu_mul_clamp, relu2;
+    CUfunction q4k_grouped, q4k_grouped_wide, silu_mul_clamp, relu2, gelu_mul;
     /* TASK-36: matrix-vector and tensor-core kernels per ggml type id, where one exists. */
     CUfunction qmv[QF_TYPES], qtm[QF_TYPES];
     /* TF_MM_KERNEL: 1 the first Q8_0 kernel, 2 tiled f32 kernels, 0 tensor cores where they apply. */
@@ -267,6 +267,7 @@ int tf_gpu_open(tf_gpu **out, const void *fatbin, char *err, size_t err_len)
         (r = cuModuleGetFunction(&g->q4k_grouped, g->mod, "tf_q4k_grouped")) != CUDA_SUCCESS ||
         (r = cuModuleGetFunction(&g->q4k_grouped_wide, g->mod, "tf_q4k_grouped_wide")) != CUDA_SUCCESS ||
         (r = cuModuleGetFunction(&g->silu_mul_clamp, g->mod, "tf_silu_mul_clamp")) != CUDA_SUCCESS ||
+        (r = cuModuleGetFunction(&g->gelu_mul, g->mod, "tf_gelu_mul")) != CUDA_SUCCESS ||
         (r = cuModuleGetFunction(&g->relu2, g->mod, "tf_relu2")) != CUDA_SUCCESS) {
         tf_gpu_close(g);
         return fail(r, "loading kernels", err, err_len);
@@ -630,7 +631,7 @@ int tf_gpu_matmuls(tf_gpu *g, int count, const uint64_t *w, int format, const in
 
 static int run_experts(tf_gpu *g, int groups, const uint64_t *gate, const uint64_t *up, const uint64_t *down,
                        const uint64_t *bias, const int *first, const int *src, const int *inv, const float *w, const float *x,
-                       int n, int k, int d, int f, float *y, int fmt, int fmt_down, float limit)
+                       int n, int k, int d, int f, float *y, int fmt, int fmt_down, float limit, int gelu)
 {
     if (groups <= 0 || n <= 0 || k <= 0 || d <= 0 || f <= 0 || d % 32 || f % 32)
     {
@@ -638,10 +639,11 @@ static int run_experts(tf_gpu *g, int groups, const uint64_t *gate, const uint64
     }
     // The tuned paths: Q8_0 without a SwiGLU clamp, and Q4_K (TASK-32). Anything else, mixed formats
     // included, takes the per-format kernels (TASK-36).
+    // `gelu` (TASK-60) is 0 for none, 1 for the exact one and 2 for its tanh approximation.
     // Without a gate (TASK-50) the experts take the per-format kernels and a squared ReLU.
     const int gated = gate != NULL;
-    const int q8 = gated && !bias && fmt == TF_GPU_Q8_0 && fmt_down == TF_GPU_Q8_0 && limit <= 0;
-    const int q4k = gated && !bias && fmt == TF_GPU_Q4_K && fmt_down == TF_GPU_Q4_K;
+    const int q8 = gated && !bias && !gelu && fmt == TF_GPU_Q8_0 && fmt_down == TF_GPU_Q8_0 && limit <= 0;
+    const int q4k = gated && !bias && !gelu && fmt == TF_GPU_Q4_K && fmt_down == TF_GPU_Q4_K;
     const int fg = fmt == TF_GPU_Q4_K ? TF_GPU_GGML + 12 : fmt, fd = fmt_down == TF_GPU_Q4_K ? TF_GPU_GGML + 12 : fmt_down;
     if ((q4k && (d % 256 || f % 256)) || (!q8 && !q4k && (fg == TF_GPU_F32 || fd == TF_GPU_F32 || !format_ok(fg, d) ||
                                                           !format_ok(fd, f))))
@@ -853,7 +855,9 @@ static int run_experts(tf_gpu *g, int groups, const uint64_t *gate, const uint64
         int count = rows * f, large_rows = rows - row0;
         void *sa[] = {&g->eg, &g->eu, &count, &limit};
         void *ra[] = {&eg2, &up2, &large_rows, &f};
-        const CUfunction act = !gated ? g->relu2 : limit > 0 ? g->silu_mul_clamp : g->silu_mul;
+        int approx = gelu == 2;
+        void *la[] = {&g->eg, &g->eu, &count, &approx};
+        const CUfunction act = !gated ? g->relu2 : gelu ? g->gelu_mul : limit > 0 ? g->silu_mul_clamp : g->silu_mul;
         CUdeviceptr gb = gt + 3 * groups * sizeof(uint64_t), ub = gb + groups * sizeof(uint64_t), db = ub + groups * sizeof(uint64_t);
         CUdeviceptr owner = g->meta + owner_at;
         void *oa[] = {&g->eg, &g->eu, &gb, &ub, &owner, &f, &limit};
@@ -867,7 +871,7 @@ static int run_experts(tf_gpu *g, int groups, const uint64_t *gate, const uint64
             (large > 0 &&
              (r = launch_mm(g, fg, 0, ut2, dfirst2, large, most, g->up, g->exg, g->eu, f, d)) != CUDA_SUCCESS) ||
             (r = bias ? cuLaunchKernel(g->swiglu_oai, (unsigned)rows, 1, 1, 256, 1, 1, 0, 0, oa, NULL)
-                      : cuLaunchKernel(act, (unsigned)((count + 255) / 256), 1, 1, 256, 1, 1, 0, 0, sa, NULL)) != CUDA_SUCCESS ||
+                      : cuLaunchKernel(act, (unsigned)((count + 255) / 256), 1, 1, 256, 1, 1, 0, 0, gelu ? la : sa, NULL)) != CUDA_SUCCESS ||
             (large > 0 && (r = cuLaunchKernel(g->rowscale, (unsigned)((large_rows + 7) / 8), 1, 1, 256, 1, 1, 0, 0, ra,
                                               NULL)) != CUDA_SUCCESS) ||
             (small > 0 &&
@@ -892,7 +896,18 @@ int tf_gpu_experts(tf_gpu *g, int groups, const uint64_t *gate, const uint64_t *
                    const int *first, const int *src, const int *inv, const float *w, const float *x, int n, int k,
                    int d, int f, float *y, int fmt, int fmt_down, float limit)
 {
-    return run_experts(g, groups, gate, up, down, NULL, first, src, inv, w, x, n, k, d, f, y, fmt, fmt_down, limit);
+    return run_experts(g, groups, gate, up, down, NULL, first, src, inv, w, x, n, k, d, f, y, fmt, fmt_down, limit, 0);
+}
+
+int tf_gpu_experts_gelu(tf_gpu *g, int groups, const uint64_t *gate, const uint64_t *up, const uint64_t *down,
+                        const int *first, const int *src, const int *inv, const float *w, const float *x, int n, int k,
+                        int d, int f, float *y, int fmt, int fmt_down, int approx)
+{
+    if (!gate)
+    {
+        return -1;
+    }
+    return run_experts(g, groups, gate, up, down, NULL, first, src, inv, w, x, n, k, d, f, y, fmt, fmt_down, 0.0f, approx ? 2 : 1);
 }
 
 int tf_gpu_experts_oai(tf_gpu *g, int groups, const uint64_t *gate, const uint64_t *up, const uint64_t *down,
@@ -903,7 +918,7 @@ int tf_gpu_experts_oai(tf_gpu *g, int groups, const uint64_t *gate, const uint64
     {
         return -1;
     }
-    return run_experts(g, groups, gate, up, down, bias, first, src, inv, w, x, n, k, d, f, y, fmt, fmt_down, limit);
+    return run_experts(g, groups, gate, up, down, bias, first, src, inv, w, x, n, k, d, f, y, fmt, fmt_down, limit, 0);
 }
 
 int tf_gpu_alloc_host(tf_gpu *g, size_t len, void **host, uint64_t *dev)
@@ -1202,7 +1217,7 @@ static int mat_ok(const tf_gpu_mat *m)
 struct attend
 {
     CUdeviceptr q, tiles_k, tiles_v, sinks, sel, out;
-    int n, pos0, heads, kv_heads, kvd, kd, vd, fk, fv, window, top, pool;
+    int n, pos0, heads, kv_heads, kvd, kd, vd, fk, fv, window, top, pool, temp_after;
     float scale, cap;
 };
 
@@ -1238,7 +1253,7 @@ static CUresult run_attend(tf_gpu *g, const struct attend *a)
             m = (m + 1) / 2;
         }
         int heads = a->heads, kv_heads = a->kv_heads, kvd = a->kvd, kd = a->kd, vd = a->vd, window = a->window;
-        int top = a->top, pool = a->pool, fixed = 0;
+        int top = a->top, pool = a->pool, fixed = 0, temp_after = a->temp_after;
         const int group = heads / kv_heads, rows = m * group;
         const int grid = a->sel ? m * ((group + GA_B - 1) / GA_B) : (rows + GA_B - 1) / GA_B;
         const int dblocks = (vd + GA_B - 1) / GA_B, blocks = grid * kv_heads * dblocks;
@@ -1258,7 +1273,7 @@ static CUresult run_attend(tf_gpu *g, const struct attend *a)
         CUdeviceptr to = splits > 1 ? part : out;
         float scale = a->scale, cap = a->cap;
         void *sa[] = {&q, &tk, &s, &m, &pos0, &heads, &kv_heads, &kvd, &kd, &stride, &sel, &top, &pool, &fixed};
-        void *pa[] = {&s, &sinks, &m, &pos0, &heads, &kv_heads, &stride, &scale, &cap, &window, &sel, &top, &pool};
+        void *pa[] = {&s, &sinks, &m, &pos0, &heads, &kv_heads, &stride, &scale, &cap, &window, &sel, &top, &pool, &temp_after};
         void *va[] = {&s, &tv, &to, &m, &pos0, &heads, &kv_heads, &kvd, &kd, &vd, &stride, &sel, &top, &pool, &splits, &per};
         void *ma[] = {&part, &out, &m, &heads, &kv_heads, &vd, &splits};
         if ((r = launch(g->ga_scores[a->fk], grid, kv_heads, stride / GA_B, 128, sa)) != CUDA_SUCCESS ||
@@ -1275,16 +1290,17 @@ static CUresult run_attend(tf_gpu *g, const struct attend *a)
 
 int tf_gpu_attention_any(tf_gpu *g, const float *q, int n, int pos0, int heads, int kv_heads, int kvd, float scale,
                          const uint64_t *tiles_k, const uint64_t *tiles_v, int tiles, float *out, int fmt, int hd,
-                         const float *sinks, int window, float cap)
+                         const float *sinks, int window, float cap, int temp_after)
 {
     if (n <= 0 || heads <= 0 || kv_heads <= 0 || heads % kv_heads || tiles <= 0 || fmt < 0 || fmt > 3 || hd <= 0 || hd % 4 ||
-        !g->tc_ok)
+        !g->tc_ok || (temp_after > 0 && window > 0))
     {
         return -1;
     }
     const size_t qb = (size_t)n * heads * hd * sizeof(float), tb = (size_t)tiles * sizeof(uint64_t);
     struct attend a = {.n = n, .pos0 = pos0, .heads = heads, .kv_heads = kv_heads, .kvd = kvd, .kd = hd, .vd = hd,
-                       .fk = fmt == 3 ? 1 : fmt, .fv = fmt == 3 ? 2 : fmt, .window = window, .scale = scale, .cap = cap, .pool = 1};
+                       .fk = fmt == 3 ? 1 : fmt, .fv = fmt == 3 ? 2 : fmt, .window = window, .scale = scale, .cap = cap, .pool = 1,
+                       .temp_after = temp_after};
     CUresult r;
     if ((r = scratch(g, 2, qb, &a.q)) != CUDA_SUCCESS || (r = scratch(g, 3, 2 * tb, &a.tiles_k)) != CUDA_SUCCESS ||
         (r = scratch(g, 4, qb, &a.out)) != CUDA_SUCCESS ||

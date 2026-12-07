@@ -1,0 +1,7 @@
+revision ff9388cc4d054cf7f437ea6e47c678475b0016b9
+Downloading 'ai21labs_AI21-Jamba-Mini-1.7-IQ4_XS.gguf' to 'models/t52/jamba/.cache/huggingface/download/RIAFZZoiegcvCW5kd98AHkZyeVI=.ed49ab9987aa6c3ed8074081bbc3956bb9ffce0001ac2d97ffb1eaa8a838baa6.incomplete'
+Download complete. Moving file to models/t52/jamba/ai21labs_AI21-Jamba-Mini-1.7-IQ4_XS.gguf
+models/t52/jamba/ai21labs_AI21-Jamba-Mini-1.7-IQ4_XS.gguf
+DL_EXIT=0
+ai21labs_AI21-Jamba-Mini-1.7-IQ4_XS.gguf: sha256 ok
+DL_ALL_DONE

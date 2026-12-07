@@ -1,0 +1,24 @@
+﻿abi_test: ok
+zig.exe : test
+At line:1 char:302
++ ... tch {} } }; & "C:\Users\Luke Hinojosa\tools\zig\zig.exe" build test - ...
++                 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (test:String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
++- run test w
+swarm: an item from liar failed its check; trying another source
+udp loopback: 135 MB/s
+udp loopback, 2% dropped: 129 MB/s
+node: the dashboard refused the link: Too many wrong passphrases lately; try again in a few minutes.
+failed command: ".\\.zig-cache\\o\\cd6dbd20fd26606a121cea0660ff149e\\test.exe" "--cache-dir=.\\.zig-cache" 
+--seed=0x974a5fef --listen=-
+
+Build Summary: 5/5 steps succeeded; 198/198 tests passed
+test success
++- run test 198 pass (198 total) 12s MaxRSS:68M
+|  +- compile test debug native success 13s MaxRSS:1G
++- run exe abi_test success 13ms
+   +- compile exe abi_test debug native cached 205ms MaxRSS:18M
+
+TEST_EXIT=0

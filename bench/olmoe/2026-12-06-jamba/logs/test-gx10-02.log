@@ -1,0 +1,1086 @@
+abi_test: ok
+test
++- run test w
+swarm: an item from liar failed its check; trying another source
+udp loopback: 72 MB/s
+udp loopback, 2% dropped: 67 MB/s
+parts: olmoe_conv cpu one step layer 0 attention: 3.39e-7
+parts: olmoe_conv cpu one step layer 0 router: same choices
+parts: olmoe_conv cpu one step layer 0 routed: 5.51e-7
+parts: olmoe_conv cpu one step layer 0 ffn: 5.51e-7
+parts: olmoe_conv cpu one step layer 1 attention: 3.98e-7
+parts: olmoe_conv cpu one step layer 1 router: same choices
+parts: olmoe_conv cpu one step layer 1 routed: 3.29e-7
+parts: olmoe_conv cpu one step layer 1 ffn: 3.29e-7
+parts: olmoe_conv cpu then decode layer 0 attention: 3.39e-7
+parts: olmoe_conv cpu then decode layer 0 router: same choices
+parts: olmoe_conv cpu then decode layer 0 routed: 5.51e-7
+parts: olmoe_conv cpu then decode layer 0 ffn: 5.51e-7
+parts: olmoe_conv cpu then decode layer 1 attention: 3.98e-7
+parts: olmoe_conv cpu then decode layer 1 router: same choices
+parts: olmoe_conv cpu then decode layer 1 routed: 3.29e-7
+parts: olmoe_conv cpu then decode layer 1 ffn: 3.29e-7
+parts: olmoe_conv cpu chunks layer 0 attention: 3.39e-7
+parts: olmoe_conv cpu chunks layer 0 router: same choices
+parts: olmoe_conv cpu chunks layer 0 routed: 5.51e-7
+parts: olmoe_conv cpu chunks layer 0 ffn: 5.51e-7
+parts: olmoe_conv cpu chunks layer 1 attention: 3.98e-7
+parts: olmoe_conv cpu chunks layer 1 router: same choices
+parts: olmoe_conv cpu chunks layer 1 routed: 3.29e-7
+parts: olmoe_conv cpu chunks layer 1 ffn: 3.29e-7
+parts: qwen2_moe_conv cpu one step layer 0 attention: 3.13e-7
+parts: qwen2_moe_conv cpu one step layer 0 router: same choices
+parts: qwen2_moe_conv cpu one step layer 0 routed: 5.86e-7
+parts: qwen2_moe_conv cpu one step layer 0 shared: 4.16e-7
+parts: qwen2_moe_conv cpu one step layer 0 ffn: 5.56e-7
+parts: qwen2_moe_conv cpu one step layer 1 attention: 2.57e-7
+parts: qwen2_moe_conv cpu one step layer 1 router: same choices
+parts: qwen2_moe_conv cpu one step layer 1 routed: 3.67e-7
+parts: qwen2_moe_conv cpu one step layer 1 shared: 3.36e-7
+parts: qwen2_moe_conv cpu one step layer 1 ffn: 3.49e-7
+parts: qwen2_moe_conv cpu then decode layer 0 attention: 3.13e-7
+parts: qwen2_moe_conv cpu then decode layer 0 router: same choices
+parts: qwen2_moe_conv cpu then decode layer 0 routed: 5.86e-7
+parts: qwen2_moe_conv cpu then decode layer 0 shared: 4.16e-7
+parts: qwen2_moe_conv cpu then decode layer 0 ffn: 5.56e-7
+parts: qwen2_moe_conv cpu then decode layer 1 attention: 2.57e-7
+parts: qwen2_moe_conv cpu then decode layer 1 router: same choices
+parts: qwen2_moe_conv cpu then decode layer 1 routed: 3.67e-7
+parts: qwen2_moe_conv cpu then decode layer 1 shared: 3.36e-7
+parts: qwen2_moe_conv cpu then decode layer 1 ffn: 3.49e-7
+parts: qwen2_moe_conv cpu chunks layer 0 attention: 3.13e-7
+parts: qwen2_moe_conv cpu chunks layer 0 router: same choices
+parts: qwen2_moe_conv cpu chunks layer 0 routed: 5.86e-7
+parts: qwen2_moe_conv cpu chunks layer 0 shared: 4.16e-7
+parts: qwen2_moe_conv cpu chunks layer 0 ffn: 5.56e-7
+parts: qwen2_moe_conv cpu chunks layer 1 attention: 2.57e-7
+parts: qwen2_moe_conv cpu chunks layer 1 router: same choices
+parts: qwen2_moe_conv cpu chunks layer 1 routed: 3.67e-7
+parts: qwen2_moe_conv cpu chunks layer 1 shared: 3.36e-7
+parts: qwen2_moe_conv cpu chunks layer 1 ffn: 3.49e-7
+parts: qwen3_moe_conv cpu one step layer 0 attention: 3.10e-7
+parts: qwen3_moe_conv cpu one step layer 0 router: same choices
+parts: qwen3_moe_conv cpu one step layer 0 routed: 4.65e-7
+parts: qwen3_moe_conv cpu one step layer 0 ffn: 4.65e-7
+parts: qwen3_moe_conv cpu one step layer 1 attention: 3.09e-7
+parts: qwen3_moe_conv cpu one step layer 1 router: same choices
+parts: qwen3_moe_conv cpu one step layer 1 routed: 4.63e-7
+parts: qwen3_moe_conv cpu one step layer 1 ffn: 4.63e-7
+parts: qwen3_moe_conv cpu then decode layer 0 attention: 3.10e-7
+parts: qwen3_moe_conv cpu then decode layer 0 router: same choices
+parts: qwen3_moe_conv cpu then decode layer 0 routed: 4.65e-7
+parts: qwen3_moe_conv cpu then decode layer 0 ffn: 4.65e-7
+parts: qwen3_moe_conv cpu then decode layer 1 attention: 3.09e-7
+parts: qwen3_moe_conv cpu then decode layer 1 router: same choices
+parts: qwen3_moe_conv cpu then decode layer 1 routed: 4.63e-7
+parts: qwen3_moe_conv cpu then decode layer 1 ffn: 4.63e-7
+parts: qwen3_moe_conv cpu chunks layer 0 attention: 3.10e-7
+parts: qwen3_moe_conv cpu chunks layer 0 router: same choices
+parts: qwen3_moe_conv cpu chunks layer 0 routed: 4.65e-7
+parts: qwen3_moe_conv cpu chunks layer 0 ffn: 4.65e-7
+parts: qwen3_moe_conv cpu chunks layer 1 attention: 3.09e-7
+parts: qwen3_moe_conv cpu chunks layer 1 router: same choices
+parts: qwen3_moe_conv cpu chunks layer 1 routed: 4.63e-7
+parts: qwen3_moe_conv cpu chunks layer 1 ffn: 4.63e-7
+parts: mixtral_conv cpu one step layer 0 attention: 3.78e-7
+parts: mixtral_conv cpu one step layer 0 router: same choices
+parts: mixtral_conv cpu one step layer 0 routed: 5.79e-7
+parts: mixtral_conv cpu one step layer 0 ffn: 5.79e-7
+parts: mixtral_conv cpu one step layer 1 attention: 1.52e-7
+parts: mixtral_conv cpu one step layer 1 router: same choices
+parts: mixtral_conv cpu one step layer 1 routed: 3.60e-7
+parts: mixtral_conv cpu one step layer 1 ffn: 3.60e-7
+parts: mixtral_conv cpu then decode layer 0 attention: 3.78e-7
+parts: mixtral_conv cpu then decode layer 0 router: same choices
+parts: mixtral_conv cpu then decode layer 0 routed: 5.79e-7
+parts: mixtral_conv cpu then decode layer 0 ffn: 5.79e-7
+parts: mixtral_conv cpu then decode layer 1 attention: 1.52e-7
+parts: mixtral_conv cpu then decode layer 1 router: same choices
+parts: mixtral_conv cpu then decode layer 1 routed: 3.60e-7
+parts: mixtral_conv cpu then decode layer 1 ffn: 3.60e-7
+parts: mixtral_conv cpu chunks layer 0 attention: 3.78e-7
+parts: mixtral_conv cpu chunks layer 0 router: same choices
+parts: mixtral_conv cpu chunks layer 0 routed: 5.79e-7
+parts: mixtral_conv cpu chunks layer 0 ffn: 5.79e-7
+parts: mixtral_conv cpu chunks layer 1 attention: 1.52e-7
+parts: mixtral_conv cpu chunks layer 1 router: same choices
+parts: mixtral_conv cpu chunks layer 1 routed: 3.60e-7
+parts: mixtral_conv cpu chunks layer 1 ffn: 3.60e-7
+parts: deepseek_v3_conv cpu one step layer 0 attention: 6.59e-6
+parts: deepseek_v3_conv cpu one step layer 0 dense: 4.31e-7
+parts: deepseek_v3_conv cpu one step layer 1 attention: 5.42e-6
+parts: deepseek_v3_conv cpu one step layer 1 router: 1.79e-7
+parts: deepseek_v3_conv cpu one step layer 1 routed: 2.62e-7
+parts: deepseek_v3_conv cpu one step layer 1 shared: 3.30e-7
+parts: deepseek_v3_conv cpu one step layer 1 ffn: 3.80e-7
+parts: deepseek_v3_conv cpu one step layer 2 attention: 4.50e-6
+parts: deepseek_v3_conv cpu one step layer 2 router: 1.19e-7
+parts: deepseek_v3_conv cpu one step layer 2 routed: 2.94e-7
+parts: deepseek_v3_conv cpu one step layer 2 shared: 4.18e-7
+parts: deepseek_v3_conv cpu one step layer 2 ffn: 2.50e-7
+parts: deepseek_v3_conv cpu then decode layer 0 attention: 6.59e-6
+parts: deepseek_v3_conv cpu then decode layer 0 dense: 4.31e-7
+parts: deepseek_v3_conv cpu then decode layer 1 attention: 5.42e-6
+parts: deepseek_v3_conv cpu then decode layer 1 router: 1.79e-7
+parts: deepseek_v3_conv cpu then decode layer 1 routed: 2.62e-7
+parts: deepseek_v3_conv cpu then decode layer 1 shared: 3.30e-7
+parts: deepseek_v3_conv cpu then decode layer 1 ffn: 3.80e-7
+parts: deepseek_v3_conv cpu then decode layer 2 attention: 4.50e-6
+parts: deepseek_v3_conv cpu then decode layer 2 router: 1.19e-7
+parts: deepseek_v3_conv cpu then decode layer 2 routed: 2.94e-7
+parts: deepseek_v3_conv cpu then decode layer 2 shared: 4.18e-7
+parts: deepseek_v3_conv cpu then decode layer 2 ffn: 2.50e-7
+parts: deepseek_v3_conv cpu chunks layer 0 attention: 6.59e-6
+parts: deepseek_v3_conv cpu chunks layer 0 dense: 4.31e-7
+parts: deepseek_v3_conv cpu chunks layer 1 attention: 5.42e-6
+parts: deepseek_v3_conv cpu chunks layer 1 router: 1.79e-7
+parts: deepseek_v3_conv cpu chunks layer 1 routed: 2.62e-7
+parts: deepseek_v3_conv cpu chunks layer 1 shared: 3.30e-7
+parts: deepseek_v3_conv cpu chunks layer 1 ffn: 3.80e-7
+parts: deepseek_v3_conv cpu chunks layer 2 attention: 4.50e-6
+parts: deepseek_v3_conv cpu chunks layer 2 router: 1.19e-7
+parts: deepseek_v3_conv cpu chunks layer 2 routed: 2.94e-7
+parts: deepseek_v3_conv cpu chunks layer 2 shared: 4.18e-7
+parts: deepseek_v3_conv cpu chunks layer 2 ffn: 2.50e-7
+parts: gpt_oss_conv cpu one step layer 0 attention: 3.91e-7
+parts: gpt_oss_conv cpu one step layer 0 router: 2.98e-7
+parts: gpt_oss_conv cpu one step layer 0 routed: 3.53e-7
+parts: gpt_oss_conv cpu one step layer 0 ffn: 3.53e-7
+parts: gpt_oss_conv cpu one step layer 1 attention: 5.34e-7
+parts: gpt_oss_conv cpu one step layer 1 router: 2.68e-7
+parts: gpt_oss_conv cpu one step layer 1 routed: 3.84e-7
+parts: gpt_oss_conv cpu one step layer 1 ffn: 3.84e-7
+parts: gpt_oss_conv cpu one step layer 2 attention: 4.19e-7
+parts: gpt_oss_conv cpu one step layer 2 router: 4.77e-7
+parts: gpt_oss_conv cpu one step layer 2 routed: 4.59e-7
+parts: gpt_oss_conv cpu one step layer 2 ffn: 4.59e-7
+parts: gpt_oss_conv cpu then decode layer 0 attention: 3.91e-7
+parts: gpt_oss_conv cpu then decode layer 0 router: 2.98e-7
+parts: gpt_oss_conv cpu then decode layer 0 routed: 3.53e-7
+parts: gpt_oss_conv cpu then decode layer 0 ffn: 3.53e-7
+parts: gpt_oss_conv cpu then decode layer 1 attention: 5.34e-7
+parts: gpt_oss_conv cpu then decode layer 1 router: 2.68e-7
+parts: gpt_oss_conv cpu then decode layer 1 routed: 3.84e-7
+parts: gpt_oss_conv cpu then decode layer 1 ffn: 3.84e-7
+parts: gpt_oss_conv cpu then decode layer 2 attention: 4.19e-7
+parts: gpt_oss_conv cpu then decode layer 2 router: 4.77e-7
+parts: gpt_oss_conv cpu then decode layer 2 routed: 4.59e-7
+parts: gpt_oss_conv cpu then decode layer 2 ffn: 4.59e-7
+parts: gpt_oss_conv cpu chunks layer 0 attention: 3.91e-7
+parts: gpt_oss_conv cpu chunks layer 0 router: 2.98e-7
+parts: gpt_oss_conv cpu chunks layer 0 routed: 3.53e-7
+parts: gpt_oss_conv cpu chunks layer 0 ffn: 3.53e-7
+parts: gpt_oss_conv cpu chunks layer 1 attention: 5.34e-7
+parts: gpt_oss_conv cpu chunks layer 1 router: 2.68e-7
+parts: gpt_oss_conv cpu chunks layer 1 routed: 3.84e-7
+parts: gpt_oss_conv cpu chunks layer 1 ffn: 3.84e-7
+parts: gpt_oss_conv cpu chunks layer 2 attention: 4.19e-7
+parts: gpt_oss_conv cpu chunks layer 2 router: 4.77e-7
+parts: gpt_oss_conv cpu chunks layer 2 routed: 4.59e-7
+parts: gpt_oss_conv cpu chunks layer 2 ffn: 4.59e-7
+parts: qwen3_5_moe_conv cpu one step layer 0 attention: 4.74e-7
+parts: qwen3_5_moe_conv cpu one step layer 0 router: 7.15e-7
+parts: qwen3_5_moe_conv cpu one step layer 0 routed: 7.10e-7
+parts: qwen3_5_moe_conv cpu one step layer 0 shared: 3.80e-7
+parts: qwen3_5_moe_conv cpu one step layer 0 ffn: 6.71e-7
+parts: qwen3_5_moe_conv cpu one step layer 1 attention: 1.11e-6
+parts: qwen3_5_moe_conv cpu one step layer 1 router: 4.77e-7
+parts: qwen3_5_moe_conv cpu one step layer 1 routed: 4.90e-7
+parts: qwen3_5_moe_conv cpu one step layer 1 shared: 4.60e-7
+parts: qwen3_5_moe_conv cpu one step layer 1 ffn: 4.56e-7
+parts: qwen3_5_moe_conv cpu one step layer 2 attention: 1.24e-6
+parts: qwen3_5_moe_conv cpu one step layer 2 router: 7.15e-7
+parts: qwen3_5_moe_conv cpu one step layer 2 routed: 6.89e-7
+parts: qwen3_5_moe_conv cpu one step layer 2 shared: 2.88e-7
+parts: qwen3_5_moe_conv cpu one step layer 2 ffn: 6.24e-7
+parts: qwen3_5_moe_conv cpu one step layer 3 attention: 3.36e-7
+parts: qwen3_5_moe_conv cpu one step layer 3 router: 2.98e-7
+parts: qwen3_5_moe_conv cpu one step layer 3 routed: 4.14e-7
+parts: qwen3_5_moe_conv cpu one step layer 3 shared: 4.69e-7
+parts: qwen3_5_moe_conv cpu one step layer 3 ffn: 3.80e-7
+parts: qwen3_5_moe_conv cpu then decode layer 0 attention: 4.74e-7
+parts: qwen3_5_moe_conv cpu then decode layer 0 router: 7.15e-7
+parts: qwen3_5_moe_conv cpu then decode layer 0 routed: 7.10e-7
+parts: qwen3_5_moe_conv cpu then decode layer 0 shared: 3.80e-7
+parts: qwen3_5_moe_conv cpu then decode layer 0 ffn: 6.71e-7
+parts: qwen3_5_moe_conv cpu then decode layer 1 attention: 1.11e-6
+parts: qwen3_5_moe_conv cpu then decode layer 1 router: 4.77e-7
+parts: qwen3_5_moe_conv cpu then decode layer 1 routed: 4.90e-7
+parts: qwen3_5_moe_conv cpu then decode layer 1 shared: 4.60e-7
+parts: qwen3_5_moe_conv cpu then decode layer 1 ffn: 4.56e-7
+parts: qwen3_5_moe_conv cpu then decode layer 2 attention: 1.24e-6
+parts: qwen3_5_moe_conv cpu then decode layer 2 router: 7.15e-7
+parts: qwen3_5_moe_conv cpu then decode layer 2 routed: 6.89e-7
+parts: qwen3_5_moe_conv cpu then decode layer 2 shared: 2.88e-7
+parts: qwen3_5_moe_conv cpu then decode layer 2 ffn: 6.24e-7
+parts: qwen3_5_moe_conv cpu then decode layer 3 attention: 3.36e-7
+parts: qwen3_5_moe_conv cpu then decode layer 3 router: 2.98e-7
+parts: qwen3_5_moe_conv cpu then decode layer 3 routed: 4.14e-7
+parts: qwen3_5_moe_conv cpu then decode layer 3 shared: 4.69e-7
+parts: qwen3_5_moe_conv cpu then decode layer 3 ffn: 3.80e-7
+parts: qwen3_5_moe_conv cpu chunks layer 0 attention: 4.74e-7
+parts: qwen3_5_moe_conv cpu chunks layer 0 router: 7.15e-7
+parts: qwen3_5_moe_conv cpu chunks layer 0 routed: 7.10e-7
+parts: qwen3_5_moe_conv cpu chunks layer 0 shared: 3.80e-7
+parts: qwen3_5_moe_conv cpu chunks layer 0 ffn: 6.71e-7
+parts: qwen3_5_moe_conv cpu chunks layer 1 attention: 1.11e-6
+parts: qwen3_5_moe_conv cpu chunks layer 1 router: 4.77e-7
+parts: qwen3_5_moe_conv cpu chunks layer 1 routed: 4.90e-7
+parts: qwen3_5_moe_conv cpu chunks layer 1 shared: 4.60e-7
+parts: qwen3_5_moe_conv cpu chunks layer 1 ffn: 4.56e-7
+parts: qwen3_5_moe_conv cpu chunks layer 2 attention: 1.24e-6
+parts: qwen3_5_moe_conv cpu chunks layer 2 router: 7.15e-7
+parts: qwen3_5_moe_conv cpu chunks layer 2 routed: 6.89e-7
+parts: qwen3_5_moe_conv cpu chunks layer 2 shared: 2.88e-7
+parts: qwen3_5_moe_conv cpu chunks layer 2 ffn: 6.24e-7
+parts: qwen3_5_moe_conv cpu chunks layer 3 attention: 3.36e-7
+parts: qwen3_5_moe_conv cpu chunks layer 3 router: 2.98e-7
+parts: qwen3_5_moe_conv cpu chunks layer 3 routed: 4.14e-7
+parts: qwen3_5_moe_conv cpu chunks layer 3 shared: 4.69e-7
+parts: qwen3_5_moe_conv cpu chunks layer 3 ffn: 3.80e-7
+parts: qwen4_exp_conv cpu one step layer 0 attention: 5.26e-7
+parts: qwen4_exp_conv cpu one step layer 0 router: 1.79e-7
+parts: qwen4_exp_conv cpu one step layer 0 routed: 1.71e-7
+parts: qwen4_exp_conv cpu one step layer 0 shared: 1.27e-7
+parts: qwen4_exp_conv cpu one step layer 0 ffn: 1.79e-7
+parts: qwen4_exp_conv cpu one step layer 1 attention: 4.71e-7
+parts: qwen4_exp_conv cpu one step layer 1 router: 2.38e-7
+parts: qwen4_exp_conv cpu one step layer 1 routed: 1.49e-7
+parts: qwen4_exp_conv cpu one step layer 1 shared: 1.19e-7
+parts: qwen4_exp_conv cpu one step layer 1 ffn: 1.79e-7
+parts: qwen4_exp_conv cpu one step layer 2 attention: 4.99e-7
+parts: qwen4_exp_conv cpu one step layer 2 router: 3.28e-7
+parts: qwen4_exp_conv cpu one step layer 2 routed: 1.49e-7
+parts: qwen4_exp_conv cpu one step layer 2 shared: 8.94e-8
+parts: qwen4_exp_conv cpu one step layer 2 ffn: 2.09e-7
+parts: qwen4_exp_conv cpu one step layer 3 attention: 1.79e-7
+parts: qwen4_exp_conv cpu one step layer 3 router: 2.98e-7
+parts: qwen4_exp_conv cpu one step layer 3 routed: 2.68e-7
+parts: qwen4_exp_conv cpu one step layer 3 shared: 7.45e-8
+parts: qwen4_exp_conv cpu one step layer 3 ffn: 2.68e-7
+parts: qwen4_exp_conv cpu then decode layer 0 attention: 5.26e-7
+parts: qwen4_exp_conv cpu then decode layer 0 router: 1.79e-7
+parts: qwen4_exp_conv cpu then decode layer 0 routed: 1.71e-7
+parts: qwen4_exp_conv cpu then decode layer 0 shared: 1.27e-7
+parts: qwen4_exp_conv cpu then decode layer 0 ffn: 1.79e-7
+parts: qwen4_exp_conv cpu then decode layer 1 attention: 4.71e-7
+parts: qwen4_exp_conv cpu then decode layer 1 router: 2.38e-7
+parts: qwen4_exp_conv cpu then decode layer 1 routed: 1.49e-7
+parts: qwen4_exp_conv cpu then decode layer 1 shared: 1.19e-7
+parts: qwen4_exp_conv cpu then decode layer 1 ffn: 1.79e-7
+parts: qwen4_exp_conv cpu then decode layer 2 attention: 4.99e-7
+parts: qwen4_exp_conv cpu then decode layer 2 router: 3.28e-7
+parts: qwen4_exp_conv cpu then decode layer 2 routed: 1.49e-7
+parts: qwen4_exp_conv cpu then decode layer 2 shared: 8.94e-8
+parts: qwen4_exp_conv cpu then decode layer 2 ffn: 2.09e-7
+parts: qwen4_exp_conv cpu then decode layer 3 attention: 1.79e-7
+parts: qwen4_exp_conv cpu then decode layer 3 router: 2.98e-7
+parts: qwen4_exp_conv cpu then decode layer 3 routed: 2.68e-7
+parts: qwen4_exp_conv cpu then decode layer 3 shared: 7.45e-8
+parts: qwen4_exp_conv cpu then decode layer 3 ffn: 2.68e-7
+parts: qwen4_exp_conv cpu chunks layer 0 attention: 5.26e-7
+parts: qwen4_exp_conv cpu chunks layer 0 router: 1.79e-7
+parts: qwen4_exp_conv cpu chunks layer 0 routed: 1.71e-7
+parts: qwen4_exp_conv cpu chunks layer 0 shared: 1.27e-7
+parts: qwen4_exp_conv cpu chunks layer 0 ffn: 1.79e-7
+parts: qwen4_exp_conv cpu chunks layer 1 attention: 4.71e-7
+parts: qwen4_exp_conv cpu chunks layer 1 router: 2.38e-7
+parts: qwen4_exp_conv cpu chunks layer 1 routed: 1.49e-7
+parts: qwen4_exp_conv cpu chunks layer 1 shared: 1.19e-7
+parts: qwen4_exp_conv cpu chunks layer 1 ffn: 1.79e-7
+parts: qwen4_exp_conv cpu chunks layer 2 attention: 4.99e-7
+parts: qwen4_exp_conv cpu chunks layer 2 router: 3.28e-7
+parts: qwen4_exp_conv cpu chunks layer 2 routed: 1.49e-7
+parts: qwen4_exp_conv cpu chunks layer 2 shared: 8.94e-8
+parts: qwen4_exp_conv cpu chunks layer 2 ffn: 2.09e-7
+parts: qwen4_exp_conv cpu chunks layer 3 attention: 1.79e-7
+parts: qwen4_exp_conv cpu chunks layer 3 router: 2.98e-7
+parts: qwen4_exp_conv cpu chunks layer 3 routed: 2.68e-7
+parts: qwen4_exp_conv cpu chunks layer 3 shared: 7.45e-8
+parts: qwen4_exp_conv cpu chunks layer 3 ffn: 2.68e-7
+parts: glm5_next_conv cpu one step layer 0 attention: 6.79e-7
+parts: glm5_next_conv cpu one step layer 0 dense: 3.49e-7
+parts: glm5_next_conv cpu one step layer 1 attention: 4.62e-7
+parts: glm5_next_conv cpu one step layer 1 dense: 3.58e-7
+parts: glm5_next_conv cpu one step layer 2 attention: 4.33e-7
+parts: glm5_next_conv cpu one step layer 2 dense: 2.67e-7
+parts: glm5_next_conv cpu one step layer 3 attention: 4.67e-7
+parts: glm5_next_conv cpu one step layer 3 router: 2.38e-7
+parts: glm5_next_conv cpu one step layer 3 routed: 2.54e-7
+parts: glm5_next_conv cpu one step layer 3 shared: 3.71e-7
+parts: glm5_next_conv cpu one step layer 3 ffn: 2.76e-7
+parts: glm5_next_conv cpu one step layer 4 attention: 6.93e-7
+parts: glm5_next_conv cpu one step layer 4 router: 1.19e-7
+parts: glm5_next_conv cpu one step layer 4 routed: 5.04e-7
+parts: glm5_next_conv cpu one step layer 4 shared: 3.43e-7
+parts: glm5_next_conv cpu one step layer 4 ffn: 5.18e-7
+parts: glm5_next_conv cpu then decode layer 0 attention: 6.79e-7
+parts: glm5_next_conv cpu then decode layer 0 dense: 3.49e-7
+parts: glm5_next_conv cpu then decode layer 1 attention: 4.62e-7
+parts: glm5_next_conv cpu then decode layer 1 dense: 3.58e-7
+parts: glm5_next_conv cpu then decode layer 2 attention: 4.33e-7
+parts: glm5_next_conv cpu then decode layer 2 dense: 2.67e-7
+parts: glm5_next_conv cpu then decode layer 3 attention: 4.67e-7
+parts: glm5_next_conv cpu then decode layer 3 router: 2.38e-7
+parts: glm5_next_conv cpu then decode layer 3 routed: 2.54e-7
+parts: glm5_next_conv cpu then decode layer 3 shared: 3.71e-7
+parts: glm5_next_conv cpu then decode layer 3 ffn: 2.76e-7
+parts: glm5_next_conv cpu then decode layer 4 attention: 6.93e-7
+parts: glm5_next_conv cpu then decode layer 4 router: 1.19e-7
+parts: glm5_next_conv cpu then decode layer 4 routed: 5.04e-7
+parts: glm5_next_conv cpu then decode layer 4 shared: 3.43e-7
+parts: glm5_next_conv cpu then decode layer 4 ffn: 5.18e-7
+parts: glm5_next_conv cpu chunks layer 0 attention: 6.79e-7
+parts: glm5_next_conv cpu chunks layer 0 dense: 3.49e-7
+parts: glm5_next_conv cpu chunks layer 1 attention: 4.62e-7
+parts: glm5_next_conv cpu chunks layer 1 dense: 3.58e-7
+parts: glm5_next_conv cpu chunks layer 2 attention: 4.33e-7
+parts: glm5_next_conv cpu chunks layer 2 dense: 2.67e-7
+parts: glm5_next_conv cpu chunks layer 3 attention: 4.67e-7
+parts: glm5_next_conv cpu chunks layer 3 router: 2.38e-7
+parts: glm5_next_conv cpu chunks layer 3 routed: 2.54e-7
+parts: glm5_next_conv cpu chunks layer 3 shared: 3.71e-7
+parts: glm5_next_conv cpu chunks layer 3 ffn: 2.76e-7
+parts: glm5_next_conv cpu chunks layer 4 attention: 6.93e-7
+parts: glm5_next_conv cpu chunks layer 4 router: 1.19e-7
+parts: glm5_next_conv cpu chunks layer 4 routed: 5.04e-7
+parts: glm5_next_conv cpu chunks layer 4 shared: 3.43e-7
+parts: glm5_next_conv cpu chunks layer 4 ffn: 5.18e-7
+parts: dots1_conv cpu one step layer 0 attention: 4.05e-7
+parts: dots1_conv cpu one step layer 0 dense: 3.68e-7
+parts: dots1_conv cpu one step layer 1 attention: 3.99e-7
+parts: dots1_conv cpu one step layer 1 router: same choices
+parts: dots1_conv cpu one step layer 1 routed: 3.53e-7
+parts: dots1_conv cpu one step layer 1 shared: 3.49e-7
+parts: dots1_conv cpu one step layer 1 ffn: 2.69e-7
+parts: dots1_conv cpu then decode layer 0 attention: 4.05e-7
+parts: dots1_conv cpu then decode layer 0 dense: 3.68e-7
+parts: dots1_conv cpu then decode layer 1 attention: 3.99e-7
+parts: dots1_conv cpu then decode layer 1 router: same choices
+parts: dots1_conv cpu then decode layer 1 routed: 3.53e-7
+parts: dots1_conv cpu then decode layer 1 shared: 3.49e-7
+parts: dots1_conv cpu then decode layer 1 ffn: 2.69e-7
+parts: dots1_conv cpu chunks layer 0 attention: 4.05e-7
+parts: dots1_conv cpu chunks layer 0 dense: 3.68e-7
+parts: dots1_conv cpu chunks layer 1 attention: 3.99e-7
+parts: dots1_conv cpu chunks layer 1 router: same choices
+parts: dots1_conv cpu chunks layer 1 routed: 3.53e-7
+parts: dots1_conv cpu chunks layer 1 shared: 3.49e-7
+parts: dots1_conv cpu chunks layer 1 ffn: 2.69e-7
+parts: glm4_moe_conv cpu one step layer 0 attention: 3.18e-7
+parts: glm4_moe_conv cpu one step layer 0 dense: 4.12e-7
+parts: glm4_moe_conv cpu one step layer 1 attention: 2.96e-7
+parts: glm4_moe_conv cpu one step layer 1 router: same choices
+parts: glm4_moe_conv cpu one step layer 1 routed: 3.28e-7
+parts: glm4_moe_conv cpu one step layer 1 shared: 5.28e-7
+parts: glm4_moe_conv cpu one step layer 1 ffn: 5.19e-7
+parts: glm4_moe_conv cpu one step layer 2 attention: 2.81e-7
+parts: glm4_moe_conv cpu one step layer 2 router: same choices
+parts: glm4_moe_conv cpu one step layer 2 routed: 3.69e-7
+parts: glm4_moe_conv cpu one step layer 2 shared: 3.16e-7
+parts: glm4_moe_conv cpu one step layer 2 ffn: 3.40e-7
+parts: glm4_moe_conv cpu then decode layer 0 attention: 3.18e-7
+parts: glm4_moe_conv cpu then decode layer 0 dense: 4.12e-7
+parts: glm4_moe_conv cpu then decode layer 1 attention: 2.96e-7
+parts: glm4_moe_conv cpu then decode layer 1 router: same choices
+parts: glm4_moe_conv cpu then decode layer 1 routed: 3.28e-7
+parts: glm4_moe_conv cpu then decode layer 1 shared: 5.28e-7
+parts: glm4_moe_conv cpu then decode layer 1 ffn: 5.19e-7
+parts: glm4_moe_conv cpu then decode layer 2 attention: 2.81e-7
+parts: glm4_moe_conv cpu then decode layer 2 router: same choices
+parts: glm4_moe_conv cpu then decode layer 2 routed: 3.69e-7
+parts: glm4_moe_conv cpu then decode layer 2 shared: 3.16e-7
+parts: glm4_moe_conv cpu then decode layer 2 ffn: 3.40e-7
+parts: glm4_moe_conv cpu chunks layer 0 attention: 3.18e-7
+parts: glm4_moe_conv cpu chunks layer 0 dense: 4.12e-7
+parts: glm4_moe_conv cpu chunks layer 1 attention: 2.96e-7
+parts: glm4_moe_conv cpu chunks layer 1 router: same choices
+parts: glm4_moe_conv cpu chunks layer 1 routed: 3.28e-7
+parts: glm4_moe_conv cpu chunks layer 1 shared: 5.28e-7
+parts: glm4_moe_conv cpu chunks layer 1 ffn: 5.19e-7
+parts: glm4_moe_conv cpu chunks layer 2 attention: 2.81e-7
+parts: glm4_moe_conv cpu chunks layer 2 router: same choices
+parts: glm4_moe_conv cpu chunks layer 2 routed: 3.69e-7
+parts: glm4_moe_conv cpu chunks layer 2 shared: 3.16e-7
+parts: glm4_moe_conv cpu chunks layer 2 ffn: 3.40e-7
+parts: glm4_moe_47_conv cpu one step layer 0 attention: 2.92e-7
+parts: glm4_moe_47_conv cpu one step layer 0 dense: 3.26e-7
+parts: glm4_moe_47_conv cpu one step layer 1 attention: 3.14e-7
+parts: glm4_moe_47_conv cpu one step layer 1 router: same choices
+parts: glm4_moe_47_conv cpu one step layer 1 routed: 3.92e-7
+parts: glm4_moe_47_conv cpu one step layer 1 shared: 3.53e-7
+parts: glm4_moe_47_conv cpu one step layer 1 ffn: 4.37e-7
+parts: glm4_moe_47_conv cpu one step layer 2 attention: 2.84e-7
+parts: glm4_moe_47_conv cpu one step layer 2 router: same choices
+parts: glm4_moe_47_conv cpu one step layer 2 routed: 3.78e-7
+parts: glm4_moe_47_conv cpu one step layer 2 shared: 3.32e-7
+parts: glm4_moe_47_conv cpu one step layer 2 ffn: 2.84e-7
+parts: glm4_moe_47_conv cpu then decode layer 0 attention: 2.92e-7
+parts: glm4_moe_47_conv cpu then decode layer 0 dense: 3.26e-7
+parts: glm4_moe_47_conv cpu then decode layer 1 attention: 3.14e-7
+parts: glm4_moe_47_conv cpu then decode layer 1 router: same choices
+parts: glm4_moe_47_conv cpu then decode layer 1 routed: 3.92e-7
+parts: glm4_moe_47_conv cpu then decode layer 1 shared: 3.53e-7
+parts: glm4_moe_47_conv cpu then decode layer 1 ffn: 4.37e-7
+parts: glm4_moe_47_conv cpu then decode layer 2 attention: 2.84e-7
+parts: glm4_moe_47_conv cpu then decode layer 2 router: same choices
+parts: glm4_moe_47_conv cpu then decode layer 2 routed: 3.78e-7
+parts: glm4_moe_47_conv cpu then decode layer 2 shared: 3.32e-7
+parts: glm4_moe_47_conv cpu then decode layer 2 ffn: 2.84e-7
+parts: glm4_moe_47_conv cpu chunks layer 0 attention: 2.92e-7
+parts: glm4_moe_47_conv cpu chunks layer 0 dense: 3.26e-7
+parts: glm4_moe_47_conv cpu chunks layer 1 attention: 3.14e-7
+parts: glm4_moe_47_conv cpu chunks layer 1 router: same choices
+parts: glm4_moe_47_conv cpu chunks layer 1 routed: 3.92e-7
+parts: glm4_moe_47_conv cpu chunks layer 1 shared: 3.53e-7
+parts: glm4_moe_47_conv cpu chunks layer 1 ffn: 4.37e-7
+parts: glm4_moe_47_conv cpu chunks layer 2 attention: 2.84e-7
+parts: glm4_moe_47_conv cpu chunks layer 2 router: same choices
+parts: glm4_moe_47_conv cpu chunks layer 2 routed: 3.78e-7
+parts: glm4_moe_47_conv cpu chunks layer 2 shared: 3.32e-7
+parts: glm4_moe_47_conv cpu chunks layer 2 ffn: 2.84e-7
+parts: qwen3_next_conv cpu one step layer 0 attention: 7.70e-7
+parts: qwen3_next_conv cpu one step layer 0 router: same choices
+parts: qwen3_next_conv cpu one step layer 0 routed: 2.54e-7
+parts: qwen3_next_conv cpu one step layer 0 shared: 4.22e-7
+parts: qwen3_next_conv cpu one step layer 0 ffn: 2.83e-7
+parts: qwen3_next_conv cpu one step layer 1 attention: 3.53e-7
+parts: qwen3_next_conv cpu one step layer 1 router: same choices
+parts: qwen3_next_conv cpu one step layer 1 routed: 4.47e-7
+parts: qwen3_next_conv cpu one step layer 1 shared: 3.45e-7
+parts: qwen3_next_conv cpu one step layer 1 ffn: 3.45e-7
+parts: qwen3_next_conv cpu one step layer 2 attention: 8.86e-7
+parts: qwen3_next_conv cpu one step layer 2 router: same choices
+parts: qwen3_next_conv cpu one step layer 2 routed: 4.92e-7
+parts: qwen3_next_conv cpu one step layer 2 shared: 3.72e-7
+parts: qwen3_next_conv cpu one step layer 2 ffn: 4.48e-7
+parts: qwen3_next_conv cpu one step layer 3 attention: 2.86e-7
+parts: qwen3_next_conv cpu one step layer 3 router: same choices
+parts: qwen3_next_conv cpu one step layer 3 routed: 4.55e-7
+parts: qwen3_next_conv cpu one step layer 3 shared: 4.40e-7
+parts: qwen3_next_conv cpu one step layer 3 ffn: 4.06e-7
+parts: qwen3_next_conv cpu then decode layer 0 attention: 7.70e-7
+parts: qwen3_next_conv cpu then decode layer 0 router: same choices
+parts: qwen3_next_conv cpu then decode layer 0 routed: 2.54e-7
+parts: qwen3_next_conv cpu then decode layer 0 shared: 4.22e-7
+parts: qwen3_next_conv cpu then decode layer 0 ffn: 2.83e-7
+parts: qwen3_next_conv cpu then decode layer 1 attention: 3.53e-7
+parts: qwen3_next_conv cpu then decode layer 1 router: same choices
+parts: qwen3_next_conv cpu then decode layer 1 routed: 4.47e-7
+parts: qwen3_next_conv cpu then decode layer 1 shared: 3.45e-7
+parts: qwen3_next_conv cpu then decode layer 1 ffn: 3.45e-7
+parts: qwen3_next_conv cpu then decode layer 2 attention: 8.86e-7
+parts: qwen3_next_conv cpu then decode layer 2 router: same choices
+parts: qwen3_next_conv cpu then decode layer 2 routed: 4.92e-7
+parts: qwen3_next_conv cpu then decode layer 2 shared: 3.72e-7
+parts: qwen3_next_conv cpu then decode layer 2 ffn: 4.48e-7
+parts: qwen3_next_conv cpu then decode layer 3 attention: 2.86e-7
+parts: qwen3_next_conv cpu then decode layer 3 router: same choices
+parts: qwen3_next_conv cpu then decode layer 3 routed: 4.55e-7
+parts: qwen3_next_conv cpu then decode layer 3 shared: 4.40e-7
+parts: qwen3_next_conv cpu then decode layer 3 ffn: 4.06e-7
+parts: qwen3_next_conv cpu chunks layer 0 attention: 7.70e-7
+parts: qwen3_next_conv cpu chunks layer 0 router: same choices
+parts: qwen3_next_conv cpu chunks layer 0 routed: 2.54e-7
+parts: qwen3_next_conv cpu chunks layer 0 shared: 4.22e-7
+parts: qwen3_next_conv cpu chunks layer 0 ffn: 2.83e-7
+parts: qwen3_next_conv cpu chunks layer 1 attention: 3.53e-7
+parts: qwen3_next_conv cpu chunks layer 1 router: same choices
+parts: qwen3_next_conv cpu chunks layer 1 routed: 4.47e-7
+parts: qwen3_next_conv cpu chunks layer 1 shared: 3.45e-7
+parts: qwen3_next_conv cpu chunks layer 1 ffn: 3.45e-7
+parts: qwen3_next_conv cpu chunks layer 2 attention: 8.86e-7
+parts: qwen3_next_conv cpu chunks layer 2 router: same choices
+parts: qwen3_next_conv cpu chunks layer 2 routed: 4.92e-7
+parts: qwen3_next_conv cpu chunks layer 2 shared: 3.72e-7
+parts: qwen3_next_conv cpu chunks layer 2 ffn: 4.48e-7
+parts: qwen3_next_conv cpu chunks layer 3 attention: 2.86e-7
+parts: qwen3_next_conv cpu chunks layer 3 router: same choices
+parts: qwen3_next_conv cpu chunks layer 3 routed: 4.55e-7
+parts: qwen3_next_conv cpu chunks layer 3 shared: 4.40e-7
+parts: qwen3_next_conv cpu chunks layer 3 ffn: 4.06e-7
+parts: minimax_m2_conv cpu one step layer 0 attention: 2.42e-7
+parts: minimax_m2_conv cpu one step layer 0 router: 1.19e-7
+parts: minimax_m2_conv cpu one step layer 0 routed: 3.30e-7
+parts: minimax_m2_conv cpu one step layer 0 ffn: 3.30e-7
+parts: minimax_m2_conv cpu one step layer 1 attention: 2.31e-7
+parts: minimax_m2_conv cpu one step layer 1 router: 1.19e-7
+parts: minimax_m2_conv cpu one step layer 1 routed: 3.47e-7
+parts: minimax_m2_conv cpu one step layer 1 ffn: 3.47e-7
+parts: minimax_m2_conv cpu then decode layer 0 attention: 2.42e-7
+parts: minimax_m2_conv cpu then decode layer 0 router: 1.19e-7
+parts: minimax_m2_conv cpu then decode layer 0 routed: 3.30e-7
+parts: minimax_m2_conv cpu then decode layer 0 ffn: 3.30e-7
+parts: minimax_m2_conv cpu then decode layer 1 attention: 2.31e-7
+parts: minimax_m2_conv cpu then decode layer 1 router: 1.19e-7
+parts: minimax_m2_conv cpu then decode layer 1 routed: 3.47e-7
+parts: minimax_m2_conv cpu then decode layer 1 ffn: 3.47e-7
+parts: minimax_m2_conv cpu chunks layer 0 attention: 2.42e-7
+parts: minimax_m2_conv cpu chunks layer 0 router: 1.19e-7
+parts: minimax_m2_conv cpu chunks layer 0 routed: 3.30e-7
+parts: minimax_m2_conv cpu chunks layer 0 ffn: 3.30e-7
+parts: minimax_m2_conv cpu chunks layer 1 attention: 2.31e-7
+parts: minimax_m2_conv cpu chunks layer 1 router: 1.19e-7
+parts: minimax_m2_conv cpu chunks layer 1 routed: 3.47e-7
+parts: minimax_m2_conv cpu chunks layer 1 ffn: 3.47e-7
+parts: hunyuan_v1_moe_conv cpu one step layer 0 attention: 4.95e-7
+parts: hunyuan_v1_moe_conv cpu one step layer 0 router: 3.58e-7
+parts: hunyuan_v1_moe_conv cpu one step layer 0 routed: 5.07e-7
+parts: hunyuan_v1_moe_conv cpu one step layer 0 ffn: 5.51e-7
+parts: hunyuan_v1_moe_conv cpu one step layer 1 attention: 5.87e-7
+parts: hunyuan_v1_moe_conv cpu one step layer 1 router: 1.79e-7
+parts: hunyuan_v1_moe_conv cpu one step layer 1 routed: 4.97e-7
+parts: hunyuan_v1_moe_conv cpu one step layer 1 ffn: 7.42e-7
+parts: hunyuan_v1_moe_conv cpu then decode layer 0 attention: 4.95e-7
+parts: hunyuan_v1_moe_conv cpu then decode layer 0 router: 3.58e-7
+parts: hunyuan_v1_moe_conv cpu then decode layer 0 routed: 5.07e-7
+parts: hunyuan_v1_moe_conv cpu then decode layer 0 ffn: 5.51e-7
+parts: hunyuan_v1_moe_conv cpu then decode layer 1 attention: 5.87e-7
+parts: hunyuan_v1_moe_conv cpu then decode layer 1 router: 1.79e-7
+parts: hunyuan_v1_moe_conv cpu then decode layer 1 routed: 4.97e-7
+parts: hunyuan_v1_moe_conv cpu then decode layer 1 ffn: 7.42e-7
+parts: hunyuan_v1_moe_conv cpu chunks layer 0 attention: 4.95e-7
+parts: hunyuan_v1_moe_conv cpu chunks layer 0 router: 3.58e-7
+parts: hunyuan_v1_moe_conv cpu chunks layer 0 routed: 5.07e-7
+parts: hunyuan_v1_moe_conv cpu chunks layer 0 ffn: 5.51e-7
+parts: hunyuan_v1_moe_conv cpu chunks layer 1 attention: 5.87e-7
+parts: hunyuan_v1_moe_conv cpu chunks layer 1 router: 1.79e-7
+parts: hunyuan_v1_moe_conv cpu chunks layer 1 routed: 4.97e-7
+parts: hunyuan_v1_moe_conv cpu chunks layer 1 ffn: 7.42e-7
+parts: ernie4_5_moe_conv cpu one step layer 0 attention: 3.22e-7
+parts: ernie4_5_moe_conv cpu one step layer 0 dense: 2.79e-7
+parts: ernie4_5_moe_conv cpu one step layer 1 attention: 3.29e-7
+parts: ernie4_5_moe_conv cpu one step layer 1 router: 2.38e-7
+parts: ernie4_5_moe_conv cpu one step layer 1 routed: 4.87e-7
+parts: ernie4_5_moe_conv cpu one step layer 1 shared: 2.69e-7
+parts: ernie4_5_moe_conv cpu one step layer 1 ffn: 3.44e-7
+parts: ernie4_5_moe_conv cpu then decode layer 0 attention: 3.22e-7
+parts: ernie4_5_moe_conv cpu then decode layer 0 dense: 2.79e-7
+parts: ernie4_5_moe_conv cpu then decode layer 1 attention: 3.29e-7
+parts: ernie4_5_moe_conv cpu then decode layer 1 router: 2.38e-7
+parts: ernie4_5_moe_conv cpu then decode layer 1 routed: 4.87e-7
+parts: ernie4_5_moe_conv cpu then decode layer 1 shared: 2.69e-7
+parts: ernie4_5_moe_conv cpu then decode layer 1 ffn: 3.44e-7
+parts: ernie4_5_moe_conv cpu chunks layer 0 attention: 3.22e-7
+parts: ernie4_5_moe_conv cpu chunks layer 0 dense: 2.79e-7
+parts: ernie4_5_moe_conv cpu chunks layer 1 attention: 3.29e-7
+parts: ernie4_5_moe_conv cpu chunks layer 1 router: 2.38e-7
+parts: ernie4_5_moe_conv cpu chunks layer 1 routed: 4.87e-7
+parts: ernie4_5_moe_conv cpu chunks layer 1 shared: 2.69e-7
+parts: ernie4_5_moe_conv cpu chunks layer 1 ffn: 3.44e-7
+parts: mistral4_conv cpu one step layer 0 attention: 4.84e-7
+parts: mistral4_conv cpu one step layer 0 dense: 4.57e-7
+parts: mistral4_conv cpu one step layer 1 attention: 4.06e-7
+parts: mistral4_conv cpu one step layer 1 router: 4.17e-7
+parts: mistral4_conv cpu one step layer 1 routed: 4.75e-7
+parts: mistral4_conv cpu one step layer 1 shared: 2.78e-7
+parts: mistral4_conv cpu one step layer 1 ffn: 2.95e-7
+parts: mistral4_conv cpu one step layer 2 attention: 5.12e-7
+parts: mistral4_conv cpu one step layer 2 router: 4.77e-7
+parts: mistral4_conv cpu one step layer 2 routed: 3.37e-7
+parts: mistral4_conv cpu one step layer 2 shared: 3.54e-7
+parts: mistral4_conv cpu one step layer 2 ffn: 4.23e-7
+parts: mistral4_conv cpu then decode layer 0 attention: 4.84e-7
+parts: mistral4_conv cpu then decode layer 0 dense: 4.57e-7
+parts: mistral4_conv cpu then decode layer 1 attention: 4.06e-7
+parts: mistral4_conv cpu then decode layer 1 router: 4.17e-7
+parts: mistral4_conv cpu then decode layer 1 routed: 4.75e-7
+parts: mistral4_conv cpu then decode layer 1 shared: 2.78e-7
+parts: mistral4_conv cpu then decode layer 1 ffn: 2.95e-7
+parts: mistral4_conv cpu then decode layer 2 attention: 5.12e-7
+parts: mistral4_conv cpu then decode layer 2 router: 4.77e-7
+parts: mistral4_conv cpu then decode layer 2 routed: 3.37e-7
+parts: mistral4_conv cpu then decode layer 2 shared: 3.54e-7
+parts: mistral4_conv cpu then decode layer 2 ffn: 4.23e-7
+parts: mistral4_conv cpu chunks layer 0 attention: 4.84e-7
+parts: mistral4_conv cpu chunks layer 0 dense: 4.57e-7
+parts: mistral4_conv cpu chunks layer 1 attention: 4.06e-7
+parts: mistral4_conv cpu chunks layer 1 router: 4.17e-7
+parts: mistral4_conv cpu chunks layer 1 routed: 4.75e-7
+parts: mistral4_conv cpu chunks layer 1 shared: 2.78e-7
+parts: mistral4_conv cpu chunks layer 1 ffn: 2.95e-7
+parts: mistral4_conv cpu chunks layer 2 attention: 5.12e-7
+parts: mistral4_conv cpu chunks layer 2 router: 4.77e-7
+parts: mistral4_conv cpu chunks layer 2 routed: 3.37e-7
+parts: mistral4_conv cpu chunks layer 2 shared: 3.54e-7
+parts: mistral4_conv cpu chunks layer 2 ffn: 4.23e-7
+parts: bailing_moe_v2_conv cpu one step layer 0 attention: 2.05e-7
+parts: bailing_moe_v2_conv cpu one step layer 0 dense: 4.18e-7
+parts: bailing_moe_v2_conv cpu one step layer 1 attention: 2.85e-7
+parts: bailing_moe_v2_conv cpu one step layer 1 router: 1.79e-7
+parts: bailing_moe_v2_conv cpu one step layer 1 routed: 2.52e-7
+parts: bailing_moe_v2_conv cpu one step layer 1 shared: 2.60e-7
+parts: bailing_moe_v2_conv cpu one step layer 1 ffn: 2.64e-7
+parts: bailing_moe_v2_conv cpu one step layer 2 attention: 3.03e-7
+parts: bailing_moe_v2_conv cpu one step layer 2 router: 1.79e-7
+parts: bailing_moe_v2_conv cpu one step layer 2 routed: 3.88e-7
+parts: bailing_moe_v2_conv cpu one step layer 2 shared: 2.99e-7
+parts: bailing_moe_v2_conv cpu one step layer 2 ffn: 3.80e-7
+parts: bailing_moe_v2_conv cpu then decode layer 0 attention: 2.05e-7
+parts: bailing_moe_v2_conv cpu then decode layer 0 dense: 4.18e-7
+parts: bailing_moe_v2_conv cpu then decode layer 1 attention: 2.85e-7
+parts: bailing_moe_v2_conv cpu then decode layer 1 router: 1.79e-7
+parts: bailing_moe_v2_conv cpu then decode layer 1 routed: 2.52e-7
+parts: bailing_moe_v2_conv cpu then decode layer 1 shared: 2.60e-7
+parts: bailing_moe_v2_conv cpu then decode layer 1 ffn: 2.64e-7
+parts: bailing_moe_v2_conv cpu then decode layer 2 attention: 3.03e-7
+parts: bailing_moe_v2_conv cpu then decode layer 2 router: 1.79e-7
+parts: bailing_moe_v2_conv cpu then decode layer 2 routed: 3.88e-7
+parts: bailing_moe_v2_conv cpu then decode layer 2 shared: 2.99e-7
+parts: bailing_moe_v2_conv cpu then decode layer 2 ffn: 3.80e-7
+parts: bailing_moe_v2_conv cpu chunks layer 0 attention: 2.05e-7
+parts: bailing_moe_v2_conv cpu chunks layer 0 dense: 4.18e-7
+parts: bailing_moe_v2_conv cpu chunks layer 1 attention: 2.85e-7
+parts: bailing_moe_v2_conv cpu chunks layer 1 router: 1.79e-7
+parts: bailing_moe_v2_conv cpu chunks layer 1 routed: 2.52e-7
+parts: bailing_moe_v2_conv cpu chunks layer 1 shared: 2.60e-7
+parts: bailing_moe_v2_conv cpu chunks layer 1 ffn: 2.64e-7
+parts: bailing_moe_v2_conv cpu chunks layer 2 attention: 3.03e-7
+parts: bailing_moe_v2_conv cpu chunks layer 2 router: 1.79e-7
+parts: bailing_moe_v2_conv cpu chunks layer 2 routed: 3.88e-7
+parts: bailing_moe_v2_conv cpu chunks layer 2 shared: 2.99e-7
+parts: bailing_moe_v2_conv cpu chunks layer 2 ffn: 3.80e-7
+parts: granitemoe_conv cpu one step layer 0 attention: 3.24e-7
+parts: granitemoe_conv cpu one step layer 0 router: 2.98e-7
+parts: granitemoe_conv cpu one step layer 0 routed: 4.82e-7
+parts: granitemoe_conv cpu one step layer 0 ffn: 4.82e-7
+parts: granitemoe_conv cpu one step layer 1 attention: 3.71e-7
+parts: granitemoe_conv cpu one step layer 1 router: 1.49e-7
+parts: granitemoe_conv cpu one step layer 1 routed: 6.12e-7
+parts: granitemoe_conv cpu one step layer 1 ffn: 6.12e-7
+parts: granitemoe_conv cpu then decode layer 0 attention: 3.24e-7
+parts: granitemoe_conv cpu then decode layer 0 router: 2.98e-7
+parts: granitemoe_conv cpu then decode layer 0 routed: 4.82e-7
+parts: granitemoe_conv cpu then decode layer 0 ffn: 4.82e-7
+parts: granitemoe_conv cpu then decode layer 1 attention: 3.71e-7
+parts: granitemoe_conv cpu then decode layer 1 router: 1.49e-7
+parts: granitemoe_conv cpu then decode layer 1 routed: 6.12e-7
+parts: granitemoe_conv cpu then decode layer 1 ffn: 6.12e-7
+parts: granitemoe_conv cpu chunks layer 0 attention: 3.24e-7
+parts: granitemoe_conv cpu chunks layer 0 router: 2.98e-7
+parts: granitemoe_conv cpu chunks layer 0 routed: 4.82e-7
+parts: granitemoe_conv cpu chunks layer 0 ffn: 4.82e-7
+parts: granitemoe_conv cpu chunks layer 1 attention: 3.71e-7
+parts: granitemoe_conv cpu chunks layer 1 router: 1.49e-7
+parts: granitemoe_conv cpu chunks layer 1 routed: 6.12e-7
+parts: granitemoe_conv cpu chunks layer 1 ffn: 6.12e-7
+parts: dbrx_conv cpu one step layer 0 attention: 3.23e-7
+parts: dbrx_conv cpu one step layer 0 router: 1.79e-7
+parts: dbrx_conv cpu one step layer 0 routed: 4.87e-7
+parts: dbrx_conv cpu one step layer 0 ffn: 4.87e-7
+parts: dbrx_conv cpu one step layer 1 attention: 2.36e-7
+parts: dbrx_conv cpu one step layer 1 router: 1.79e-7
+parts: dbrx_conv cpu one step layer 1 routed: 2.98e-7
+parts: dbrx_conv cpu one step layer 1 ffn: 2.98e-7
+parts: dbrx_conv cpu then decode layer 0 attention: 3.23e-7
+parts: dbrx_conv cpu then decode layer 0 router: 1.79e-7
+parts: dbrx_conv cpu then decode layer 0 routed: 4.87e-7
+parts: dbrx_conv cpu then decode layer 0 ffn: 4.87e-7
+parts: dbrx_conv cpu then decode layer 1 attention: 2.36e-7
+parts: dbrx_conv cpu then decode layer 1 router: 1.79e-7
+parts: dbrx_conv cpu then decode layer 1 routed: 2.98e-7
+parts: dbrx_conv cpu then decode layer 1 ffn: 2.98e-7
+parts: dbrx_conv cpu chunks layer 0 attention: 3.23e-7
+parts: dbrx_conv cpu chunks layer 0 router: 1.79e-7
+parts: dbrx_conv cpu chunks layer 0 routed: 4.87e-7
+parts: dbrx_conv cpu chunks layer 0 ffn: 4.87e-7
+parts: dbrx_conv cpu chunks layer 1 attention: 2.36e-7
+parts: dbrx_conv cpu chunks layer 1 router: 1.79e-7
+parts: dbrx_conv cpu chunks layer 1 routed: 2.98e-7
+parts: dbrx_conv cpu chunks layer 1 ffn: 2.98e-7
+parts: phimoe_conv cpu one step layer 0 attention: 3.88e-7
+parts: phimoe_conv cpu one step layer 0 router: same choices
+parts: phimoe_conv cpu one step layer 0 routed: 3.02e-7
+parts: phimoe_conv cpu one step layer 0 ffn: 3.02e-7
+parts: phimoe_conv cpu one step layer 1 attention: 3.49e-7
+parts: phimoe_conv cpu one step layer 1 router: same choices
+parts: phimoe_conv cpu one step layer 1 routed: 3.63e-7
+parts: phimoe_conv cpu one step layer 1 ffn: 3.63e-7
+parts: phimoe_conv cpu then decode layer 0 attention: 3.88e-7
+parts: phimoe_conv cpu then decode layer 0 router: same choices
+parts: phimoe_conv cpu then decode layer 0 routed: 3.02e-7
+parts: phimoe_conv cpu then decode layer 0 ffn: 3.02e-7
+parts: phimoe_conv cpu then decode layer 1 attention: 3.49e-7
+parts: phimoe_conv cpu then decode layer 1 router: same choices
+parts: phimoe_conv cpu then decode layer 1 routed: 3.63e-7
+parts: phimoe_conv cpu then decode layer 1 ffn: 3.63e-7
+parts: phimoe_conv cpu chunks layer 0 attention: 3.88e-7
+parts: phimoe_conv cpu chunks layer 0 router: same choices
+parts: phimoe_conv cpu chunks layer 0 routed: 3.02e-7
+parts: phimoe_conv cpu chunks layer 0 ffn: 3.02e-7
+parts: phimoe_conv cpu chunks layer 1 attention: 3.49e-7
+parts: phimoe_conv cpu chunks layer 1 router: same choices
+parts: phimoe_conv cpu chunks layer 1 routed: 3.63e-7
+parts: phimoe_conv cpu chunks layer 1 ffn: 3.63e-7
+parts: grok-1_conv cpu one step layer 0 attention: 4.47e-8
+parts: grok-1_conv cpu one step layer 0 router: same choices
+parts: grok-1_conv cpu one step layer 0 routed: 1.86e-9
+parts: grok-1_conv cpu one step layer 0 ffn: 1.86e-9
+parts: grok-1_conv cpu one step layer 1 attention: 4.47e-8
+parts: grok-1_conv cpu one step layer 1 router: same choices
+parts: grok-1_conv cpu one step layer 1 routed: 1.46e-9
+parts: grok-1_conv cpu one step layer 1 ffn: 1.46e-9
+parts: grok-1_conv cpu then decode layer 0 attention: 4.47e-8
+parts: grok-1_conv cpu then decode layer 0 router: same choices
+parts: grok-1_conv cpu then decode layer 0 routed: 1.86e-9
+parts: grok-1_conv cpu then decode layer 0 ffn: 1.86e-9
+parts: grok-1_conv cpu then decode layer 1 attention: 4.47e-8
+parts: grok-1_conv cpu then decode layer 1 router: same choices
+parts: grok-1_conv cpu then decode layer 1 routed: 1.46e-9
+parts: grok-1_conv cpu then decode layer 1 ffn: 1.46e-9
+parts: grok-1_conv cpu chunks layer 0 attention: 4.47e-8
+parts: grok-1_conv cpu chunks layer 0 router: same choices
+parts: grok-1_conv cpu chunks layer 0 routed: 1.86e-9
+parts: grok-1_conv cpu chunks layer 0 ffn: 1.86e-9
+parts: grok-1_conv cpu chunks layer 1 attention: 4.47e-8
+parts: grok-1_conv cpu chunks layer 1 router: same choices
+parts: grok-1_conv cpu chunks layer 1 routed: 1.46e-9
+parts: grok-1_conv cpu chunks layer 1 ffn: 1.46e-9
+parts: arctic_conv cpu one step layer 0 attention: 3.78e-7
+parts: arctic_conv cpu one step layer 0 parallel: 5.01e-7
+parts: arctic_conv cpu one step layer 0 router: same choices
+parts: arctic_conv cpu one step layer 0 routed: 3.69e-7
+parts: arctic_conv cpu one step layer 0 ffn: 3.69e-7
+parts: arctic_conv cpu one step layer 1 attention: 4.00e-7
+parts: arctic_conv cpu one step layer 1 parallel: 3.36e-7
+parts: arctic_conv cpu one step layer 1 router: same choices
+parts: arctic_conv cpu one step layer 1 routed: 4.06e-7
+parts: arctic_conv cpu one step layer 1 ffn: 4.06e-7
+parts: arctic_conv cpu then decode layer 0 attention: 3.78e-7
+parts: arctic_conv cpu then decode layer 0 parallel: 5.01e-7
+parts: arctic_conv cpu then decode layer 0 router: same choices
+parts: arctic_conv cpu then decode layer 0 routed: 3.69e-7
+parts: arctic_conv cpu then decode layer 0 ffn: 3.69e-7
+parts: arctic_conv cpu then decode layer 1 attention: 4.00e-7
+parts: arctic_conv cpu then decode layer 1 parallel: 3.36e-7
+parts: arctic_conv cpu then decode layer 1 router: same choices
+parts: arctic_conv cpu then decode layer 1 routed: 4.06e-7
+parts: arctic_conv cpu then decode layer 1 ffn: 4.06e-7
+parts: arctic_conv cpu chunks layer 0 attention: 3.78e-7
+parts: arctic_conv cpu chunks layer 0 parallel: 5.01e-7
+parts: arctic_conv cpu chunks layer 0 router: same choices
+parts: arctic_conv cpu chunks layer 0 routed: 3.69e-7
+parts: arctic_conv cpu chunks layer 0 ffn: 3.69e-7
+parts: arctic_conv cpu chunks layer 1 attention: 4.00e-7
+parts: arctic_conv cpu chunks layer 1 parallel: 3.36e-7
+parts: arctic_conv cpu chunks layer 1 router: same choices
+parts: arctic_conv cpu chunks layer 1 routed: 4.06e-7
+parts: arctic_conv cpu chunks layer 1 ffn: 4.06e-7
+parts: deepseek_v2_conv cpu one step layer 0 attention: 3.08e-7
+parts: deepseek_v2_conv cpu one step layer 0 dense: 4.85e-7
+parts: deepseek_v2_conv cpu one step layer 1 attention: 3.52e-7
+parts: deepseek_v2_conv cpu one step layer 1 router: 1.67e-6
+parts: deepseek_v2_conv cpu one step layer 1 routed: 1.50e-6
+parts: deepseek_v2_conv cpu one step layer 1 shared: 3.53e-7
+parts: deepseek_v2_conv cpu one step layer 1 ffn: 9.57e-7
+parts: deepseek_v2_conv cpu one step layer 2 attention: 4.16e-7
+parts: deepseek_v2_conv cpu one step layer 2 router: 1.01e-6
+parts: deepseek_v2_conv cpu one step layer 2 routed: 6.47e-7
+parts: deepseek_v2_conv cpu one step layer 2 shared: 5.24e-7
+parts: deepseek_v2_conv cpu one step layer 2 ffn: 5.37e-7
+parts: deepseek_v2_conv cpu then decode layer 0 attention: 3.08e-7
+parts: deepseek_v2_conv cpu then decode layer 0 dense: 4.85e-7
+parts: deepseek_v2_conv cpu then decode layer 1 attention: 3.52e-7
+parts: deepseek_v2_conv cpu then decode layer 1 router: 1.67e-6
+parts: deepseek_v2_conv cpu then decode layer 1 routed: 1.50e-6
+parts: deepseek_v2_conv cpu then decode layer 1 shared: 3.53e-7
+parts: deepseek_v2_conv cpu then decode layer 1 ffn: 9.57e-7
+parts: deepseek_v2_conv cpu then decode layer 2 attention: 4.16e-7
+parts: deepseek_v2_conv cpu then decode layer 2 router: 1.01e-6
+parts: deepseek_v2_conv cpu then decode layer 2 routed: 6.47e-7
+parts: deepseek_v2_conv cpu then decode layer 2 shared: 5.24e-7
+parts: deepseek_v2_conv cpu then decode layer 2 ffn: 5.37e-7
+parts: deepseek_v2_conv cpu chunks layer 0 attention: 3.08e-7
+parts: deepseek_v2_conv cpu chunks layer 0 dense: 4.85e-7
+parts: deepseek_v2_conv cpu chunks layer 1 attention: 3.52e-7
+parts: deepseek_v2_conv cpu chunks layer 1 router: 1.67e-6
+parts: deepseek_v2_conv cpu chunks layer 1 routed: 1.50e-6
+parts: deepseek_v2_conv cpu chunks layer 1 shared: 3.53e-7
+parts: deepseek_v2_conv cpu chunks layer 1 ffn: 9.57e-7
+parts: deepseek_v2_conv cpu chunks layer 2 attention: 4.16e-7
+parts: deepseek_v2_conv cpu chunks layer 2 router: 1.01e-6
+parts: deepseek_v2_conv cpu chunks layer 2 routed: 6.47e-7
+parts: deepseek_v2_conv cpu chunks layer 2 shared: 5.24e-7
+parts: deepseek_v2_conv cpu chunks layer 2 ffn: 5.37e-7
+parts: deepseek_v32_conv cpu one step layer 0 attention: 5.02e-7
+parts: deepseek_v32_conv cpu one step layer 0 dense: 3.50e-7
+parts: deepseek_v32_conv cpu one step layer 1 attention: 5.45e-7
+parts: deepseek_v32_conv cpu one step layer 1 router: 1.19e-7
+parts: deepseek_v32_conv cpu one step layer 1 routed: 3.44e-7
+parts: deepseek_v32_conv cpu one step layer 1 shared: 5.01e-7
+parts: deepseek_v32_conv cpu one step layer 1 ffn: 3.53e-7
+parts: deepseek_v32_conv cpu one step layer 2 attention: 5.21e-7
+parts: deepseek_v32_conv cpu one step layer 2 router: 2.38e-7
+parts: deepseek_v32_conv cpu one step layer 2 routed: 5.12e-7
+parts: deepseek_v32_conv cpu one step layer 2 shared: 3.54e-7
+parts: deepseek_v32_conv cpu one step layer 2 ffn: 4.29e-7
+parts: deepseek_v32_conv cpu then decode layer 0 attention: 5.02e-7
+parts: deepseek_v32_conv cpu then decode layer 0 dense: 3.50e-7
+parts: deepseek_v32_conv cpu then decode layer 1 attention: 5.45e-7
+parts: deepseek_v32_conv cpu then decode layer 1 router: 1.19e-7
+parts: deepseek_v32_conv cpu then decode layer 1 routed: 3.44e-7
+parts: deepseek_v32_conv cpu then decode layer 1 shared: 5.01e-7
+parts: deepseek_v32_conv cpu then decode layer 1 ffn: 3.53e-7
+parts: deepseek_v32_conv cpu then decode layer 2 attention: 5.21e-7
+parts: deepseek_v32_conv cpu then decode layer 2 router: 2.38e-7
+parts: deepseek_v32_conv cpu then decode layer 2 routed: 5.12e-7
+parts: deepseek_v32_conv cpu then decode layer 2 shared: 3.54e-7
+parts: deepseek_v32_conv cpu then decode layer 2 ffn: 4.29e-7
+parts: deepseek_v32_conv cpu chunks layer 0 attention: 5.02e-7
+parts: deepseek_v32_conv cpu chunks layer 0 dense: 3.50e-7
+parts: deepseek_v32_conv cpu chunks layer 1 attention: 5.45e-7
+parts: deepseek_v32_conv cpu chunks layer 1 router: 1.19e-7
+parts: deepseek_v32_conv cpu chunks layer 1 routed: 3.44e-7
+parts: deepseek_v32_conv cpu chunks layer 1 shared: 5.01e-7
+parts: deepseek_v32_conv cpu chunks layer 1 ffn: 3.53e-7
+parts: deepseek_v32_conv cpu chunks layer 2 attention: 5.21e-7
+parts: deepseek_v32_conv cpu chunks layer 2 router: 2.38e-7
+parts: deepseek_v32_conv cpu chunks layer 2 routed: 5.12e-7
+parts: deepseek_v32_conv cpu chunks layer 2 shared: 3.54e-7
+parts: deepseek_v32_conv cpu chunks layer 2 ffn: 4.29e-7
+parts: nemotron_h_moe_conv cpu one step layer 0 attention: 4.26e-7
+parts: nemotron_h_moe_conv cpu one step layer 1 router: 2.38e-7
+parts: nemotron_h_moe_conv cpu one step layer 1 routed: 4.46e-7
+parts: nemotron_h_moe_conv cpu one step layer 1 shared: 3.69e-7
+parts: nemotron_h_moe_conv cpu one step layer 1 ffn: 4.26e-7
+parts: nemotron_h_moe_conv cpu one step layer 2 attention: 3.03e-7
+parts: nemotron_h_moe_conv cpu one step layer 3 router: 2.38e-7
+parts: nemotron_h_moe_conv cpu one step layer 3 routed: 4.25e-7
+parts: nemotron_h_moe_conv cpu one step layer 3 shared: 2.69e-7
+parts: nemotron_h_moe_conv cpu one step layer 3 ffn: 4.75e-7
+parts: nemotron_h_moe_conv cpu one step layer 4 attention: 3.82e-7
+parts: nemotron_h_moe_conv cpu one step layer 5 router: 3.58e-7
+parts: nemotron_h_moe_conv cpu one step layer 5 routed: 4.81e-7
+parts: nemotron_h_moe_conv cpu one step layer 5 shared: 4.28e-7
+parts: nemotron_h_moe_conv cpu one step layer 5 ffn: 3.85e-7
+parts: nemotron_h_moe_conv cpu then decode layer 0 attention: 4.26e-7
+parts: nemotron_h_moe_conv cpu then decode layer 1 router: 2.38e-7
+parts: nemotron_h_moe_conv cpu then decode layer 1 routed: 4.46e-7
+parts: nemotron_h_moe_conv cpu then decode layer 1 shared: 3.69e-7
+parts: nemotron_h_moe_conv cpu then decode layer 1 ffn: 4.26e-7
+parts: nemotron_h_moe_conv cpu then decode layer 2 attention: 3.03e-7
+parts: nemotron_h_moe_conv cpu then decode layer 3 router: 2.38e-7
+parts: nemotron_h_moe_conv cpu then decode layer 3 routed: 4.25e-7
+parts: nemotron_h_moe_conv cpu then decode layer 3 shared: 2.69e-7
+parts: nemotron_h_moe_conv cpu then decode layer 3 ffn: 4.75e-7
+parts: nemotron_h_moe_conv cpu then decode layer 4 attention: 3.82e-7
+parts: nemotron_h_moe_conv cpu then decode layer 5 router: 3.58e-7
+parts: nemotron_h_moe_conv cpu then decode layer 5 routed: 4.81e-7
+parts: nemotron_h_moe_conv cpu then decode layer 5 shared: 4.28e-7
+parts: nemotron_h_moe_conv cpu then decode layer 5 ffn: 3.85e-7
+parts: nemotron_h_moe_conv cpu chunks layer 0 attention: 4.26e-7
+parts: nemotron_h_moe_conv cpu chunks layer 1 router: 2.38e-7
+parts: nemotron_h_moe_conv cpu chunks layer 1 routed: 4.46e-7
+parts: nemotron_h_moe_conv cpu chunks layer 1 shared: 3.69e-7
+parts: nemotron_h_moe_conv cpu chunks layer 1 ffn: 4.26e-7
+parts: nemotron_h_moe_conv cpu chunks layer 2 attention: 3.03e-7
+parts: nemotron_h_moe_conv cpu chunks layer 3 router: 2.38e-7
+parts: nemotron_h_moe_conv cpu chunks layer 3 routed: 4.25e-7
+parts: nemotron_h_moe_conv cpu chunks layer 3 shared: 2.69e-7
+parts: nemotron_h_moe_conv cpu chunks layer 3 ffn: 4.75e-7
+parts: nemotron_h_moe_conv cpu chunks layer 4 attention: 3.82e-7
+parts: nemotron_h_moe_conv cpu chunks layer 5 router: 3.58e-7
+parts: nemotron_h_moe_conv cpu chunks layer 5 routed: 4.81e-7
+parts: nemotron_h_moe_conv cpu chunks layer 5 shared: 4.28e-7
+parts: nemotron_h_moe_conv cpu chunks layer 5 ffn: 3.85e-7
+parts: nemotron_h_puzzle_conv cpu one step layer 0 attention: 4.33e-7
+parts: nemotron_h_puzzle_conv cpu one step layer 1 router: 3.58e-7
+parts: nemotron_h_puzzle_conv cpu one step layer 1 routed: 5.67e-7
+parts: nemotron_h_puzzle_conv cpu one step layer 1 shared: 5.43e-7
+parts: nemotron_h_puzzle_conv cpu one step layer 1 ffn: 5.59e-7
+parts: nemotron_h_puzzle_conv cpu one step layer 2 attention: 1.99e-7
+parts: nemotron_h_puzzle_conv cpu one step layer 3 router: 3.58e-7
+parts: nemotron_h_puzzle_conv cpu one step layer 3 routed: 3.88e-7
+parts: nemotron_h_puzzle_conv cpu one step layer 3 shared: 4.76e-7
+parts: nemotron_h_puzzle_conv cpu one step layer 3 ffn: 3.98e-7
+parts: nemotron_h_puzzle_conv cpu one step layer 4 attention: 4.75e-7
+parts: nemotron_h_puzzle_conv cpu one step layer 5 router: 3.58e-7
+parts: nemotron_h_puzzle_conv cpu one step layer 5 routed: 4.68e-7
+parts: nemotron_h_puzzle_conv cpu one step layer 5 shared: 3.66e-7
+parts: nemotron_h_puzzle_conv cpu one step layer 5 ffn: 5.17e-7
+parts: nemotron_h_puzzle_conv cpu then decode layer 0 attention: 4.33e-7
+parts: nemotron_h_puzzle_conv cpu then decode layer 1 router: 3.58e-7
+parts: nemotron_h_puzzle_conv cpu then decode layer 1 routed: 5.67e-7
+parts: nemotron_h_puzzle_conv cpu then decode layer 1 shared: 5.43e-7
+parts: nemotron_h_puzzle_conv cpu then decode layer 1 ffn: 5.59e-7
+parts: nemotron_h_puzzle_conv cpu then decode layer 2 attention: 1.99e-7
+parts: nemotron_h_puzzle_conv cpu then decode layer 3 router: 3.58e-7
+parts: nemotron_h_puzzle_conv cpu then decode layer 3 routed: 3.88e-7
+parts: nemotron_h_puzzle_conv cpu then decode layer 3 shared: 4.76e-7
+parts: nemotron_h_puzzle_conv cpu then decode layer 3 ffn: 3.98e-7
+parts: nemotron_h_puzzle_conv cpu then decode layer 4 attention: 4.75e-7
+parts: nemotron_h_puzzle_conv cpu then decode layer 5 router: 3.58e-7
+parts: nemotron_h_puzzle_conv cpu then decode layer 5 routed: 4.68e-7
+parts: nemotron_h_puzzle_conv cpu then decode layer 5 shared: 3.66e-7
+parts: nemotron_h_puzzle_conv cpu then decode layer 5 ffn: 5.17e-7
+parts: nemotron_h_puzzle_conv cpu chunks layer 0 attention: 4.33e-7
+parts: nemotron_h_puzzle_conv cpu chunks layer 1 router: 3.58e-7
+parts: nemotron_h_puzzle_conv cpu chunks layer 1 routed: 5.67e-7
+parts: nemotron_h_puzzle_conv cpu chunks layer 1 shared: 5.43e-7
+parts: nemotron_h_puzzle_conv cpu chunks layer 1 ffn: 5.59e-7
+parts: nemotron_h_puzzle_conv cpu chunks layer 2 attention: 1.99e-7
+parts: nemotron_h_puzzle_conv cpu chunks layer 3 router: 3.58e-7
+parts: nemotron_h_puzzle_conv cpu chunks layer 3 routed: 3.88e-7
+parts: nemotron_h_puzzle_conv cpu chunks layer 3 shared: 4.76e-7
+parts: nemotron_h_puzzle_conv cpu chunks layer 3 ffn: 3.98e-7
+parts: nemotron_h_puzzle_conv cpu chunks layer 4 attention: 4.75e-7
+parts: nemotron_h_puzzle_conv cpu chunks layer 5 router: 3.58e-7
+parts: nemotron_h_puzzle_conv cpu chunks layer 5 routed: 4.68e-7
+parts: nemotron_h_puzzle_conv cpu chunks layer 5 shared: 3.66e-7
+parts: nemotron_h_puzzle_conv cpu chunks layer 5 ffn: 5.17e-7
+parts: granitemoehybrid_conv cpu one step layer 0 attention: 4.67e-7
+parts: granitemoehybrid_conv cpu one step layer 0 router: 1.49e-7
+parts: granitemoehybrid_conv cpu one step layer 0 routed: 4.40e-7
+parts: granitemoehybrid_conv cpu one step layer 0 shared: 3.38e-7
+parts: granitemoehybrid_conv cpu one step layer 0 ffn: 3.12e-7
+parts: granitemoehybrid_conv cpu one step layer 1 attention: 1.69e-7
+parts: granitemoehybrid_conv cpu one step layer 1 router: 2.38e-7
+parts: granitemoehybrid_conv cpu one step layer 1 routed: 6.24e-7
+parts: granitemoehybrid_conv cpu one step layer 1 shared: 3.44e-7
+parts: granitemoehybrid_conv cpu one step layer 1 ffn: 4.14e-7
+parts: granitemoehybrid_conv cpu one step layer 2 attention: 4.36e-7
+parts: granitemoehybrid_conv cpu one step layer 2 router: 1.79e-7
+parts: granitemoehybrid_conv cpu one step layer 2 routed: 4.80e-7
+parts: granitemoehybrid_conv cpu one step layer 2 shared: 3.84e-7
+parts: granitemoehybrid_conv cpu one step layer 2 ffn: 3.35e-7
+parts: granitemoehybrid_conv cpu then decode layer 0 attention: 4.67e-7
+parts: granitemoehybrid_conv cpu then decode layer 0 router: 1.49e-7
+parts: granitemoehybrid_conv cpu then decode layer 0 routed: 4.40e-7
+parts: granitemoehybrid_conv cpu then decode layer 0 shared: 3.38e-7
+parts: granitemoehybrid_conv cpu then decode layer 0 ffn: 3.12e-7
+parts: granitemoehybrid_conv cpu then decode layer 1 attention: 1.69e-7
+parts: granitemoehybrid_conv cpu then decode layer 1 router: 2.38e-7
+parts: granitemoehybrid_conv cpu then decode layer 1 routed: 6.24e-7
+parts: granitemoehybrid_conv cpu then decode layer 1 shared: 3.44e-7
+parts: granitemoehybrid_conv cpu then decode layer 1 ffn: 4.14e-7
+parts: granitemoehybrid_conv cpu then decode layer 2 attention: 4.36e-7
+parts: granitemoehybrid_conv cpu then decode layer 2 router: 1.79e-7
+parts: granitemoehybrid_conv cpu then decode layer 2 routed: 4.80e-7
+parts: granitemoehybrid_conv cpu then decode layer 2 shared: 3.84e-7
+parts: granitemoehybrid_conv cpu then decode layer 2 ffn: 3.35e-7
+parts: granitemoehybrid_conv cpu chunks layer 0 attention: 4.67e-7
+parts: granitemoehybrid_conv cpu chunks layer 0 router: 1.49e-7
+parts: granitemoehybrid_conv cpu chunks layer 0 routed: 4.40e-7
+parts: granitemoehybrid_conv cpu chunks layer 0 shared: 3.38e-7
+parts: granitemoehybrid_conv cpu chunks layer 0 ffn: 3.12e-7
+parts: granitemoehybrid_conv cpu chunks layer 1 attention: 1.69e-7
+parts: granitemoehybrid_conv cpu chunks layer 1 router: 2.38e-7
+parts: granitemoehybrid_conv cpu chunks layer 1 routed: 6.24e-7
+parts: granitemoehybrid_conv cpu chunks layer 1 shared: 3.44e-7
+parts: granitemoehybrid_conv cpu chunks layer 1 ffn: 4.14e-7
+parts: granitemoehybrid_conv cpu chunks layer 2 attention: 4.36e-7
+parts: granitemoehybrid_conv cpu chunks layer 2 router: 1.79e-7
+parts: granitemoehybrid_conv cpu chunks layer 2 routed: 4.80e-7
+parts: granitemoehybrid_conv cpu chunks layer 2 shared: 3.84e-7
+parts: granitemoehybrid_conv cpu chunks layer 2 ffn: 3.35e-7
+parts: llama4_conv cpu one step layer 0 attention: 3.27e-7
+parts: llama4_conv cpu one step layer 0 dense: 3.59e-7
+parts: llama4_conv cpu one step layer 1 attention: 2.91e-7
+parts: llama4_conv cpu one step layer 1 router: 1.19e-7
+parts: llama4_conv cpu one step layer 1 routed: 4.61e-7
+parts: llama4_conv cpu one step layer 1 shared: 4.41e-7
+parts: llama4_conv cpu one step layer 1 ffn: 3.56e-7
+parts: llama4_conv cpu one step layer 2 attention: 3.34e-7
+parts: llama4_conv cpu one step layer 2 dense: 3.19e-7
+parts: llama4_conv cpu one step layer 3 attention: 2.92e-7
+parts: llama4_conv cpu one step layer 3 router: 0.00e0
+parts: llama4_conv cpu one step layer 3 routed: 5.50e-7
+parts: llama4_conv cpu one step layer 3 shared: 3.08e-7
+parts: llama4_conv cpu one step layer 3 ffn: 2.98e-7
+parts: llama4_conv cpu then decode layer 0 attention: 3.27e-7
+parts: llama4_conv cpu then decode layer 0 dense: 3.59e-7
+parts: llama4_conv cpu then decode layer 1 attention: 2.91e-7
+parts: llama4_conv cpu then decode layer 1 router: 1.19e-7
+parts: llama4_conv cpu then decode layer 1 routed: 4.61e-7
+parts: llama4_conv cpu then decode layer 1 shared: 4.41e-7
+parts: llama4_conv cpu then decode layer 1 ffn: 3.56e-7
+parts: llama4_conv cpu then decode layer 2 attention: 3.34e-7
+parts: llama4_conv cpu then decode layer 2 dense: 3.19e-7
+parts: llama4_conv cpu then decode layer 3 attention: 2.92e-7
+parts: llama4_conv cpu then decode layer 3 router: 0.00e0
+parts: llama4_conv cpu then decode layer 3 routed: 5.50e-7
+parts: llama4_conv cpu then decode layer 3 shared: 3.08e-7
+parts: llama4_conv cpu then decode layer 3 ffn: 2.98e-7
+parts: llama4_conv cpu chunks layer 0 attention: 3.27e-7
+parts: llama4_conv cpu chunks layer 0 dense: 3.59e-7
+parts: llama4_conv cpu chunks layer 1 attention: 2.91e-7
+parts: llama4_conv cpu chunks layer 1 router: 1.19e-7
+parts: llama4_conv cpu chunks layer 1 routed: 4.61e-7
+parts: llama4_conv cpu chunks layer 1 shared: 4.41e-7
+parts: llama4_conv cpu chunks layer 1 ffn: 3.56e-7
+parts: llama4_conv cpu chunks layer 2 attention: 3.34e-7
+parts: llama4_conv cpu chunks layer 2 dense: 3.19e-7
+parts: llama4_conv cpu chunks layer 3 attention: 2.92e-7
+parts: llama4_conv cpu chunks layer 3 router: 0.00e0
+parts: llama4_conv cpu chunks layer 3 routed: 5.50e-7
+parts: llama4_conv cpu chunks layer 3 shared: 3.08e-7
+parts: llama4_conv cpu chunks layer 3 ffn: 2.98e-7
+parts: jamba_conv cpu one step layer 0 attention: 6.05e-7
+parts: jamba_conv cpu one step layer 0 dense: 5.03e-7
+parts: jamba_conv cpu one step layer 1 attention: 2.21e-7
+parts: jamba_conv cpu one step layer 1 router: 2.98e-7
+parts: jamba_conv cpu one step layer 1 routed: 4.28e-7
+parts: jamba_conv cpu one step layer 1 ffn: 4.28e-7
+parts: jamba_conv cpu one step layer 2 attention: 6.70e-7
+parts: jamba_conv cpu one step layer 2 dense: 3.75e-7
+parts: jamba_conv cpu one step layer 3 attention: 5.74e-7
+parts: jamba_conv cpu one step layer 3 router: 2.98e-7
+parts: jamba_conv cpu one step layer 3 routed: 5.44e-7
+parts: jamba_conv cpu one step layer 3 ffn: 5.44e-7
+parts: jamba_conv cpu one step layer 4 attention: 5.18e-7
+parts: jamba_conv cpu one step layer 4 dense: 5.49e-7
+parts: jamba_conv cpu one step layer 5 attention: 4.56e-7
+parts: jamba_conv cpu one step layer 5 router: 4.17e-7
+parts: jamba_conv cpu one step layer 5 routed: 4.92e-7
+parts: jamba_conv cpu one step layer 5 ffn: 4.92e-7
+parts: jamba_conv cpu then decode layer 0 attention: 6.05e-7
+parts: jamba_conv cpu then decode layer 0 dense: 5.03e-7
+parts: jamba_conv cpu then decode layer 1 attention: 2.21e-7
+parts: jamba_conv cpu then decode layer 1 router: 2.98e-7
+parts: jamba_conv cpu then decode layer 1 routed: 4.28e-7
+parts: jamba_conv cpu then decode layer 1 ffn: 4.28e-7
+parts: jamba_conv cpu then decode layer 2 attention: 6.70e-7
+parts: jamba_conv cpu then decode layer 2 dense: 3.75e-7
+parts: jamba_conv cpu then decode layer 3 attention: 5.74e-7
+parts: jamba_conv cpu then decode layer 3 router: 2.98e-7
+parts: jamba_conv cpu then decode layer 3 routed: 5.44e-7
+parts: jamba_conv cpu then decode layer 3 ffn: 5.44e-7
+parts: jamba_conv cpu then decode layer 4 attention: 5.18e-7
+parts: jamba_conv cpu then decode layer 4 dense: 5.49e-7
+parts: jamba_conv cpu then decode layer 5 attention: 4.56e-7
+parts: jamba_conv cpu then decode layer 5 router: 4.17e-7
+parts: jamba_conv cpu then decode layer 5 routed: 4.92e-7
+parts: jamba_conv cpu then decode layer 5 ffn: 4.92e-7
+parts: jamba_conv cpu chunks layer 0 attention: 6.05e-7
+parts: jamba_conv cpu chunks layer 0 dense: 5.03e-7
+parts: jamba_conv cpu chunks layer 1 attention: 2.21e-7
+parts: jamba_conv cpu chunks layer 1 router: 2.98e-7
+parts: jamba_conv cpu chunks layer 1 routed: 4.28e-7
+parts: jamba_conv cpu chunks layer 1 ffn: 4.28e-7
+parts: jamba_conv cpu chunks layer 2 attention: 6.70e-7
+parts: jamba_conv cpu chunks layer 2 dense: 3.75e-7
+parts: jamba_conv cpu chunks layer 3 attention: 5.74e-7
+parts: jamba_conv cpu chunks layer 3 router: 2.98e-7
+parts: jamba_conv cpu chunks layer 3 routed: 5.44e-7
+parts: jamba_conv cpu chunks layer 3 ffn: 5.44e-7
+parts: jamba_conv cpu chunks layer 4 attention: 5.18e-7
+parts: jamba_conv cpu chunks layer 4 dense: 5.49e-7
+parts: jamba_conv cpu chunks layer 5 attention: 4.56e-7
+parts: jamba_conv cpu chunks layer 5 router: 4.17e-7
+parts: jamba_conv cpu chunks layer 5 routed: 4.92e-7
+parts: jamba_conv cpu chunks layer 5 ffn: 4.92e-7
+node: the dashboard refused the link: Too many wrong passphrases lately; try again in a few minutes.
+expert: rank 2 serving, resident memory 70 MB
+expert: rank 1 serving, resident memory 70 MB
+expert: rank 1 ran 41 expert FFNs for rank 0, 62 us each on average (max 73 us), 0.00 s in all; resident memory 71 MB
+expert: rank 2 ran 28 expert FFNs for rank 0, 62 us each on average (max 68 us), 0.00 s in all; resident memory 71 MB
+failed command: ./.zig-cache/o/435ff9e8663c71544be8d233c2c82ec1/test --cache-dir=./.zig-cache --seed=0x8886830a --listen=-
+
+Build Summary: 5/5 steps succeeded; 201/201 tests passed
+test success
++- run test 201 pass (201 total) 14s MaxRSS:70M
+|  +- compile test debug native success 10s MaxRSS:1G
++- run exe abi_test success 1ms
+   +- compile exe abi_test debug native success 59ms MaxRSS:62M
+
+TEST_EXIT=0

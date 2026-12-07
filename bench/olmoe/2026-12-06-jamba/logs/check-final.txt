@@ -1,0 +1,8 @@
+tiny-jamba_conv-local: local: PASS: Jamba logits within 1e-2 of the PyTorch reference (worst 1.62e-5), every top-1 token identical local: PASS: generated tokens match transformers' generate(), logits within 1e-2 where held to it 
+tiny-jamba_conv-gpu: local: PASS: Jamba logits within 1e-2 of the PyTorch reference (worst 3.52e-5), every top-1 token identical local: PASS: generated tokens match transformers' generate(), logits within 1e-2 where held to it 
+tiny-jamba_conv-ahead: local: PASS: Jamba logits within 1e-2 of the PyTorch reference (worst 3.52e-5), every top-1 token identical local: PASS: generated tokens match transformers' generate(), logits within 1e-2 where held to it 
+tiny-jamba_conv-shm3-gpu: shm: PASS: Jamba logits within 1e-2 of the PyTorch reference (worst 3.52e-5), every top-1 token identical shm: PASS: generated tokens match transformers' generate(), logits within 1e-2 where held to it 
+jamba-local-gpu: local: PASS: Jamba logits within 1e-2 of the PyTorch reference (worst 2.37e-4), every top-1 token identical local: PASS: generated tokens match transformers' generate(), logits within 1e-2 where held to it 
+jamba-local-cpu: local: PASS: Jamba logits within 1e-2 of the PyTorch reference (worst 2.92e-4), every top-1 token identical local: PASS: generated tokens match transformers' generate(), logits within 1e-2 where held to it 
+jamba-shm3-gpu: shm: PASS: Jamba logits within 1e-2 of the PyTorch reference (worst 2.37e-4), every top-1 token identical shm: PASS: generated tokens match transformers' generate(), logits within 1e-2 where held to it 
+CHECK_DONE

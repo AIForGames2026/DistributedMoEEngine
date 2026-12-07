@@ -53,6 +53,7 @@ const models = .{
     .{ "nemotron_h_puzzle_conv", Need{ .experts = false } },
     .{ "granitemoehybrid_conv", Need{} },
     .{ "llama4_conv", Need{} },
+    .{ "jamba_conv", Need{} },
 };
 
 const Hooks = struct {

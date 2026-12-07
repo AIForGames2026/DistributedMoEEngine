@@ -392,6 +392,8 @@ pub const Tokenizer = struct {
         const arch = h.getString("general.architecture") orelse "";
         const prepend: Prepend = if (h.getBool("tokenizer.ggml.add_space_prefix") == false)
             .never
+        else if (std.mem.eql(u8, arch, "jamba"))
+            .never // Jamba's tokenizer.model adds no prefix, which its GGUFs do not record
         else if (std.mem.eql(u8, arch, "phimoe") or std.mem.eql(u8, arch, "grok"))
             .every // a GGUF does not record which rule, so the family names it
         else if (std.mem.eql(u8, arch, "arctic"))

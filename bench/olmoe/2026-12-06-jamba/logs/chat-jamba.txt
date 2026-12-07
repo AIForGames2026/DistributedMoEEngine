@@ -1,0 +1,12 @@
+> In two or three sentences, what is a mixture-of-experts language model?
+A mixture-of-experts (MoE) language model is a type of neural network architecture that uses a group of smaller sub-networks, or "experts," to process different parts of the input data in parallel. Only a subset of these experts is activated for each input, allowing the model to scale efficiently by
+  (102 tokens, first token 661 ms, 13.1 tokens/s, finish stop)
+
+> Why does it matter which machine each expert lives on when the model is split across computers?
+The placement of experts on specific machines matters because it directly impacts the efficiency and scalability of the model during training and inference. By strategically assigning experts to machines, the system can minimize communication overhead, reduce latency, and optimize data flow between 
+  (95 tokens, first token 1597 ms, 12.9 tokens/s, finish stop)
+
+> Give me a one-line summary of what we discussed.
+A mixture-of-experts (MoE) language model uses specialized sub-networks to process data efficiently by distributing computation across machines, with expert placement impacting communication and scalability.
+  (40 tokens, first token 2414 ms, 13.0 tokens/s, finish stop)
+

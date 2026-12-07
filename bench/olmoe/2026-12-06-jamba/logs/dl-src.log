@@ -1,0 +1,17 @@
+revision 26fe9883b31f2b113a51f157b75b33c4b61c11d3
+Fetching 6 files:   0%|          | 0/6 [00:00<?, ?it/s]Downloading 'tokenizer.model' to 'models/t52/jamba-src/.cache/huggingface/download/7iVfz3cUOMr-hyjiqqRDHEwVBAM=.8b0df4fb43262c452ef37061951a06df4c63ca191d02a60ea08f14428af24376.incomplete'
+Downloading 'generation_config.json' to 'models/t52/jamba-src/.cache/huggingface/download/3EVKVggOldJcKSsGjSdoUCN1AyQ=.21fc0bb711d02e2f2cee290f6d63e5368ea0f13c.incomplete'
+Downloading 'tokenizer_config.json' to 'models/t52/jamba-src/.cache/huggingface/download/vzaExXFZNBay89bvlQv-ZcI6BTg=.580112d7e3f265ef5310f4649cfb4a47a32aa9ef.incomplete'
+Downloading 'special_tokens_map.json' to 'models/t52/jamba-src/.cache/huggingface/download/ahkChHUJFxEmOdq5GDFEmerRzCY=.5408a90afcb3d4e15624d8427fe75578fe37d867.incomplete'
+Downloading 'tokenizer.json' to 'models/t52/jamba-src/.cache/huggingface/download/HgM_lKo9sdSCfRtVg7MMFS7EKqo=.c7470e9254421c03f771d900d9638cf14b36a570.incomplete'
+Downloading 'config.json' to 'models/t52/jamba-src/.cache/huggingface/download/8_PA_wEVGiVa2goH2H4KQOQpvVY=.fc37a7900b39cd12581c57784227c2e92accca30.incomplete'
+Download complete. Moving file to models/t52/jamba-src/generation_config.json
+Fetching 6 files:  17%|█▋        | 1/6 [00:00<00:01,  4.43it/s]Download complete. Moving file to models/t52/jamba-src/tokenizer_config.json
+Download complete. Moving file to models/t52/jamba-src/special_tokens_map.json
+Download complete. Moving file to models/t52/jamba-src/config.json
+Download complete. Moving file to models/t52/jamba-src/tokenizer.json
+Fetching 6 files:  83%|████████▎ | 5/6 [00:00<00:00, 12.17it/s]Download complete. Moving file to models/t52/jamba-src/tokenizer.model
+Fetching 6 files: 100%|██████████| 6/6 [00:01<00:00,  5.35it/s]
+/home/admin/lukehinojosa/models/t52/jamba-src
+DL_EXIT=0
+tokenizer.model: sha256 ok

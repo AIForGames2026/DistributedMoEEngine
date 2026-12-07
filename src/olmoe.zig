@@ -215,6 +215,9 @@ pub const Config = struct {
     mamba_groups: usize = 0,
     /// Mamba-2's step sizes are clamped from below at this (transformers' Nemotron-H), 0 for none.
     mamba_dt_min: f32 = 0,
+    /// TASK-52: Mamba-1 (Jamba) when nonzero, the step size's rank. Its channels are then heads of
+    /// size 1 in one group, and the convolution runs over the inputs alone.
+    mamba_dt_rank: usize = 0,
     /// Experts with an up and a down projection only, squared ReLU between them (Nemotron-H).
     relu2: bool = false,
     /// LatentMoE (Nemotron 3.5): the experts run on a projection of the input to this size, 0 for none.
@@ -352,6 +355,10 @@ pub const Config = struct {
     /// or Mamba-2's inputs and its B and C.
     pub fn convDim(self: Config) usize
     {
+        if (self.mamba_dt_rank != 0)
+        {
+            return self.mambaInner();
+        }
         if (self.mamba_heads != 0)
         {
             return self.mambaInner() + 2 * self.mamba_groups * self.mamba_state;
@@ -2288,7 +2295,7 @@ pub const Weights = struct {
         return self;
     }
 
-    /// A Mamba-2 layer's weights, with Bolt's output scales where the file has them (TASK-50).
+    /// A Mamba-2 layer's weights, with Bolt's output scales where the file has them (TASK-50), or a Mamba-1 layer's (TASK-52).
     fn mambaWeights(g: anytype, h: gguf.Header, cfg: Config, i: usize) !mamba.Weights
     {
         const inner = cfg.mambaInner();
@@ -2304,6 +2311,25 @@ pub const Weights = struct {
         if (h.tensor(name(&nb, i, "ssm_conv1d.bias")) == null)
         {
             @memset(conv_b, 0);
+        }
+        if (cfg.mamba_dt_rank != 0)
+        {
+            const rank = cfg.mamba_dt_rank;
+            const ns = cfg.mamba_state;
+            return .{
+                .in = try g.mat(name(&nb, i, "ssm_in.weight"), 2 * inner, cfg.d_model),
+                .conv = try g.flat(name(&nb, i, "ssm_conv1d.weight"), cd * cfg.ssm_conv),
+                .conv_b = conv_b,
+                .dt_bias = try g.flat(name(&nb, i, "ssm_dt.bias"), inner),
+                .a = try g.flat(name(&nb, i, "ssm_a"), inner * ns),
+                .d = try g.flat(name(&nb, i, "ssm_d"), inner),
+                .out = try g.mat(name(&nb, i, "ssm_out.weight"), cfg.d_model, inner),
+                .x = try g.mat(name(&nb, i, "ssm_x.weight"), rank + 2 * ns, inner),
+                .dt_norm = try g.flat(name(&nb, i, "ssm_dt_norm.weight"), rank),
+                .b_norm = try g.flat(name(&nb, i, "ssm_b_norm.weight"), ns),
+                .c_norm = try g.flat(name(&nb, i, "ssm_c_norm.weight"), ns),
+                .dt = try g.mat(name(&nb, i, "ssm_dt.weight"), inner, rank),
+            };
         }
         return .{
             .in = try g.mat(name(&nb, i, "ssm_in.weight"), inner + cd + heads, cfg.d_model),

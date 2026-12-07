@@ -1,0 +1,1514 @@
+parts-gpu
++- run test w
+gpu: NVIDIA GB10 (compute 12.1), weights used in place (shared memory) (0.00 GB in 0.00 s)
+parts-gpu: qwen3_moe_gpu: kernels ran 24 matmuls, 12 fused, 12 expert groups, 12 attention, 0 QSA, 0 delta rule
+parts: qwen3_moe_gpu gpu one step layer 0 attention: 3.35e-7
+parts: qwen3_moe_gpu gpu one step layer 0 router: same choices
+parts: qwen3_moe_gpu gpu one step layer 0 routed: 5.96e-7
+parts: qwen3_moe_gpu gpu one step layer 0 ffn: 5.96e-7
+parts: qwen3_moe_gpu gpu one step layer 1 attention: 5.08e-7
+parts: qwen3_moe_gpu gpu one step layer 1 router: same choices
+parts: qwen3_moe_gpu gpu one step layer 1 routed: 5.80e-7
+parts: qwen3_moe_gpu gpu one step layer 1 ffn: 5.80e-7
+parts: qwen3_moe_gpu gpu then decode layer 0 attention: 3.35e-7
+parts: qwen3_moe_gpu gpu then decode layer 0 router: same choices
+parts: qwen3_moe_gpu gpu then decode layer 0 routed: 5.96e-7
+parts: qwen3_moe_gpu gpu then decode layer 0 ffn: 5.96e-7
+parts: qwen3_moe_gpu gpu then decode layer 1 attention: 5.08e-7
+parts: qwen3_moe_gpu gpu then decode layer 1 router: same choices
+parts: qwen3_moe_gpu gpu then decode layer 1 routed: 5.80e-7
+parts: qwen3_moe_gpu gpu then decode layer 1 ffn: 5.80e-7
+parts: qwen3_moe_gpu gpu chunks layer 0 attention: 3.35e-7
+parts: qwen3_moe_gpu gpu chunks layer 0 router: same choices
+parts: qwen3_moe_gpu gpu chunks layer 0 routed: 5.96e-7
+parts: qwen3_moe_gpu gpu chunks layer 0 ffn: 5.96e-7
+parts: qwen3_moe_gpu gpu chunks layer 1 attention: 4.52e-7
+parts: qwen3_moe_gpu gpu chunks layer 1 router: same choices
+parts: qwen3_moe_gpu gpu chunks layer 1 routed: 5.80e-7
+parts: qwen3_moe_gpu gpu chunks layer 1 ffn: 5.80e-7
+parts-gpu: qwen3_moe_gpu: against the CPU 9.54e-7, two GPU runs 0.00e0
+gpu: NVIDIA GB10 (compute 12.1), weights used in place (shared memory) (0.00 GB in 0.00 s)
+parts-gpu: qwen3_5_moe_gpu: kernels ran 66 matmuls, 48 fused, 24 expert groups, 6 attention, 0 QSA, 18 delta rule
+parts: qwen3_5_moe_gpu gpu one step layer 0 attention: 4.92e-7
+parts: qwen3_5_moe_gpu gpu one step layer 0 router: 3.58e-7
+parts: qwen3_5_moe_gpu gpu one step layer 0 routed: 3.67e-7
+parts: qwen3_5_moe_gpu gpu one step layer 0 shared: 5.31e-7
+parts: qwen3_5_moe_gpu gpu one step layer 0 ffn: 4.35e-7
+parts: qwen3_5_moe_gpu gpu one step layer 1 attention: 9.63e-7
+parts: qwen3_5_moe_gpu gpu one step layer 1 router: 4.17e-7
+parts: qwen3_5_moe_gpu gpu one step layer 1 routed: 4.57e-7
+parts: qwen3_5_moe_gpu gpu one step layer 1 shared: 5.07e-7
+parts: qwen3_5_moe_gpu gpu one step layer 1 ffn: 3.40e-7
+parts: qwen3_5_moe_gpu gpu one step layer 2 attention: 6.11e-7
+parts: qwen3_5_moe_gpu gpu one step layer 2 router: 4.77e-7
+parts: qwen3_5_moe_gpu gpu one step layer 2 routed: 5.06e-7
+parts: qwen3_5_moe_gpu gpu one step layer 2 shared: 5.45e-7
+parts: qwen3_5_moe_gpu gpu one step layer 2 ffn: 5.67e-7
+parts: qwen3_5_moe_gpu gpu one step layer 3 attention: 4.77e-7
+parts: qwen3_5_moe_gpu gpu one step layer 3 router: 8.34e-7
+parts: qwen3_5_moe_gpu gpu one step layer 3 routed: 9.65e-7
+parts: qwen3_5_moe_gpu gpu one step layer 3 shared: 6.39e-7
+parts: qwen3_5_moe_gpu gpu one step layer 3 ffn: 9.81e-7
+parts: qwen3_5_moe_gpu gpu then decode layer 0 attention: 4.92e-7
+parts: qwen3_5_moe_gpu gpu then decode layer 0 router: 3.58e-7
+parts: qwen3_5_moe_gpu gpu then decode layer 0 routed: 3.67e-7
+parts: qwen3_5_moe_gpu gpu then decode layer 0 shared: 5.31e-7
+parts: qwen3_5_moe_gpu gpu then decode layer 0 ffn: 4.35e-7
+parts: qwen3_5_moe_gpu gpu then decode layer 1 attention: 9.63e-7
+parts: qwen3_5_moe_gpu gpu then decode layer 1 router: 2.38e-7
+parts: qwen3_5_moe_gpu gpu then decode layer 1 routed: 4.15e-7
+parts: qwen3_5_moe_gpu gpu then decode layer 1 shared: 5.07e-7
+parts: qwen3_5_moe_gpu gpu then decode layer 1 ffn: 3.40e-7
+parts: qwen3_5_moe_gpu gpu then decode layer 2 attention: 6.11e-7
+parts: qwen3_5_moe_gpu gpu then decode layer 2 router: 4.77e-7
+parts: qwen3_5_moe_gpu gpu then decode layer 2 routed: 5.06e-7
+parts: qwen3_5_moe_gpu gpu then decode layer 2 shared: 5.45e-7
+parts: qwen3_5_moe_gpu gpu then decode layer 2 ffn: 5.67e-7
+parts: qwen3_5_moe_gpu gpu then decode layer 3 attention: 4.77e-7
+parts: qwen3_5_moe_gpu gpu then decode layer 3 router: 4.17e-7
+parts: qwen3_5_moe_gpu gpu then decode layer 3 routed: 5.58e-7
+parts: qwen3_5_moe_gpu gpu then decode layer 3 shared: 6.39e-7
+parts: qwen3_5_moe_gpu gpu then decode layer 3 ffn: 6.16e-7
+parts: qwen3_5_moe_gpu gpu chunks layer 0 attention: 4.58e-7
+parts: qwen3_5_moe_gpu gpu chunks layer 0 router: 3.28e-7
+parts: qwen3_5_moe_gpu gpu chunks layer 0 routed: 3.67e-7
+parts: qwen3_5_moe_gpu gpu chunks layer 0 shared: 4.55e-7
+parts: qwen3_5_moe_gpu gpu chunks layer 0 ffn: 4.35e-7
+parts: qwen3_5_moe_gpu gpu chunks layer 1 attention: 9.63e-7
+parts: qwen3_5_moe_gpu gpu chunks layer 1 router: 4.17e-7
+parts: qwen3_5_moe_gpu gpu chunks layer 1 routed: 4.57e-7
+parts: qwen3_5_moe_gpu gpu chunks layer 1 shared: 5.07e-7
+parts: qwen3_5_moe_gpu gpu chunks layer 1 ffn: 3.40e-7
+parts: qwen3_5_moe_gpu gpu chunks layer 2 attention: 7.45e-7
+parts: qwen3_5_moe_gpu gpu chunks layer 2 router: 2.38e-7
+parts: qwen3_5_moe_gpu gpu chunks layer 2 routed: 4.11e-7
+parts: qwen3_5_moe_gpu gpu chunks layer 2 shared: 5.45e-7
+parts: qwen3_5_moe_gpu gpu chunks layer 2 ffn: 5.67e-7
+parts: qwen3_5_moe_gpu gpu chunks layer 3 attention: 4.77e-7
+parts: qwen3_5_moe_gpu gpu chunks layer 3 router: 8.34e-7
+parts: qwen3_5_moe_gpu gpu chunks layer 3 routed: 9.65e-7
+parts: qwen3_5_moe_gpu gpu chunks layer 3 shared: 5.19e-7
+parts: qwen3_5_moe_gpu gpu chunks layer 3 ffn: 9.81e-7
+parts-gpu: qwen3_5_moe_gpu: against the CPU 6.23e-7, two GPU runs 0.00e0
+gpu: NVIDIA GB10 (compute 12.1), weights used in place (shared memory) (0.00 GB in 0.00 s)
+[default] (warn): gpu: a f16 weight (256x16) runs on the CPU: no GPU kernel reads its format or width
+parts-gpu: qwen4_exp_gpu: kernels ran 144 matmuls, 48 fused, 24 expert groups, 1 attention, 5 QSA, 18 delta rule
+parts: qwen4_exp_gpu gpu one step layer 0 attention: 2.98e-7
+parts: qwen4_exp_gpu gpu one step layer 0 router: 2.38e-7
+parts: qwen4_exp_gpu gpu one step layer 0 routed: 2.53e-7
+parts: qwen4_exp_gpu gpu one step layer 0 shared: 2.09e-7
+parts: qwen4_exp_gpu gpu one step layer 0 ffn: 2.98e-7
+parts: qwen4_exp_gpu gpu one step layer 1 attention: 1.79e-7
+parts: qwen4_exp_gpu gpu one step layer 1 router: 2.98e-7
+parts: qwen4_exp_gpu gpu one step layer 1 routed: 1.42e-7
+parts: qwen4_exp_gpu gpu one step layer 1 shared: 8.94e-8
+parts: qwen4_exp_gpu gpu one step layer 1 ffn: 1.70e-7
+parts: qwen4_exp_gpu gpu one step layer 2 attention: 2.98e-7
+parts: qwen4_exp_gpu gpu one step layer 2 router: 1.94e-7
+parts: qwen4_exp_gpu gpu one step layer 2 routed: 1.34e-7
+parts: qwen4_exp_gpu gpu one step layer 2 shared: 8.94e-8
+parts: qwen4_exp_gpu gpu one step layer 2 ffn: 1.79e-7
+parts: qwen4_exp_gpu gpu one step layer 3 attention: 2.68e-7
+parts: qwen4_exp_gpu gpu one step layer 3 router: 1.79e-7
+parts: qwen4_exp_gpu gpu one step layer 3 routed: 1.94e-7
+parts: qwen4_exp_gpu gpu one step layer 3 shared: 1.64e-7
+parts: qwen4_exp_gpu gpu one step layer 3 ffn: 1.79e-7
+parts: qwen4_exp_gpu gpu then decode layer 0 attention: 2.98e-7
+parts: qwen4_exp_gpu gpu then decode layer 0 router: 2.38e-7
+parts: qwen4_exp_gpu gpu then decode layer 0 routed: 2.53e-7
+parts: qwen4_exp_gpu gpu then decode layer 0 shared: 2.09e-7
+parts: qwen4_exp_gpu gpu then decode layer 0 ffn: 2.98e-7
+parts: qwen4_exp_gpu gpu then decode layer 1 attention: 1.79e-7
+parts: qwen4_exp_gpu gpu then decode layer 1 router: 2.98e-7
+parts: qwen4_exp_gpu gpu then decode layer 1 routed: 1.42e-7
+parts: qwen4_exp_gpu gpu then decode layer 1 shared: 8.94e-8
+parts: qwen4_exp_gpu gpu then decode layer 1 ffn: 1.70e-7
+parts: qwen4_exp_gpu gpu then decode layer 2 attention: 2.98e-7
+parts: qwen4_exp_gpu gpu then decode layer 2 router: 1.94e-7
+parts: qwen4_exp_gpu gpu then decode layer 2 routed: 1.34e-7
+parts: qwen4_exp_gpu gpu then decode layer 2 shared: 8.94e-8
+parts: qwen4_exp_gpu gpu then decode layer 2 ffn: 1.79e-7
+parts: qwen4_exp_gpu gpu then decode layer 3 attention: 2.68e-7
+parts: qwen4_exp_gpu gpu then decode layer 3 router: 1.79e-7
+parts: qwen4_exp_gpu gpu then decode layer 3 routed: 1.94e-7
+parts: qwen4_exp_gpu gpu then decode layer 3 shared: 1.64e-7
+parts: qwen4_exp_gpu gpu then decode layer 3 ffn: 1.79e-7
+parts: qwen4_exp_gpu gpu chunks layer 0 attention: 2.98e-7
+parts: qwen4_exp_gpu gpu chunks layer 0 router: 2.38e-7
+parts: qwen4_exp_gpu gpu chunks layer 0 routed: 1.79e-7
+parts: qwen4_exp_gpu gpu chunks layer 0 shared: 1.64e-7
+parts: qwen4_exp_gpu gpu chunks layer 0 ffn: 2.09e-7
+parts: qwen4_exp_gpu gpu chunks layer 1 attention: 1.79e-7
+parts: qwen4_exp_gpu gpu chunks layer 1 router: 2.98e-7
+parts: qwen4_exp_gpu gpu chunks layer 1 routed: 1.34e-7
+parts: qwen4_exp_gpu gpu chunks layer 1 shared: 8.94e-8
+parts: qwen4_exp_gpu gpu chunks layer 1 ffn: 1.34e-7
+parts: qwen4_exp_gpu gpu chunks layer 2 attention: 2.38e-7
+parts: qwen4_exp_gpu gpu chunks layer 2 router: 1.79e-7
+parts: qwen4_exp_gpu gpu chunks layer 2 routed: 1.08e-7
+parts: qwen4_exp_gpu gpu chunks layer 2 shared: 8.94e-8
+parts: qwen4_exp_gpu gpu chunks layer 2 ffn: 1.27e-7
+parts: qwen4_exp_gpu gpu chunks layer 3 attention: 2.68e-7
+parts: qwen4_exp_gpu gpu chunks layer 3 router: 1.79e-7
+parts: qwen4_exp_gpu gpu chunks layer 3 routed: 1.19e-7
+parts: qwen4_exp_gpu gpu chunks layer 3 shared: 1.34e-7
+parts: qwen4_exp_gpu gpu chunks layer 3 ffn: 1.56e-7
+parts-gpu: qwen4_exp_gpu: against the CPU 2.98e-7, two GPU runs 0.00e0
+gpu: 108 calls on f16 weights ran on the CPU (no_kernel)
+gpu: NVIDIA GB10 (compute 12.1), weights used in place (shared memory) (0.00 GB in 0.00 s)
+[default] (warn): gpu: a q8_0 weight (4x64) runs on the CPU: it is outside the memory mapped for the GPU
+parts-gpu: qwen3_next_gpu: kernels ran 102 matmuls, 30 fused, 24 expert groups, 6 attention, 0 QSA, 18 delta rule
+parts: qwen3_next_gpu gpu one step layer 0 attention: 5.36e-7
+parts: qwen3_next_gpu gpu one step layer 0 router: same choices
+parts: qwen3_next_gpu gpu one step layer 0 routed: 6.47e-7
+parts: qwen3_next_gpu gpu one step layer 0 shared: 4.83e-7
+parts: qwen3_next_gpu gpu one step layer 0 ffn: 5.32e-7
+parts: qwen3_next_gpu gpu one step layer 1 attention: 1.36e-6
+parts: qwen3_next_gpu gpu one step layer 1 router: same choices
+parts: qwen3_next_gpu gpu one step layer 1 routed: 5.08e-7
+parts: qwen3_next_gpu gpu one step layer 1 shared: 6.27e-7
+parts: qwen3_next_gpu gpu one step layer 1 ffn: 5.71e-7
+parts: qwen3_next_gpu gpu one step layer 2 attention: 8.08e-7
+parts: qwen3_next_gpu gpu one step layer 2 router: same choices
+parts: qwen3_next_gpu gpu one step layer 2 routed: 2.79e-7
+parts: qwen3_next_gpu gpu one step layer 2 shared: 4.51e-7
+parts: qwen3_next_gpu gpu one step layer 2 ffn: 3.02e-7
+parts: qwen3_next_gpu gpu one step layer 3 attention: 3.95e-7
+parts: qwen3_next_gpu gpu one step layer 3 router: same choices
+parts: qwen3_next_gpu gpu one step layer 3 routed: 4.24e-7
+parts: qwen3_next_gpu gpu one step layer 3 shared: 4.46e-7
+parts: qwen3_next_gpu gpu one step layer 3 ffn: 4.40e-7
+parts: qwen3_next_gpu gpu then decode layer 0 attention: 5.66e-7
+parts: qwen3_next_gpu gpu then decode layer 0 router: same choices
+parts: qwen3_next_gpu gpu then decode layer 0 routed: 6.47e-7
+parts: qwen3_next_gpu gpu then decode layer 0 shared: 4.83e-7
+parts: qwen3_next_gpu gpu then decode layer 0 ffn: 5.32e-7
+parts: qwen3_next_gpu gpu then decode layer 1 attention: 1.36e-6
+parts: qwen3_next_gpu gpu then decode layer 1 router: same choices
+parts: qwen3_next_gpu gpu then decode layer 1 routed: 5.08e-7
+parts: qwen3_next_gpu gpu then decode layer 1 shared: 6.27e-7
+parts: qwen3_next_gpu gpu then decode layer 1 ffn: 5.71e-7
+parts: qwen3_next_gpu gpu then decode layer 2 attention: 8.08e-7
+parts: qwen3_next_gpu gpu then decode layer 2 router: same choices
+parts: qwen3_next_gpu gpu then decode layer 2 routed: 2.79e-7
+parts: qwen3_next_gpu gpu then decode layer 2 shared: 4.51e-7
+parts: qwen3_next_gpu gpu then decode layer 2 ffn: 3.02e-7
+parts: qwen3_next_gpu gpu then decode layer 3 attention: 3.95e-7
+parts: qwen3_next_gpu gpu then decode layer 3 router: same choices
+parts: qwen3_next_gpu gpu then decode layer 3 routed: 4.24e-7
+parts: qwen3_next_gpu gpu then decode layer 3 shared: 4.46e-7
+parts: qwen3_next_gpu gpu then decode layer 3 ffn: 4.40e-7
+parts: qwen3_next_gpu gpu chunks layer 0 attention: 5.36e-7
+parts: qwen3_next_gpu gpu chunks layer 0 router: same choices
+parts: qwen3_next_gpu gpu chunks layer 0 routed: 6.47e-7
+parts: qwen3_next_gpu gpu chunks layer 0 shared: 4.83e-7
+parts: qwen3_next_gpu gpu chunks layer 0 ffn: 5.32e-7
+parts: qwen3_next_gpu gpu chunks layer 1 attention: 1.36e-6
+parts: qwen3_next_gpu gpu chunks layer 1 router: same choices
+parts: qwen3_next_gpu gpu chunks layer 1 routed: 5.08e-7
+parts: qwen3_next_gpu gpu chunks layer 1 shared: 4.56e-7
+parts: qwen3_next_gpu gpu chunks layer 1 ffn: 4.67e-7
+parts: qwen3_next_gpu gpu chunks layer 2 attention: 7.87e-7
+parts: qwen3_next_gpu gpu chunks layer 2 router: same choices
+parts: qwen3_next_gpu gpu chunks layer 2 routed: 2.79e-7
+parts: qwen3_next_gpu gpu chunks layer 2 shared: 3.15e-7
+parts: qwen3_next_gpu gpu chunks layer 2 ffn: 3.02e-7
+parts: qwen3_next_gpu gpu chunks layer 3 attention: 4.04e-7
+parts: qwen3_next_gpu gpu chunks layer 3 router: same choices
+parts: qwen3_next_gpu gpu chunks layer 3 routed: 4.95e-7
+parts: qwen3_next_gpu gpu chunks layer 3 shared: 4.46e-7
+parts: qwen3_next_gpu gpu chunks layer 3 ffn: 4.62e-7
+parts-gpu: qwen3_next_gpu: against the CPU 6.35e-7, two GPU runs 0.00e0
+gpu: 108 calls on f16 weights ran on the CPU (no_kernel)
+gpu: 72 calls on q8_0 weights ran on the CPU (unmapped)
+gpu: NVIDIA GB10 (compute 12.1), weights used in place (shared memory) (0.00 GB in 0.00 s)
+parts-gpu: llama4_gpu: kernels ran 60 matmuls, 48 fused, 12 expert groups, 24 attention, 0 QSA, 0 delta rule
+parts: llama4_gpu gpu one step layer 0 attention: 6.20e-7
+parts: llama4_gpu gpu one step layer 0 dense: 4.17e-7
+parts: llama4_gpu gpu one step layer 1 attention: 6.42e-7
+parts: llama4_gpu gpu one step layer 1 router: 0.00e0
+parts: llama4_gpu gpu one step layer 1 routed: 2.34e-7
+parts: llama4_gpu gpu one step layer 1 shared: 4.83e-7
+parts: llama4_gpu gpu one step layer 1 ffn: 3.96e-7
+parts: llama4_gpu gpu one step layer 2 attention: 7.96e-7
+parts: llama4_gpu gpu one step layer 2 dense: 6.37e-7
+parts: llama4_gpu gpu one step layer 3 attention: 9.46e-7
+parts: llama4_gpu gpu one step layer 3 router: 0.00e0
+parts: llama4_gpu gpu one step layer 3 routed: 3.64e-7
+parts: llama4_gpu gpu one step layer 3 shared: 6.66e-7
+parts: llama4_gpu gpu one step layer 3 ffn: 7.10e-7
+parts: llama4_gpu gpu then decode layer 0 attention: 6.20e-7
+parts: llama4_gpu gpu then decode layer 0 dense: 4.17e-7
+parts: llama4_gpu gpu then decode layer 1 attention: 6.42e-7
+parts: llama4_gpu gpu then decode layer 1 router: 0.00e0
+parts: llama4_gpu gpu then decode layer 1 routed: 2.34e-7
+parts: llama4_gpu gpu then decode layer 1 shared: 4.83e-7
+parts: llama4_gpu gpu then decode layer 1 ffn: 3.96e-7
+parts: llama4_gpu gpu then decode layer 2 attention: 7.96e-7
+parts: llama4_gpu gpu then decode layer 2 dense: 6.37e-7
+parts: llama4_gpu gpu then decode layer 3 attention: 9.46e-7
+parts: llama4_gpu gpu then decode layer 3 router: 1.19e-7
+parts: llama4_gpu gpu then decode layer 3 routed: 3.64e-7
+parts: llama4_gpu gpu then decode layer 3 shared: 6.66e-7
+parts: llama4_gpu gpu then decode layer 3 ffn: 7.10e-7
+parts: llama4_gpu gpu chunks layer 0 attention: 5.75e-7
+parts: llama4_gpu gpu chunks layer 0 dense: 3.85e-7
+parts: llama4_gpu gpu chunks layer 1 attention: 6.42e-7
+parts: llama4_gpu gpu chunks layer 1 router: 1.19e-7
+parts: llama4_gpu gpu chunks layer 1 routed: 2.60e-7
+parts: llama4_gpu gpu chunks layer 1 shared: 5.36e-7
+parts: llama4_gpu gpu chunks layer 1 ffn: 4.66e-7
+parts: llama4_gpu gpu chunks layer 2 attention: 5.79e-7
+parts: llama4_gpu gpu chunks layer 2 dense: 7.44e-7
+parts: llama4_gpu gpu chunks layer 3 attention: 8.46e-7
+parts: llama4_gpu gpu chunks layer 3 router: 0.00e0
+parts: llama4_gpu gpu chunks layer 3 routed: 3.64e-7
+parts: llama4_gpu gpu chunks layer 3 shared: 6.66e-7
+parts: llama4_gpu gpu chunks layer 3 ffn: 7.10e-7
+parts-gpu: llama4_gpu: against the CPU 5.66e-7, two GPU runs 0.00e0
+gpu: 108 calls on f16 weights ran on the CPU (no_kernel)
+gpu: 72 calls on q8_0 weights ran on the CPU (unmapped)
+gpu: NVIDIA GB10 (compute 12.1), weights used in place (shared memory) (0.00 GB in 0.00 s)
+parts-gpu: olmoe_conv: kernels ran 24 matmuls, 12 fused, 12 expert groups, 0 attention, 0 QSA, 0 delta rule
+parts: olmoe_conv gpu one step layer 0 attention: 2.91e-7
+parts: olmoe_conv gpu one step layer 0 router: same choices
+parts: olmoe_conv gpu one step layer 0 routed: 4.99e-7
+parts: olmoe_conv gpu one step layer 0 ffn: 4.99e-7
+parts: olmoe_conv gpu one step layer 1 attention: 3.98e-7
+parts: olmoe_conv gpu one step layer 1 router: same choices
+parts: olmoe_conv gpu one step layer 1 routed: 5.76e-7
+parts: olmoe_conv gpu one step layer 1 ffn: 5.76e-7
+parts: olmoe_conv gpu then decode layer 0 attention: 2.91e-7
+parts: olmoe_conv gpu then decode layer 0 router: same choices
+parts: olmoe_conv gpu then decode layer 0 routed: 4.99e-7
+parts: olmoe_conv gpu then decode layer 0 ffn: 4.99e-7
+parts: olmoe_conv gpu then decode layer 1 attention: 3.98e-7
+parts: olmoe_conv gpu then decode layer 1 router: same choices
+parts: olmoe_conv gpu then decode layer 1 routed: 5.76e-7
+parts: olmoe_conv gpu then decode layer 1 ffn: 5.76e-7
+parts: olmoe_conv gpu chunks layer 0 attention: 3.39e-7
+parts: olmoe_conv gpu chunks layer 0 router: same choices
+parts: olmoe_conv gpu chunks layer 0 routed: 4.72e-7
+parts: olmoe_conv gpu chunks layer 0 ffn: 4.72e-7
+parts: olmoe_conv gpu chunks layer 1 attention: 3.41e-7
+parts: olmoe_conv gpu chunks layer 1 router: same choices
+parts: olmoe_conv gpu chunks layer 1 routed: 5.76e-7
+parts: olmoe_conv gpu chunks layer 1 ffn: 5.76e-7
+parts-gpu: olmoe_conv: against the CPU 5.96e-7, two GPU runs 0.00e0
+gpu: 108 calls on f16 weights ran on the CPU (no_kernel)
+gpu: 72 calls on q8_0 weights ran on the CPU (unmapped)
+gpu: NVIDIA GB10 (compute 12.1), weights used in place (shared memory) (0.00 GB in 0.00 s)
+parts-gpu: qwen2_moe_conv: kernels ran 36 matmuls, 24 fused, 12 expert groups, 0 attention, 0 QSA, 0 delta rule
+parts: qwen2_moe_conv gpu one step layer 0 attention: 2.68e-7
+parts: qwen2_moe_conv gpu one step layer 0 router: same choices
+parts: qwen2_moe_conv gpu one step layer 0 routed: 3.73e-7
+parts: qwen2_moe_conv gpu one step layer 0 shared: 7.49e-7
+parts: qwen2_moe_conv gpu one step layer 0 ffn: 5.56e-7
+parts: qwen2_moe_conv gpu one step layer 1 attention: 2.79e-7
+parts: qwen2_moe_conv gpu one step layer 1 router: same choices
+parts: qwen2_moe_conv gpu one step layer 1 routed: 3.67e-7
+parts: qwen2_moe_conv gpu one step layer 1 shared: 3.36e-7
+parts: qwen2_moe_conv gpu one step layer 1 ffn: 3.49e-7
+parts: qwen2_moe_conv gpu then decode layer 0 attention: 2.68e-7
+parts: qwen2_moe_conv gpu then decode layer 0 router: same choices
+parts: qwen2_moe_conv gpu then decode layer 0 routed: 3.73e-7
+parts: qwen2_moe_conv gpu then decode layer 0 shared: 6.66e-7
+parts: qwen2_moe_conv gpu then decode layer 0 ffn: 4.04e-7
+parts: qwen2_moe_conv gpu then decode layer 1 attention: 2.79e-7
+parts: qwen2_moe_conv gpu then decode layer 1 router: same choices
+parts: qwen2_moe_conv gpu then decode layer 1 routed: 3.67e-7
+parts: qwen2_moe_conv gpu then decode layer 1 shared: 3.36e-7
+parts: qwen2_moe_conv gpu then decode layer 1 ffn: 3.49e-7
+parts: qwen2_moe_conv gpu chunks layer 0 attention: 2.91e-7
+parts: qwen2_moe_conv gpu chunks layer 0 router: same choices
+parts: qwen2_moe_conv gpu chunks layer 0 routed: 6.39e-7
+parts: qwen2_moe_conv gpu chunks layer 0 shared: 7.49e-7
+parts: qwen2_moe_conv gpu chunks layer 0 ffn: 6.57e-7
+parts: qwen2_moe_conv gpu chunks layer 1 attention: 2.79e-7
+parts: qwen2_moe_conv gpu chunks layer 1 router: same choices
+parts: qwen2_moe_conv gpu chunks layer 1 routed: 2.62e-7
+parts: qwen2_moe_conv gpu chunks layer 1 shared: 4.04e-7
+parts: qwen2_moe_conv gpu chunks layer 1 ffn: 2.49e-7
+parts-gpu: qwen2_moe_conv: against the CPU 5.33e-7, two GPU runs 0.00e0
+gpu: 108 calls on f16 weights ran on the CPU (no_kernel)
+gpu: 72 calls on q8_0 weights ran on the CPU (unmapped)
+gpu: NVIDIA GB10 (compute 12.1), weights used in place (shared memory) (0.00 GB in 0.00 s)
+parts-gpu: qwen3_moe_conv: kernels ran 24 matmuls, 12 fused, 12 expert groups, 0 attention, 0 QSA, 0 delta rule
+parts: qwen3_moe_conv gpu one step layer 0 attention: 2.72e-7
+parts: qwen3_moe_conv gpu one step layer 0 router: same choices
+parts: qwen3_moe_conv gpu one step layer 0 routed: 1.17e-6
+parts: qwen3_moe_conv gpu one step layer 0 ffn: 1.17e-6
+parts: qwen3_moe_conv gpu one step layer 1 attention: 4.94e-7
+parts: qwen3_moe_conv gpu one step layer 1 router: same choices
+parts: qwen3_moe_conv gpu one step layer 1 routed: 6.01e-7
+parts: qwen3_moe_conv gpu one step layer 1 ffn: 6.01e-7
+parts: qwen3_moe_conv gpu then decode layer 0 attention: 2.72e-7
+parts: qwen3_moe_conv gpu then decode layer 0 router: same choices
+parts: qwen3_moe_conv gpu then decode layer 0 routed: 1.17e-6
+parts: qwen3_moe_conv gpu then decode layer 0 ffn: 1.17e-6
+parts: qwen3_moe_conv gpu then decode layer 1 attention: 4.94e-7
+parts: qwen3_moe_conv gpu then decode layer 1 router: same choices
+parts: qwen3_moe_conv gpu then decode layer 1 routed: 6.01e-7
+parts: qwen3_moe_conv gpu then decode layer 1 ffn: 6.01e-7
+parts: qwen3_moe_conv gpu chunks layer 0 attention: 2.43e-7
+parts: qwen3_moe_conv gpu chunks layer 0 router: same choices
+parts: qwen3_moe_conv gpu chunks layer 0 routed: 1.17e-6
+parts: qwen3_moe_conv gpu chunks layer 0 ffn: 1.17e-6
+parts: qwen3_moe_conv gpu chunks layer 1 attention: 3.46e-7
+parts: qwen3_moe_conv gpu chunks layer 1 router: same choices
+parts: qwen3_moe_conv gpu chunks layer 1 routed: 3.70e-7
+parts: qwen3_moe_conv gpu chunks layer 1 ffn: 3.70e-7
+parts-gpu: qwen3_moe_conv: against the CPU 1.44e-6, two GPU runs 0.00e0
+gpu: 108 calls on f16 weights ran on the CPU (no_kernel)
+gpu: 72 calls on q8_0 weights ran on the CPU (unmapped)
+gpu: NVIDIA GB10 (compute 12.1), weights used in place (shared memory) (0.00 GB in 0.00 s)
+parts-gpu: mixtral_conv: kernels ran 24 matmuls, 12 fused, 12 expert groups, 0 attention, 0 QSA, 0 delta rule
+parts: mixtral_conv gpu one step layer 0 attention: 3.24e-7
+parts: mixtral_conv gpu one step layer 0 router: same choices
+parts: mixtral_conv gpu one step layer 0 routed: 4.63e-7
+parts: mixtral_conv gpu one step layer 0 ffn: 4.63e-7
+parts: mixtral_conv gpu one step layer 1 attention: 2.02e-7
+parts: mixtral_conv gpu one step layer 1 router: same choices
+parts: mixtral_conv gpu one step layer 1 routed: 4.20e-7
+parts: mixtral_conv gpu one step layer 1 ffn: 4.20e-7
+parts: mixtral_conv gpu then decode layer 0 attention: 3.24e-7
+parts: mixtral_conv gpu then decode layer 0 router: same choices
+parts: mixtral_conv gpu then decode layer 0 routed: 4.63e-7
+parts: mixtral_conv gpu then decode layer 0 ffn: 4.63e-7
+parts: mixtral_conv gpu then decode layer 1 attention: 2.02e-7
+parts: mixtral_conv gpu then decode layer 1 router: same choices
+parts: mixtral_conv gpu then decode layer 1 routed: 4.20e-7
+parts: mixtral_conv gpu then decode layer 1 ffn: 4.20e-7
+parts: mixtral_conv gpu chunks layer 0 attention: 3.24e-7
+parts: mixtral_conv gpu chunks layer 0 router: same choices
+parts: mixtral_conv gpu chunks layer 0 routed: 3.48e-7
+parts: mixtral_conv gpu chunks layer 0 ffn: 3.48e-7
+parts: mixtral_conv gpu chunks layer 1 attention: 2.02e-7
+parts: mixtral_conv gpu chunks layer 1 router: same choices
+parts: mixtral_conv gpu chunks layer 1 routed: 4.20e-7
+parts: mixtral_conv gpu chunks layer 1 ffn: 4.20e-7
+parts-gpu: mixtral_conv: against the CPU 3.48e-7, two GPU runs 0.00e0
+gpu: 108 calls on f16 weights ran on the CPU (no_kernel)
+gpu: 72 calls on q8_0 weights ran on the CPU (unmapped)
+gpu: NVIDIA GB10 (compute 12.1), weights used in place (shared memory) (0.00 GB in 0.00 s)
+parts-gpu: deepseek_v3_conv: kernels ran 228 matmuls, 18 fused, 12 expert groups, 0 attention, 0 QSA, 0 delta rule
+parts: deepseek_v3_conv gpu one step layer 0 attention: 6.70e-6
+parts: deepseek_v3_conv gpu one step layer 0 dense: 3.88e-7
+parts: deepseek_v3_conv gpu one step layer 1 attention: 5.56e-6
+parts: deepseek_v3_conv gpu one step layer 1 router: 0.00e0
+parts: deepseek_v3_conv gpu one step layer 1 routed: 3.28e-7
+parts: deepseek_v3_conv gpu one step layer 1 shared: 3.30e-7
+parts: deepseek_v3_conv gpu one step layer 1 ffn: 4.11e-7
+parts: deepseek_v3_conv gpu one step layer 2 attention: 4.50e-6
+parts: deepseek_v3_conv gpu one step layer 2 router: 0.00e0
+parts: deepseek_v3_conv gpu one step layer 2 routed: 4.41e-7
+parts: deepseek_v3_conv gpu one step layer 2 shared: 5.75e-7
+parts: deepseek_v3_conv gpu one step layer 2 ffn: 3.89e-7
+parts: deepseek_v3_conv gpu then decode layer 0 attention: 6.70e-6
+parts: deepseek_v3_conv gpu then decode layer 0 dense: 3.88e-7
+parts: deepseek_v3_conv gpu then decode layer 1 attention: 5.56e-6
+parts: deepseek_v3_conv gpu then decode layer 1 router: 5.96e-8
+parts: deepseek_v3_conv gpu then decode layer 1 routed: 3.28e-7
+parts: deepseek_v3_conv gpu then decode layer 1 shared: 3.30e-7
+parts: deepseek_v3_conv gpu then decode layer 1 ffn: 4.11e-7
+parts: deepseek_v3_conv gpu then decode layer 2 attention: 4.50e-6
+parts: deepseek_v3_conv gpu then decode layer 2 router: 0.00e0
+parts: deepseek_v3_conv gpu then decode layer 2 routed: 4.41e-7
+parts: deepseek_v3_conv gpu then decode layer 2 shared: 5.75e-7
+parts: deepseek_v3_conv gpu then decode layer 2 ffn: 3.89e-7
+parts: deepseek_v3_conv gpu chunks layer 0 attention: 6.59e-6
+parts: deepseek_v3_conv gpu chunks layer 0 dense: 3.88e-7
+parts: deepseek_v3_conv gpu chunks layer 1 attention: 5.35e-6
+parts: deepseek_v3_conv gpu chunks layer 1 router: 1.19e-7
+parts: deepseek_v3_conv gpu chunks layer 1 routed: 3.28e-7
+parts: deepseek_v3_conv gpu chunks layer 1 shared: 3.03e-7
+parts: deepseek_v3_conv gpu chunks layer 1 ffn: 4.43e-7
+parts: deepseek_v3_conv gpu chunks layer 2 attention: 4.63e-6
+parts: deepseek_v3_conv gpu chunks layer 2 router: 1.19e-7
+parts: deepseek_v3_conv gpu chunks layer 2 routed: 2.94e-7
+parts: deepseek_v3_conv gpu chunks layer 2 shared: 5.22e-7
+parts: deepseek_v3_conv gpu chunks layer 2 ffn: 3.33e-7
+parts-gpu: deepseek_v3_conv: against the CPU 4.31e-7, two GPU runs 0.00e0
+gpu: 108 calls on f16 weights ran on the CPU (no_kernel)
+gpu: 72 calls on q8_0 weights ran on the CPU (unmapped)
+gpu: NVIDIA GB10 (compute 12.1), weights used in place (shared memory) (0.00 GB in 0.00 s)
+[default] (warn): gpu: a q8_0 weight (96x64) runs on the CPU: the GPU's expert kernels add no biases and use no gpt-oss SwiGLU
+parts-gpu: gpt_oss_conv: kernels ran 336 matmuls, 18 fused, 0 expert groups, 0 attention, 0 QSA, 0 delta rule
+parts: gpt_oss_conv gpu one step layer 0 attention: 4.78e-7
+parts: gpt_oss_conv gpu one step layer 0 router: 5.07e-7
+parts: gpt_oss_conv gpu one step layer 0 routed: 5.29e-7
+parts: gpt_oss_conv gpu one step layer 0 ffn: 5.29e-7
+parts: gpt_oss_conv gpu one step layer 1 attention: 4.57e-7
+parts: gpt_oss_conv gpu one step layer 1 router: 1.79e-7
+parts: gpt_oss_conv gpu one step layer 1 routed: 3.29e-7
+parts: gpt_oss_conv gpu one step layer 1 ffn: 3.29e-7
+parts: gpt_oss_conv gpu one step layer 2 attention: 4.19e-7
+parts: gpt_oss_conv gpu one step layer 2 router: 5.36e-7
+parts: gpt_oss_conv gpu one step layer 2 routed: 5.74e-7
+parts: gpt_oss_conv gpu one step layer 2 ffn: 5.74e-7
+parts: gpt_oss_conv gpu then decode layer 0 attention: 4.78e-7
+parts: gpt_oss_conv gpu then decode layer 0 router: 5.07e-7
+parts: gpt_oss_conv gpu then decode layer 0 routed: 5.29e-7
+parts: gpt_oss_conv gpu then decode layer 0 ffn: 5.29e-7
+parts: gpt_oss_conv gpu then decode layer 1 attention: 4.57e-7
+parts: gpt_oss_conv gpu then decode layer 1 router: 1.79e-7
+parts: gpt_oss_conv gpu then decode layer 1 routed: 3.29e-7
+parts: gpt_oss_conv gpu then decode layer 1 ffn: 3.29e-7
+parts: gpt_oss_conv gpu then decode layer 2 attention: 4.19e-7
+parts: gpt_oss_conv gpu then decode layer 2 router: 5.36e-7
+parts: gpt_oss_conv gpu then decode layer 2 routed: 5.74e-7
+parts: gpt_oss_conv gpu then decode layer 2 ffn: 5.74e-7
+parts: gpt_oss_conv gpu chunks layer 0 attention: 4.78e-7
+parts: gpt_oss_conv gpu chunks layer 0 router: 2.98e-7
+parts: gpt_oss_conv gpu chunks layer 0 routed: 4.09e-7
+parts: gpt_oss_conv gpu chunks layer 0 ffn: 4.09e-7
+parts: gpt_oss_conv gpu chunks layer 1 attention: 4.07e-7
+parts: gpt_oss_conv gpu chunks layer 1 router: 2.38e-7
+parts: gpt_oss_conv gpu chunks layer 1 routed: 2.74e-7
+parts: gpt_oss_conv gpu chunks layer 1 ffn: 2.74e-7
+parts: gpt_oss_conv gpu chunks layer 2 attention: 3.35e-7
+parts: gpt_oss_conv gpu chunks layer 2 router: 3.28e-7
+parts: gpt_oss_conv gpu chunks layer 2 routed: 3.28e-7
+parts: gpt_oss_conv gpu chunks layer 2 ffn: 3.28e-7
+parts-gpu: gpt_oss_conv: against the CPU 6.72e-7, two GPU runs 0.00e0
+gpu: 108 calls on f16 weights ran on the CPU (no_kernel)
+gpu: 72 calls on q8_0 weights ran on the CPU (unmapped)
+gpu: 36 calls on q8_0 weights ran on the CPU (biased)
+gpu: NVIDIA GB10 (compute 12.1), weights used in place (shared memory) (0.00 GB in 0.00 s)
+parts-gpu: qwen3_5_moe_conv: kernels ran 66 matmuls, 48 fused, 24 expert groups, 0 attention, 0 QSA, 0 delta rule
+parts: qwen3_5_moe_conv gpu one step layer 0 attention: 4.58e-7
+parts: qwen3_5_moe_conv gpu one step layer 0 router: 5.96e-7
+parts: qwen3_5_moe_conv gpu one step layer 0 routed: 5.68e-7
+parts: qwen3_5_moe_conv gpu one step layer 0 shared: 4.25e-7
+parts: qwen3_5_moe_conv gpu one step layer 0 ffn: 5.60e-7
+parts: qwen3_5_moe_conv gpu one step layer 1 attention: 1.15e-6
+parts: qwen3_5_moe_conv gpu one step layer 1 router: 3.58e-7
+parts: qwen3_5_moe_conv gpu one step layer 1 routed: 3.77e-7
+parts: qwen3_5_moe_conv gpu one step layer 1 shared: 5.36e-7
+parts: qwen3_5_moe_conv gpu one step layer 1 ffn: 4.05e-7
+parts: qwen3_5_moe_conv gpu one step layer 2 attention: 1.52e-6
+parts: qwen3_5_moe_conv gpu one step layer 2 router: 2.38e-7
+parts: qwen3_5_moe_conv gpu one step layer 2 routed: 3.24e-7
+parts: qwen3_5_moe_conv gpu one step layer 2 shared: 3.64e-7
+parts: qwen3_5_moe_conv gpu one step layer 2 ffn: 3.12e-7
+parts: qwen3_5_moe_conv gpu one step layer 3 attention: 2.94e-7
+parts: qwen3_5_moe_conv gpu one step layer 3 router: 5.96e-7
+parts: qwen3_5_moe_conv gpu one step layer 3 routed: 5.59e-7
+parts: qwen3_5_moe_conv gpu one step layer 3 shared: 5.69e-7
+parts: qwen3_5_moe_conv gpu one step layer 3 ffn: 5.71e-7
+parts: qwen3_5_moe_conv gpu then decode layer 0 attention: 4.58e-7
+parts: qwen3_5_moe_conv gpu then decode layer 0 router: 5.96e-7
+parts: qwen3_5_moe_conv gpu then decode layer 0 routed: 5.68e-7
+parts: qwen3_5_moe_conv gpu then decode layer 0 shared: 4.25e-7
+parts: qwen3_5_moe_conv gpu then decode layer 0 ffn: 5.60e-7
+parts: qwen3_5_moe_conv gpu then decode layer 1 attention: 1.15e-6
+parts: qwen3_5_moe_conv gpu then decode layer 1 router: 3.58e-7
+parts: qwen3_5_moe_conv gpu then decode layer 1 routed: 3.77e-7
+parts: qwen3_5_moe_conv gpu then decode layer 1 shared: 5.36e-7
+parts: qwen3_5_moe_conv gpu then decode layer 1 ffn: 4.05e-7
+parts: qwen3_5_moe_conv gpu then decode layer 2 attention: 1.52e-6
+parts: qwen3_5_moe_conv gpu then decode layer 2 router: 2.38e-7
+parts: qwen3_5_moe_conv gpu then decode layer 2 routed: 3.24e-7
+parts: qwen3_5_moe_conv gpu then decode layer 2 shared: 3.64e-7
+parts: qwen3_5_moe_conv gpu then decode layer 2 ffn: 3.12e-7
+parts: qwen3_5_moe_conv gpu then decode layer 3 attention: 2.94e-7
+parts: qwen3_5_moe_conv gpu then decode layer 3 router: 5.96e-7
+parts: qwen3_5_moe_conv gpu then decode layer 3 routed: 5.59e-7
+parts: qwen3_5_moe_conv gpu then decode layer 3 shared: 5.69e-7
+parts: qwen3_5_moe_conv gpu then decode layer 3 ffn: 5.71e-7
+parts: qwen3_5_moe_conv gpu chunks layer 0 attention: 3.92e-7
+parts: qwen3_5_moe_conv gpu chunks layer 0 router: 7.15e-7
+parts: qwen3_5_moe_conv gpu chunks layer 0 routed: 6.53e-7
+parts: qwen3_5_moe_conv gpu chunks layer 0 shared: 3.65e-7
+parts: qwen3_5_moe_conv gpu chunks layer 0 ffn: 5.88e-7
+parts: qwen3_5_moe_conv gpu chunks layer 1 attention: 1.15e-6
+parts: qwen3_5_moe_conv gpu chunks layer 1 router: 4.77e-7
+parts: qwen3_5_moe_conv gpu chunks layer 1 routed: 3.77e-7
+parts: qwen3_5_moe_conv gpu chunks layer 1 shared: 3.83e-7
+parts: qwen3_5_moe_conv gpu chunks layer 1 ffn: 4.05e-7
+parts: qwen3_5_moe_conv gpu chunks layer 2 attention: 1.47e-6
+parts: qwen3_5_moe_conv gpu chunks layer 2 router: 7.15e-7
+parts: qwen3_5_moe_conv gpu chunks layer 2 routed: 6.08e-7
+parts: qwen3_5_moe_conv gpu chunks layer 2 shared: 3.34e-7
+parts: qwen3_5_moe_conv gpu chunks layer 2 ffn: 5.46e-7
+parts: qwen3_5_moe_conv gpu chunks layer 3 attention: 2.21e-7
+parts: qwen3_5_moe_conv gpu chunks layer 3 router: 2.98e-7
+parts: qwen3_5_moe_conv gpu chunks layer 3 routed: 3.73e-7
+parts: qwen3_5_moe_conv gpu chunks layer 3 shared: 4.35e-7
+parts: qwen3_5_moe_conv gpu chunks layer 3 ffn: 4.18e-7
+parts-gpu: qwen3_5_moe_conv: against the CPU 9.54e-7, two GPU runs 0.00e0
+gpu: 108 calls on f16 weights ran on the CPU (no_kernel)
+gpu: 72 calls on q8_0 weights ran on the CPU (unmapped)
+gpu: 36 calls on q8_0 weights ran on the CPU (biased)
+gpu: NVIDIA GB10 (compute 12.1), weights used in place (shared memory) (0.00 GB in 0.00 s)
+parts-gpu: qwen4_exp_conv: kernels ran 144 matmuls, 48 fused, 24 expert groups, 0 attention, 0 QSA, 0 delta rule
+parts: qwen4_exp_conv gpu one step layer 0 attention: 6.42e-7
+parts: qwen4_exp_conv gpu one step layer 0 router: 2.98e-7
+parts: qwen4_exp_conv gpu one step layer 0 routed: 2.38e-7
+parts: qwen4_exp_conv gpu one step layer 0 shared: 1.64e-7
+parts: qwen4_exp_conv gpu one step layer 0 ffn: 2.53e-7
+parts: qwen4_exp_conv gpu one step layer 1 attention: 4.12e-7
+parts: qwen4_exp_conv gpu one step layer 1 router: 1.49e-7
+parts: qwen4_exp_conv gpu one step layer 1 routed: 1.27e-7
+parts: qwen4_exp_conv gpu one step layer 1 shared: 1.49e-7
+parts: qwen4_exp_conv gpu one step layer 1 ffn: 1.79e-7
+parts: qwen4_exp_conv gpu one step layer 2 attention: 4.99e-7
+parts: qwen4_exp_conv gpu one step layer 2 router: 4.17e-7
+parts: qwen4_exp_conv gpu one step layer 2 routed: 2.68e-7
+parts: qwen4_exp_conv gpu one step layer 2 shared: 1.34e-7
+parts: qwen4_exp_conv gpu one step layer 2 ffn: 2.38e-7
+parts: qwen4_exp_conv gpu one step layer 3 attention: 1.79e-7
+parts: qwen4_exp_conv gpu one step layer 3 router: 2.98e-7
+parts: qwen4_exp_conv gpu one step layer 3 routed: 2.38e-7
+parts: qwen4_exp_conv gpu one step layer 3 shared: 1.19e-7
+parts: qwen4_exp_conv gpu one step layer 3 ffn: 2.38e-7
+parts: qwen4_exp_conv gpu then decode layer 0 attention: 6.42e-7
+parts: qwen4_exp_conv gpu then decode layer 0 router: 2.98e-7
+parts: qwen4_exp_conv gpu then decode layer 0 routed: 2.38e-7
+parts: qwen4_exp_conv gpu then decode layer 0 shared: 1.64e-7
+parts: qwen4_exp_conv gpu then decode layer 0 ffn: 2.53e-7
+parts: qwen4_exp_conv gpu then decode layer 1 attention: 4.12e-7
+parts: qwen4_exp_conv gpu then decode layer 1 router: 1.49e-7
+parts: qwen4_exp_conv gpu then decode layer 1 routed: 1.27e-7
+parts: qwen4_exp_conv gpu then decode layer 1 shared: 1.49e-7
+parts: qwen4_exp_conv gpu then decode layer 1 ffn: 1.79e-7
+parts: qwen4_exp_conv gpu then decode layer 2 attention: 4.99e-7
+parts: qwen4_exp_conv gpu then decode layer 2 router: 4.17e-7
+parts: qwen4_exp_conv gpu then decode layer 2 routed: 2.09e-7
+parts: qwen4_exp_conv gpu then decode layer 2 shared: 1.34e-7
+parts: qwen4_exp_conv gpu then decode layer 2 ffn: 2.38e-7
+parts: qwen4_exp_conv gpu then decode layer 3 attention: 1.79e-7
+parts: qwen4_exp_conv gpu then decode layer 3 router: 2.98e-7
+parts: qwen4_exp_conv gpu then decode layer 3 routed: 2.38e-7
+parts: qwen4_exp_conv gpu then decode layer 3 shared: 8.94e-8
+parts: qwen4_exp_conv gpu then decode layer 3 ffn: 2.38e-7
+parts: qwen4_exp_conv gpu chunks layer 0 attention: 6.42e-7
+parts: qwen4_exp_conv gpu chunks layer 0 router: 2.09e-7
+parts: qwen4_exp_conv gpu chunks layer 0 routed: 1.56e-7
+parts: qwen4_exp_conv gpu chunks layer 0 shared: 1.64e-7
+parts: qwen4_exp_conv gpu chunks layer 0 ffn: 1.79e-7
+parts: qwen4_exp_conv gpu chunks layer 1 attention: 3.98e-7
+parts: qwen4_exp_conv gpu chunks layer 1 router: 2.38e-7
+parts: qwen4_exp_conv gpu chunks layer 1 routed: 1.49e-7
+parts: qwen4_exp_conv gpu chunks layer 1 shared: 1.19e-7
+parts: qwen4_exp_conv gpu chunks layer 1 ffn: 1.79e-7
+parts: qwen4_exp_conv gpu chunks layer 2 attention: 6.04e-7
+parts: qwen4_exp_conv gpu chunks layer 2 router: 4.17e-7
+parts: qwen4_exp_conv gpu chunks layer 2 routed: 1.79e-7
+parts: qwen4_exp_conv gpu chunks layer 2 shared: 1.34e-7
+parts: qwen4_exp_conv gpu chunks layer 2 ffn: 2.38e-7
+parts: qwen4_exp_conv gpu chunks layer 3 attention: 1.71e-7
+parts: qwen4_exp_conv gpu chunks layer 3 router: 2.98e-7
+parts: qwen4_exp_conv gpu chunks layer 3 routed: 2.38e-7
+parts: qwen4_exp_conv gpu chunks layer 3 shared: 1.19e-7
+parts: qwen4_exp_conv gpu chunks layer 3 ffn: 2.38e-7
+parts-gpu: qwen4_exp_conv: against the CPU 6.77e-7, two GPU runs 0.00e0
+gpu: 216 calls on f16 weights ran on the CPU (no_kernel)
+gpu: 72 calls on q8_0 weights ran on the CPU (unmapped)
+gpu: 36 calls on q8_0 weights ran on the CPU (biased)
+gpu: NVIDIA GB10 (compute 12.1), weights used in place (shared memory) (0.00 GB in 0.00 s)
+parts-gpu: glm5_next_conv: kernels ran 258 matmuls, 54 fused, 12 expert groups, 0 attention, 0 QSA, 0 delta rule
+parts: glm5_next_conv gpu one step layer 0 attention: 5.82e-7
+parts: glm5_next_conv gpu one step layer 0 dense: 2.99e-7
+parts: glm5_next_conv gpu one step layer 1 attention: 4.62e-7
+parts: glm5_next_conv gpu one step layer 1 dense: 3.07e-7
+parts: glm5_next_conv gpu one step layer 2 attention: 4.76e-7
+parts: glm5_next_conv gpu one step layer 2 dense: 3.56e-7
+parts: glm5_next_conv gpu one step layer 3 attention: 4.16e-7
+parts: glm5_next_conv gpu one step layer 3 router: 2.38e-7
+parts: glm5_next_conv gpu one step layer 3 routed: 3.82e-7
+parts: glm5_next_conv gpu one step layer 3 shared: 4.18e-7
+parts: glm5_next_conv gpu one step layer 3 ffn: 4.61e-7
+parts: glm5_next_conv gpu one step layer 4 attention: 5.87e-7
+parts: glm5_next_conv gpu one step layer 4 router: 2.38e-7
+parts: glm5_next_conv gpu one step layer 4 routed: 5.60e-7
+parts: glm5_next_conv gpu one step layer 4 shared: 3.86e-7
+parts: glm5_next_conv gpu one step layer 4 ffn: 5.76e-7
+parts: glm5_next_conv gpu then decode layer 0 attention: 5.82e-7
+parts: glm5_next_conv gpu then decode layer 0 dense: 2.99e-7
+parts: glm5_next_conv gpu then decode layer 1 attention: 4.62e-7
+parts: glm5_next_conv gpu then decode layer 1 dense: 3.07e-7
+parts: glm5_next_conv gpu then decode layer 2 attention: 4.76e-7
+parts: glm5_next_conv gpu then decode layer 2 dense: 2.67e-7
+parts: glm5_next_conv gpu then decode layer 3 attention: 4.16e-7
+parts: glm5_next_conv gpu then decode layer 3 router: 2.38e-7
+parts: glm5_next_conv gpu then decode layer 3 routed: 3.82e-7
+parts: glm5_next_conv gpu then decode layer 3 shared: 4.18e-7
+parts: glm5_next_conv gpu then decode layer 3 ffn: 4.61e-7
+parts: glm5_next_conv gpu then decode layer 4 attention: 5.87e-7
+parts: glm5_next_conv gpu then decode layer 4 router: 2.38e-7
+parts: glm5_next_conv gpu then decode layer 4 routed: 5.60e-7
+parts: glm5_next_conv gpu then decode layer 4 shared: 3.86e-7
+parts: glm5_next_conv gpu then decode layer 4 ffn: 5.76e-7
+parts: glm5_next_conv gpu chunks layer 0 attention: 5.33e-7
+parts: glm5_next_conv gpu chunks layer 0 dense: 2.99e-7
+parts: glm5_next_conv gpu chunks layer 1 attention: 3.91e-7
+parts: glm5_next_conv gpu chunks layer 1 dense: 3.07e-7
+parts: glm5_next_conv gpu chunks layer 2 attention: 4.76e-7
+parts: glm5_next_conv gpu chunks layer 2 dense: 3.56e-7
+parts: glm5_next_conv gpu chunks layer 3 attention: 3.43e-7
+parts: glm5_next_conv gpu chunks layer 3 router: 2.38e-7
+parts: glm5_next_conv gpu chunks layer 3 routed: 3.82e-7
+parts: glm5_next_conv gpu chunks layer 3 shared: 3.71e-7
+parts: glm5_next_conv gpu chunks layer 3 ffn: 3.69e-7
+parts: glm5_next_conv gpu chunks layer 4 attention: 6.93e-7
+parts: glm5_next_conv gpu chunks layer 4 router: 2.38e-7
+parts: glm5_next_conv gpu chunks layer 4 routed: 2.24e-7
+parts: glm5_next_conv gpu chunks layer 4 shared: 3.86e-7
+parts: glm5_next_conv gpu chunks layer 4 ffn: 3.17e-7
+parts-gpu: glm5_next_conv: against the CPU 5.53e-7, two GPU runs 0.00e0
+gpu: 312 calls on f16 weights ran on the CPU (no_kernel)
+gpu: 72 calls on q8_0 weights ran on the CPU (unmapped)
+gpu: 36 calls on q8_0 weights ran on the CPU (biased)
+gpu: NVIDIA GB10 (compute 12.1), weights used in place (shared memory) (0.00 GB in 0.00 s)
+parts-gpu: dots1_conv: kernels ran 33 matmuls, 24 fused, 6 expert groups, 0 attention, 0 QSA, 0 delta rule
+parts: dots1_conv gpu one step layer 0 attention: 3.54e-7
+parts: dots1_conv gpu one step layer 0 dense: 5.67e-7
+parts: dots1_conv gpu one step layer 1 attention: 2.66e-7
+parts: dots1_conv gpu one step layer 1 router: same choices
+parts: dots1_conv gpu one step layer 1 routed: 4.06e-7
+parts: dots1_conv gpu one step layer 1 shared: 5.82e-7
+parts: dots1_conv gpu one step layer 1 ffn: 4.49e-7
+parts: dots1_conv gpu then decode layer 0 attention: 3.54e-7
+parts: dots1_conv gpu then decode layer 0 dense: 5.67e-7
+parts: dots1_conv gpu then decode layer 1 attention: 2.66e-7
+parts: dots1_conv gpu then decode layer 1 router: same choices
+parts: dots1_conv gpu then decode layer 1 routed: 4.06e-7
+parts: dots1_conv gpu then decode layer 1 shared: 5.82e-7
+parts: dots1_conv gpu then decode layer 1 ffn: 4.49e-7
+parts: dots1_conv gpu chunks layer 0 attention: 3.04e-7
+parts: dots1_conv gpu chunks layer 0 dense: 5.67e-7
+parts: dots1_conv gpu chunks layer 1 attention: 3.99e-7
+parts: dots1_conv gpu chunks layer 1 router: same choices
+parts: dots1_conv gpu chunks layer 1 routed: 4.06e-7
+parts: dots1_conv gpu chunks layer 1 shared: 3.49e-7
+parts: dots1_conv gpu chunks layer 1 ffn: 2.69e-7
+parts-gpu: dots1_conv: against the CPU 4.53e-7, two GPU runs 0.00e0
+gpu: 312 calls on f16 weights ran on the CPU (no_kernel)
+gpu: 72 calls on q8_0 weights ran on the CPU (unmapped)
+gpu: 36 calls on q8_0 weights ran on the CPU (biased)
+gpu: NVIDIA GB10 (compute 12.1), weights used in place (shared memory) (0.00 GB in 0.00 s)
+parts-gpu: glm4_moe_conv: kernels ran 48 matmuls, 36 fused, 12 expert groups, 0 attention, 0 QSA, 0 delta rule
+parts: glm4_moe_conv gpu one step layer 0 attention: 3.07e-7
+parts: glm4_moe_conv gpu one step layer 0 dense: 5.49e-7
+parts: glm4_moe_conv gpu one step layer 1 attention: 4.44e-7
+parts: glm4_moe_conv gpu one step layer 1 router: same choices
+parts: glm4_moe_conv gpu one step layer 1 routed: 3.94e-7
+parts: glm4_moe_conv gpu one step layer 1 shared: 3.70e-7
+parts: glm4_moe_conv gpu one step layer 1 ffn: 3.63e-7
+parts: glm4_moe_conv gpu one step layer 2 attention: 3.75e-7
+parts: glm4_moe_conv gpu one step layer 2 router: same choices
+parts: glm4_moe_conv gpu one step layer 2 routed: 3.89e-7
+parts: glm4_moe_conv gpu one step layer 2 shared: 3.16e-7
+parts: glm4_moe_conv gpu one step layer 2 ffn: 4.25e-7
+parts: glm4_moe_conv gpu then decode layer 0 attention: 3.07e-7
+parts: glm4_moe_conv gpu then decode layer 0 dense: 5.49e-7
+parts: glm4_moe_conv gpu then decode layer 1 attention: 4.44e-7
+parts: glm4_moe_conv gpu then decode layer 1 router: same choices
+parts: glm4_moe_conv gpu then decode layer 1 routed: 3.94e-7
+parts: glm4_moe_conv gpu then decode layer 1 shared: 3.70e-7
+parts: glm4_moe_conv gpu then decode layer 1 ffn: 3.63e-7
+parts: glm4_moe_conv gpu then decode layer 2 attention: 3.75e-7
+parts: glm4_moe_conv gpu then decode layer 2 router: same choices
+parts: glm4_moe_conv gpu then decode layer 2 routed: 3.89e-7
+parts: glm4_moe_conv gpu then decode layer 2 shared: 3.16e-7
+parts: glm4_moe_conv gpu then decode layer 2 ffn: 4.25e-7
+parts: glm4_moe_conv gpu chunks layer 0 attention: 2.64e-7
+parts: glm4_moe_conv gpu chunks layer 0 dense: 5.49e-7
+parts: glm4_moe_conv gpu chunks layer 1 attention: 3.95e-7
+parts: glm4_moe_conv gpu chunks layer 1 router: same choices
+parts: glm4_moe_conv gpu chunks layer 1 routed: 3.94e-7
+parts: glm4_moe_conv gpu chunks layer 1 shared: 3.70e-7
+parts: glm4_moe_conv gpu chunks layer 1 ffn: 3.38e-7
+parts: glm4_moe_conv gpu chunks layer 2 attention: 3.75e-7
+parts: glm4_moe_conv gpu chunks layer 2 router: same choices
+parts: glm4_moe_conv gpu chunks layer 2 routed: 3.89e-7
+parts: glm4_moe_conv gpu chunks layer 2 shared: 3.16e-7
+parts: glm4_moe_conv gpu chunks layer 2 ffn: 3.40e-7
+parts-gpu: glm4_moe_conv: against the CPU 5.19e-7, two GPU runs 0.00e0
+gpu: 312 calls on f16 weights ran on the CPU (no_kernel)
+gpu: 72 calls on q8_0 weights ran on the CPU (unmapped)
+gpu: 36 calls on q8_0 weights ran on the CPU (biased)
+gpu: NVIDIA GB10 (compute 12.1), weights used in place (shared memory) (0.00 GB in 0.00 s)
+parts-gpu: glm4_moe_47_conv: kernels ran 48 matmuls, 36 fused, 12 expert groups, 0 attention, 0 QSA, 0 delta rule
+parts: glm4_moe_47_conv gpu one step layer 0 attention: 4.49e-7
+parts: glm4_moe_47_conv gpu one step layer 0 dense: 3.53e-7
+parts: glm4_moe_47_conv gpu one step layer 1 attention: 3.14e-7
+parts: glm4_moe_47_conv gpu one step layer 1 router: same choices
+parts: glm4_moe_47_conv gpu one step layer 1 routed: 3.05e-7
+parts: glm4_moe_47_conv gpu one step layer 1 shared: 4.98e-7
+parts: glm4_moe_47_conv gpu one step layer 1 ffn: 4.12e-7
+parts: glm4_moe_47_conv gpu one step layer 2 attention: 4.25e-7
+parts: glm4_moe_47_conv gpu one step layer 2 router: same choices
+parts: glm4_moe_47_conv gpu one step layer 2 routed: 3.78e-7
+parts: glm4_moe_47_conv gpu one step layer 2 shared: 2.66e-7
+parts: glm4_moe_47_conv gpu one step layer 2 ffn: 3.65e-7
+parts: glm4_moe_47_conv gpu then decode layer 0 attention: 4.49e-7
+parts: glm4_moe_47_conv gpu then decode layer 0 dense: 3.53e-7
+parts: glm4_moe_47_conv gpu then decode layer 1 attention: 3.14e-7
+parts: glm4_moe_47_conv gpu then decode layer 1 router: same choices
+parts: glm4_moe_47_conv gpu then decode layer 1 routed: 3.05e-7
+parts: glm4_moe_47_conv gpu then decode layer 1 shared: 4.98e-7
+parts: glm4_moe_47_conv gpu then decode layer 1 ffn: 4.12e-7
+parts: glm4_moe_47_conv gpu then decode layer 2 attention: 4.25e-7
+parts: glm4_moe_47_conv gpu then decode layer 2 router: same choices
+parts: glm4_moe_47_conv gpu then decode layer 2 routed: 3.78e-7
+parts: glm4_moe_47_conv gpu then decode layer 2 shared: 2.99e-7
+parts: glm4_moe_47_conv gpu then decode layer 2 ffn: 3.65e-7
+parts: glm4_moe_47_conv gpu chunks layer 0 attention: 2.47e-7
+parts: glm4_moe_47_conv gpu chunks layer 0 dense: 3.26e-7
+parts: glm4_moe_47_conv gpu chunks layer 1 attention: 3.14e-7
+parts: glm4_moe_47_conv gpu chunks layer 1 router: same choices
+parts: glm4_moe_47_conv gpu chunks layer 1 routed: 2.39e-7
+parts: glm4_moe_47_conv gpu chunks layer 1 shared: 3.32e-7
+parts: glm4_moe_47_conv gpu chunks layer 1 ffn: 2.91e-7
+parts: glm4_moe_47_conv gpu chunks layer 2 attention: 2.84e-7
+parts: glm4_moe_47_conv gpu chunks layer 2 router: same choices
+parts: glm4_moe_47_conv gpu chunks layer 2 routed: 3.24e-7
+parts: glm4_moe_47_conv gpu chunks layer 2 shared: 3.49e-7
+parts: glm4_moe_47_conv gpu chunks layer 2 ffn: 2.43e-7
+parts-gpu: glm4_moe_47_conv: against the CPU 5.82e-7, two GPU runs 0.00e0
+gpu: 312 calls on f16 weights ran on the CPU (no_kernel)
+gpu: 72 calls on q8_0 weights ran on the CPU (unmapped)
+gpu: 36 calls on q8_0 weights ran on the CPU (biased)
+gpu: NVIDIA GB10 (compute 12.1), weights used in place (shared memory) (0.00 GB in 0.00 s)
+parts-gpu: qwen3_next_conv: kernels ran 102 matmuls, 30 fused, 24 expert groups, 0 attention, 0 QSA, 0 delta rule
+parts: qwen3_next_conv gpu one step layer 0 attention: 7.70e-7
+parts: qwen3_next_conv gpu one step layer 0 router: same choices
+parts: qwen3_next_conv gpu one step layer 0 routed: 3.64e-7
+parts: qwen3_next_conv gpu one step layer 0 shared: 4.22e-7
+parts: qwen3_next_conv gpu one step layer 0 ffn: 3.89e-7
+parts: qwen3_next_conv gpu one step layer 1 attention: 4.93e-7
+parts: qwen3_next_conv gpu one step layer 1 router: same choices
+parts: qwen3_next_conv gpu one step layer 1 routed: 8.41e-7
+parts: qwen3_next_conv gpu one step layer 1 shared: 3.45e-7
+parts: qwen3_next_conv gpu one step layer 1 ffn: 7.34e-7
+parts: qwen3_next_conv gpu one step layer 2 attention: 8.03e-7
+parts: qwen3_next_conv gpu one step layer 2 router: same choices
+parts: qwen3_next_conv gpu one step layer 2 routed: 3.90e-7
+parts: qwen3_next_conv gpu one step layer 2 shared: 4.05e-7
+parts: qwen3_next_conv gpu one step layer 2 ffn: 3.73e-7
+parts: qwen3_next_conv gpu one step layer 3 attention: 3.08e-7
+parts: qwen3_next_conv gpu one step layer 3 router: same choices
+parts: qwen3_next_conv gpu one step layer 3 routed: 6.37e-7
+parts: qwen3_next_conv gpu one step layer 3 shared: 3.67e-7
+parts: qwen3_next_conv gpu one step layer 3 ffn: 5.68e-7
+parts: qwen3_next_conv gpu then decode layer 0 attention: 7.70e-7
+parts: qwen3_next_conv gpu then decode layer 0 router: same choices
+parts: qwen3_next_conv gpu then decode layer 0 routed: 3.64e-7
+parts: qwen3_next_conv gpu then decode layer 0 shared: 4.22e-7
+parts: qwen3_next_conv gpu then decode layer 0 ffn: 3.89e-7
+parts: qwen3_next_conv gpu then decode layer 1 attention: 4.78e-7
+parts: qwen3_next_conv gpu then decode layer 1 router: same choices
+parts: qwen3_next_conv gpu then decode layer 1 routed: 8.41e-7
+parts: qwen3_next_conv gpu then decode layer 1 shared: 3.45e-7
+parts: qwen3_next_conv gpu then decode layer 1 ffn: 7.34e-7
+parts: qwen3_next_conv gpu then decode layer 2 attention: 8.03e-7
+parts: qwen3_next_conv gpu then decode layer 2 router: same choices
+parts: qwen3_next_conv gpu then decode layer 2 routed: 3.90e-7
+parts: qwen3_next_conv gpu then decode layer 2 shared: 4.05e-7
+parts: qwen3_next_conv gpu then decode layer 2 ffn: 3.73e-7
+parts: qwen3_next_conv gpu then decode layer 3 attention: 3.08e-7
+parts: qwen3_next_conv gpu then decode layer 3 router: same choices
+parts: qwen3_next_conv gpu then decode layer 3 routed: 6.37e-7
+parts: qwen3_next_conv gpu then decode layer 3 shared: 2.93e-7
+parts: qwen3_next_conv gpu then decode layer 3 ffn: 5.68e-7
+parts: qwen3_next_conv gpu chunks layer 0 attention: 7.70e-7
+parts: qwen3_next_conv gpu chunks layer 0 router: same choices
+parts: qwen3_next_conv gpu chunks layer 0 routed: 3.27e-7
+parts: qwen3_next_conv gpu chunks layer 0 shared: 4.22e-7
+parts: qwen3_next_conv gpu chunks layer 0 ffn: 3.53e-7
+parts: qwen3_next_conv gpu chunks layer 1 attention: 4.93e-7
+parts: qwen3_next_conv gpu chunks layer 1 router: same choices
+parts: qwen3_next_conv gpu chunks layer 1 routed: 4.20e-7
+parts: qwen3_next_conv gpu chunks layer 1 shared: 3.45e-7
+parts: qwen3_next_conv gpu chunks layer 1 ffn: 3.45e-7
+parts: qwen3_next_conv gpu chunks layer 2 attention: 8.03e-7
+parts: qwen3_next_conv gpu chunks layer 2 router: same choices
+parts: qwen3_next_conv gpu chunks layer 2 routed: 4.72e-7
+parts: qwen3_next_conv gpu chunks layer 2 shared: 3.38e-7
+parts: qwen3_next_conv gpu chunks layer 2 ffn: 3.73e-7
+parts: qwen3_next_conv gpu chunks layer 3 attention: 3.52e-7
+parts: qwen3_next_conv gpu chunks layer 3 router: same choices
+parts: qwen3_next_conv gpu chunks layer 3 routed: 6.37e-7
+parts: qwen3_next_conv gpu chunks layer 3 shared: 3.67e-7
+parts: qwen3_next_conv gpu chunks layer 3 ffn: 5.68e-7
+parts-gpu: qwen3_next_conv: against the CPU 7.76e-7, two GPU runs 0.00e0
+gpu: 312 calls on f16 weights ran on the CPU (no_kernel)
+gpu: 144 calls on q8_0 weights ran on the CPU (unmapped)
+gpu: 36 calls on q8_0 weights ran on the CPU (biased)
+gpu: NVIDIA GB10 (compute 12.1), weights used in place (shared memory) (0.00 GB in 0.00 s)
+parts-gpu: minimax_m2_conv: kernels ran 24 matmuls, 12 fused, 12 expert groups, 0 attention, 0 QSA, 0 delta rule
+parts: minimax_m2_conv gpu one step layer 0 attention: 2.67e-7
+parts: minimax_m2_conv gpu one step layer 0 router: 1.19e-7
+parts: minimax_m2_conv gpu one step layer 0 routed: 3.60e-7
+parts: minimax_m2_conv gpu one step layer 0 ffn: 3.60e-7
+parts: minimax_m2_conv gpu one step layer 1 attention: 2.31e-7
+parts: minimax_m2_conv gpu one step layer 1 router: 8.94e-8
+parts: minimax_m2_conv gpu one step layer 1 routed: 2.89e-7
+parts: minimax_m2_conv gpu one step layer 1 ffn: 2.89e-7
+parts: minimax_m2_conv gpu then decode layer 0 attention: 2.67e-7
+parts: minimax_m2_conv gpu then decode layer 0 router: 1.19e-7
+parts: minimax_m2_conv gpu then decode layer 0 routed: 3.60e-7
+parts: minimax_m2_conv gpu then decode layer 0 ffn: 3.60e-7
+parts: minimax_m2_conv gpu then decode layer 1 attention: 2.31e-7
+parts: minimax_m2_conv gpu then decode layer 1 router: 8.94e-8
+parts: minimax_m2_conv gpu then decode layer 1 routed: 2.31e-7
+parts: minimax_m2_conv gpu then decode layer 1 ffn: 2.31e-7
+parts: minimax_m2_conv gpu chunks layer 0 attention: 2.67e-7
+parts: minimax_m2_conv gpu chunks layer 0 router: 1.19e-7
+parts: minimax_m2_conv gpu chunks layer 0 routed: 3.00e-7
+parts: minimax_m2_conv gpu chunks layer 0 ffn: 3.00e-7
+parts: minimax_m2_conv gpu chunks layer 1 attention: 2.31e-7
+parts: minimax_m2_conv gpu chunks layer 1 router: 5.96e-8
+parts: minimax_m2_conv gpu chunks layer 1 routed: 2.02e-7
+parts: minimax_m2_conv gpu chunks layer 1 ffn: 2.02e-7
+parts-gpu: minimax_m2_conv: against the CPU 2.91e-7, two GPU runs 0.00e0
+gpu: 312 calls on f16 weights ran on the CPU (no_kernel)
+gpu: 144 calls on q8_0 weights ran on the CPU (unmapped)
+gpu: 36 calls on q8_0 weights ran on the CPU (biased)
+gpu: NVIDIA GB10 (compute 12.1), weights used in place (shared memory) (0.00 GB in 0.00 s)
+parts-gpu: hunyuan_v1_moe_conv: kernels ran 36 matmuls, 24 fused, 12 expert groups, 12 attention, 0 QSA, 0 delta rule
+parts: hunyuan_v1_moe_conv gpu one step layer 0 attention: 4.95e-7
+parts: hunyuan_v1_moe_conv gpu one step layer 0 router: 2.98e-7
+parts: hunyuan_v1_moe_conv gpu one step layer 0 routed: 5.57e-7
+parts: hunyuan_v1_moe_conv gpu one step layer 0 ffn: 5.51e-7
+parts: hunyuan_v1_moe_conv gpu one step layer 1 attention: 4.77e-7
+parts: hunyuan_v1_moe_conv gpu one step layer 1 router: 1.79e-7
+parts: hunyuan_v1_moe_conv gpu one step layer 1 routed: 4.52e-7
+parts: hunyuan_v1_moe_conv gpu one step layer 1 ffn: 7.03e-7
+parts: hunyuan_v1_moe_conv gpu then decode layer 0 attention: 4.95e-7
+parts: hunyuan_v1_moe_conv gpu then decode layer 0 router: 2.98e-7
+parts: hunyuan_v1_moe_conv gpu then decode layer 0 routed: 5.57e-7
+parts: hunyuan_v1_moe_conv gpu then decode layer 0 ffn: 5.51e-7
+parts: hunyuan_v1_moe_conv gpu then decode layer 1 attention: 4.77e-7
+parts: hunyuan_v1_moe_conv gpu then decode layer 1 router: 1.79e-7
+parts: hunyuan_v1_moe_conv gpu then decode layer 1 routed: 4.52e-7
+parts: hunyuan_v1_moe_conv gpu then decode layer 1 ffn: 6.25e-7
+parts: hunyuan_v1_moe_conv gpu chunks layer 0 attention: 4.95e-7
+parts: hunyuan_v1_moe_conv gpu chunks layer 0 router: 1.79e-7
+parts: hunyuan_v1_moe_conv gpu chunks layer 0 routed: 4.81e-7
+parts: hunyuan_v1_moe_conv gpu chunks layer 0 ffn: 5.76e-7
+parts: hunyuan_v1_moe_conv gpu chunks layer 1 attention: 4.41e-7
+parts: hunyuan_v1_moe_conv gpu chunks layer 1 router: 1.79e-7
+parts: hunyuan_v1_moe_conv gpu chunks layer 1 routed: 4.52e-7
+parts: hunyuan_v1_moe_conv gpu chunks layer 1 ffn: 5.47e-7
+parts-gpu: hunyuan_v1_moe_conv: against the CPU 4.69e-7, two GPU runs 0.00e0
+gpu: 312 calls on f16 weights ran on the CPU (no_kernel)
+gpu: 144 calls on q8_0 weights ran on the CPU (unmapped)
+gpu: 36 calls on q8_0 weights ran on the CPU (biased)
+gpu: NVIDIA GB10 (compute 12.1), weights used in place (shared memory) (0.00 GB in 0.00 s)
+parts-gpu: ernie4_5_moe_conv: kernels ran 33 matmuls, 24 fused, 6 expert groups, 0 attention, 0 QSA, 0 delta rule
+parts: ernie4_5_moe_conv gpu one step layer 0 attention: 2.68e-7
+parts: ernie4_5_moe_conv gpu one step layer 0 dense: 3.39e-7
+parts: ernie4_5_moe_conv gpu one step layer 1 attention: 3.29e-7
+parts: ernie4_5_moe_conv gpu one step layer 1 router: 1.49e-7
+parts: ernie4_5_moe_conv gpu one step layer 1 routed: 5.48e-7
+parts: ernie4_5_moe_conv gpu one step layer 1 shared: 4.48e-7
+parts: ernie4_5_moe_conv gpu one step layer 1 ffn: 3.82e-7
+parts: ernie4_5_moe_conv gpu then decode layer 0 attention: 2.68e-7
+parts: ernie4_5_moe_conv gpu then decode layer 0 dense: 3.39e-7
+parts: ernie4_5_moe_conv gpu then decode layer 1 attention: 3.29e-7
+parts: ernie4_5_moe_conv gpu then decode layer 1 router: 1.49e-7
+parts: ernie4_5_moe_conv gpu then decode layer 1 routed: 5.48e-7
+parts: ernie4_5_moe_conv gpu then decode layer 1 shared: 4.48e-7
+parts: ernie4_5_moe_conv gpu then decode layer 1 ffn: 3.82e-7
+parts: ernie4_5_moe_conv gpu chunks layer 0 attention: 2.95e-7
+parts: ernie4_5_moe_conv gpu chunks layer 0 dense: 3.15e-7
+parts: ernie4_5_moe_conv gpu chunks layer 1 attention: 2.46e-7
+parts: ernie4_5_moe_conv gpu chunks layer 1 router: 2.38e-7
+parts: ernie4_5_moe_conv gpu chunks layer 1 routed: 6.09e-7
+parts: ernie4_5_moe_conv gpu chunks layer 1 shared: 4.03e-7
+parts: ernie4_5_moe_conv gpu chunks layer 1 ffn: 3.44e-7
+parts-gpu: ernie4_5_moe_conv: against the CPU 5.48e-7, two GPU runs 0.00e0
+gpu: 312 calls on f16 weights ran on the CPU (no_kernel)
+gpu: 144 calls on q8_0 weights ran on the CPU (unmapped)
+gpu: 36 calls on q8_0 weights ran on the CPU (biased)
+gpu: NVIDIA GB10 (compute 12.1), weights used in place (shared memory) (0.00 GB in 0.00 s)
+parts-gpu: mistral4_conv: kernels ran 246 matmuls, 18 fused, 12 expert groups, 0 attention, 0 QSA, 0 delta rule
+parts: mistral4_conv gpu one step layer 0 attention: 4.53e-7
+parts: mistral4_conv gpu one step layer 0 dense: 4.30e-7
+parts: mistral4_conv gpu one step layer 1 attention: 4.67e-7
+parts: mistral4_conv gpu one step layer 1 router: 3.87e-7
+parts: mistral4_conv gpu one step layer 1 routed: 4.22e-7
+parts: mistral4_conv gpu one step layer 1 shared: 4.18e-7
+parts: mistral4_conv gpu one step layer 1 ffn: 3.54e-7
+parts: mistral4_conv gpu one step layer 2 attention: 4.10e-7
+parts: mistral4_conv gpu one step layer 2 router: 2.53e-7
+parts: mistral4_conv gpu one step layer 2 routed: 3.37e-7
+parts: mistral4_conv gpu one step layer 2 shared: 2.83e-7
+parts: mistral4_conv gpu one step layer 2 ffn: 3.25e-7
+parts: mistral4_conv gpu then decode layer 0 attention: 4.48e-7
+parts: mistral4_conv gpu then decode layer 0 dense: 4.30e-7
+parts: mistral4_conv gpu then decode layer 1 attention: 4.67e-7
+parts: mistral4_conv gpu then decode layer 1 router: 3.87e-7
+parts: mistral4_conv gpu then decode layer 1 routed: 4.22e-7
+parts: mistral4_conv gpu then decode layer 1 shared: 4.18e-7
+parts: mistral4_conv gpu then decode layer 1 ffn: 3.54e-7
+parts: mistral4_conv gpu then decode layer 2 attention: 4.10e-7
+parts: mistral4_conv gpu then decode layer 2 router: 2.53e-7
+parts: mistral4_conv gpu then decode layer 2 routed: 3.37e-7
+parts: mistral4_conv gpu then decode layer 2 shared: 2.83e-7
+parts: mistral4_conv gpu then decode layer 2 ffn: 3.25e-7
+parts: mistral4_conv gpu chunks layer 0 attention: 5.15e-7
+parts: mistral4_conv gpu chunks layer 0 dense: 4.30e-7
+parts: mistral4_conv gpu chunks layer 1 attention: 5.48e-7
+parts: mistral4_conv gpu chunks layer 1 router: 3.87e-7
+parts: mistral4_conv gpu chunks layer 1 routed: 4.41e-7
+parts: mistral4_conv gpu chunks layer 1 shared: 4.18e-7
+parts: mistral4_conv gpu chunks layer 1 ffn: 3.24e-7
+parts: mistral4_conv gpu chunks layer 2 attention: 4.10e-7
+parts: mistral4_conv gpu chunks layer 2 router: 4.77e-7
+parts: mistral4_conv gpu chunks layer 2 routed: 3.37e-7
+parts: mistral4_conv gpu chunks layer 2 shared: 2.48e-7
+parts: mistral4_conv gpu chunks layer 2 ffn: 3.25e-7
+parts-gpu: mistral4_conv: against the CPU 5.28e-7, two GPU runs 0.00e0
+gpu: 312 calls on f16 weights ran on the CPU (no_kernel)
+gpu: 144 calls on q8_0 weights ran on the CPU (unmapped)
+gpu: 36 calls on q8_0 weights ran on the CPU (biased)
+gpu: NVIDIA GB10 (compute 12.1), weights used in place (shared memory) (0.00 GB in 0.00 s)
+parts-gpu: bailing_moe_v2_conv: kernels ran 48 matmuls, 36 fused, 12 expert groups, 0 attention, 0 QSA, 0 delta rule
+parts: bailing_moe_v2_conv gpu one step layer 0 attention: 2.88e-7
+parts: bailing_moe_v2_conv gpu one step layer 0 dense: 5.23e-7
+parts: bailing_moe_v2_conv gpu one step layer 1 attention: 3.56e-7
+parts: bailing_moe_v2_conv gpu one step layer 1 router: 0.00e0
+parts: bailing_moe_v2_conv gpu one step layer 1 routed: 2.52e-7
+parts: bailing_moe_v2_conv gpu one step layer 1 shared: 4.54e-7
+parts: bailing_moe_v2_conv gpu one step layer 1 ffn: 3.52e-7
+parts: bailing_moe_v2_conv gpu one step layer 2 attention: 3.03e-7
+parts: bailing_moe_v2_conv gpu one step layer 2 router: 0.00e0
+parts: bailing_moe_v2_conv gpu one step layer 2 routed: 3.33e-7
+parts: bailing_moe_v2_conv gpu one step layer 2 shared: 4.27e-7
+parts: bailing_moe_v2_conv gpu one step layer 2 ffn: 4.34e-7
+parts: bailing_moe_v2_conv gpu then decode layer 0 attention: 2.88e-7
+parts: bailing_moe_v2_conv gpu then decode layer 0 dense: 5.23e-7
+parts: bailing_moe_v2_conv gpu then decode layer 1 attention: 3.56e-7
+parts: bailing_moe_v2_conv gpu then decode layer 1 router: 1.19e-7
+parts: bailing_moe_v2_conv gpu then decode layer 1 routed: 2.52e-7
+parts: bailing_moe_v2_conv gpu then decode layer 1 shared: 4.54e-7
+parts: bailing_moe_v2_conv gpu then decode layer 1 ffn: 3.52e-7
+parts: bailing_moe_v2_conv gpu then decode layer 2 attention: 3.03e-7
+parts: bailing_moe_v2_conv gpu then decode layer 2 router: 0.00e0
+parts: bailing_moe_v2_conv gpu then decode layer 2 routed: 3.33e-7
+parts: bailing_moe_v2_conv gpu then decode layer 2 shared: 4.27e-7
+parts: bailing_moe_v2_conv gpu then decode layer 2 ffn: 4.34e-7
+parts: bailing_moe_v2_conv gpu chunks layer 0 attention: 2.47e-7
+parts: bailing_moe_v2_conv gpu chunks layer 0 dense: 4.71e-7
+parts: bailing_moe_v2_conv gpu chunks layer 1 attention: 2.85e-7
+parts: bailing_moe_v2_conv gpu chunks layer 1 router: 1.19e-7
+parts: bailing_moe_v2_conv gpu chunks layer 1 routed: 1.76e-7
+parts: bailing_moe_v2_conv gpu chunks layer 1 shared: 2.60e-7
+parts: bailing_moe_v2_conv gpu chunks layer 1 ffn: 2.20e-7
+parts: bailing_moe_v2_conv gpu chunks layer 2 attention: 3.03e-7
+parts: bailing_moe_v2_conv gpu chunks layer 2 router: 1.79e-7
+parts: bailing_moe_v2_conv gpu chunks layer 2 routed: 4.44e-7
+parts: bailing_moe_v2_conv gpu chunks layer 2 shared: 3.85e-7
+parts: bailing_moe_v2_conv gpu chunks layer 2 ffn: 4.34e-7
+parts-gpu: bailing_moe_v2_conv: against the CPU 4.27e-7, two GPU runs 0.00e0
+gpu: 312 calls on f16 weights ran on the CPU (no_kernel)
+gpu: 144 calls on q8_0 weights ran on the CPU (unmapped)
+gpu: 36 calls on q8_0 weights ran on the CPU (biased)
+gpu: NVIDIA GB10 (compute 12.1), weights used in place (shared memory) (0.00 GB in 0.00 s)
+parts-gpu: granitemoe_conv: kernels ran 24 matmuls, 12 fused, 12 expert groups, 0 attention, 0 QSA, 0 delta rule
+parts: granitemoe_conv gpu one step layer 0 attention: 3.24e-7
+parts: granitemoe_conv gpu one step layer 0 router: 5.96e-8
+parts: granitemoe_conv gpu one step layer 0 routed: 4.13e-7
+parts: granitemoe_conv gpu one step layer 0 ffn: 4.13e-7
+parts: granitemoe_conv gpu one step layer 1 attention: 3.11e-7
+parts: granitemoe_conv gpu one step layer 1 router: 5.96e-8
+parts: granitemoe_conv gpu one step layer 1 routed: 6.88e-7
+parts: granitemoe_conv gpu one step layer 1 ffn: 6.88e-7
+parts: granitemoe_conv gpu then decode layer 0 attention: 3.24e-7
+parts: granitemoe_conv gpu then decode layer 0 router: 1.79e-7
+parts: granitemoe_conv gpu then decode layer 0 routed: 4.65e-7
+parts: granitemoe_conv gpu then decode layer 0 ffn: 4.65e-7
+parts: granitemoe_conv gpu then decode layer 1 attention: 3.11e-7
+parts: granitemoe_conv gpu then decode layer 1 router: 5.96e-8
+parts: granitemoe_conv gpu then decode layer 1 routed: 6.88e-7
+parts: granitemoe_conv gpu then decode layer 1 ffn: 6.88e-7
+parts: granitemoe_conv gpu chunks layer 0 attention: 4.32e-7
+parts: granitemoe_conv gpu chunks layer 0 router: 2.98e-7
+parts: granitemoe_conv gpu chunks layer 0 routed: 5.51e-7
+parts: granitemoe_conv gpu chunks layer 0 ffn: 5.51e-7
+parts: granitemoe_conv gpu chunks layer 1 attention: 2.65e-7
+parts: granitemoe_conv gpu chunks layer 1 router: 1.49e-7
+parts: granitemoe_conv gpu chunks layer 1 routed: 7.65e-7
+parts: granitemoe_conv gpu chunks layer 1 ffn: 7.65e-7
+parts-gpu: granitemoe_conv: against the CPU 3.82e-7, two GPU runs 0.00e0
+gpu: 312 calls on f16 weights ran on the CPU (no_kernel)
+gpu: 144 calls on q8_0 weights ran on the CPU (unmapped)
+gpu: 36 calls on q8_0 weights ran on the CPU (biased)
+gpu: NVIDIA GB10 (compute 12.1), weights used in place (shared memory) (0.00 GB in 0.00 s)
+parts-gpu: dbrx_conv: kernels ran 30 matmuls, 12 fused, 12 expert groups, 0 attention, 0 QSA, 0 delta rule
+parts: dbrx_conv gpu one step layer 0 attention: 4.85e-7
+parts: dbrx_conv gpu one step layer 0 router: 1.79e-7
+parts: dbrx_conv gpu one step layer 0 routed: 4.87e-7
+parts: dbrx_conv gpu one step layer 0 ffn: 4.87e-7
+parts: dbrx_conv gpu one step layer 1 attention: 2.36e-7
+parts: dbrx_conv gpu one step layer 1 router: 1.19e-7
+parts: dbrx_conv gpu one step layer 1 routed: 2.05e-7
+parts: dbrx_conv gpu one step layer 1 ffn: 2.05e-7
+parts: dbrx_conv gpu then decode layer 0 attention: 4.85e-7
+parts: dbrx_conv gpu then decode layer 0 router: 1.79e-7
+parts: dbrx_conv gpu then decode layer 0 routed: 4.87e-7
+parts: dbrx_conv gpu then decode layer 0 ffn: 4.87e-7
+parts: dbrx_conv gpu then decode layer 1 attention: 2.36e-7
+parts: dbrx_conv gpu then decode layer 1 router: 1.19e-7
+parts: dbrx_conv gpu then decode layer 1 routed: 2.05e-7
+parts: dbrx_conv gpu then decode layer 1 ffn: 2.05e-7
+parts: dbrx_conv gpu chunks layer 0 attention: 4.04e-7
+parts: dbrx_conv gpu chunks layer 0 router: 1.79e-7
+parts: dbrx_conv gpu chunks layer 0 routed: 3.90e-7
+parts: dbrx_conv gpu chunks layer 0 ffn: 3.90e-7
+parts: dbrx_conv gpu chunks layer 1 attention: 2.36e-7
+parts: dbrx_conv gpu chunks layer 1 router: 1.19e-7
+parts: dbrx_conv gpu chunks layer 1 routed: 2.23e-7
+parts: dbrx_conv gpu chunks layer 1 ffn: 2.23e-7
+parts-gpu: dbrx_conv: against the CPU 3.90e-7, two GPU runs 0.00e0
+gpu: 312 calls on f16 weights ran on the CPU (no_kernel)
+gpu: 144 calls on q8_0 weights ran on the CPU (unmapped)
+gpu: 36 calls on q8_0 weights ran on the CPU (biased)
+gpu: NVIDIA GB10 (compute 12.1), weights used in place (shared memory) (0.00 GB in 0.00 s)
+parts-gpu: phimoe_conv: kernels ran 24 matmuls, 12 fused, 12 expert groups, 0 attention, 0 QSA, 0 delta rule
+parts: phimoe_conv gpu one step layer 0 attention: 4.66e-7
+parts: phimoe_conv gpu one step layer 0 router: same choices
+parts: phimoe_conv gpu one step layer 0 routed: 4.02e-7
+parts: phimoe_conv gpu one step layer 0 ffn: 4.02e-7
+parts: phimoe_conv gpu one step layer 1 attention: 4.89e-7
+parts: phimoe_conv gpu one step layer 1 router: same choices
+parts: phimoe_conv gpu one step layer 1 routed: 4.71e-7
+parts: phimoe_conv gpu one step layer 1 ffn: 4.71e-7
+parts: phimoe_conv gpu then decode layer 0 attention: 4.66e-7
+parts: phimoe_conv gpu then decode layer 0 router: same choices
+parts: phimoe_conv gpu then decode layer 0 routed: 4.02e-7
+parts: phimoe_conv gpu then decode layer 0 ffn: 4.02e-7
+parts: phimoe_conv gpu then decode layer 1 attention: 4.89e-7
+parts: phimoe_conv gpu then decode layer 1 router: same choices
+parts: phimoe_conv gpu then decode layer 1 routed: 4.71e-7
+parts: phimoe_conv gpu then decode layer 1 ffn: 4.71e-7
+parts: phimoe_conv gpu chunks layer 0 attention: 3.11e-7
+parts: phimoe_conv gpu chunks layer 0 router: same choices
+parts: phimoe_conv gpu chunks layer 0 routed: 3.35e-7
+parts: phimoe_conv gpu chunks layer 0 ffn: 3.35e-7
+parts: phimoe_conv gpu chunks layer 1 attention: 4.19e-7
+parts: phimoe_conv gpu chunks layer 1 router: same choices
+parts: phimoe_conv gpu chunks layer 1 routed: 4.71e-7
+parts: phimoe_conv gpu chunks layer 1 ffn: 4.71e-7
+parts-gpu: phimoe_conv: against the CPU 4.35e-7, two GPU runs 0.00e0
+gpu: 312 calls on f16 weights ran on the CPU (no_kernel)
+gpu: 144 calls on q8_0 weights ran on the CPU (unmapped)
+gpu: 36 calls on q8_0 weights ran on the CPU (biased)
+gpu: NVIDIA GB10 (compute 12.1), weights used in place (shared memory) (0.00 GB in 0.00 s)
+parts-gpu: grok-1_conv: kernels ran 261 matmuls, 12 fused, 0 expert groups, 0 attention, 0 QSA, 0 delta rule
+parts: grok-1_conv gpu one step layer 0 attention: 5.96e-8
+parts: grok-1_conv gpu one step layer 0 router: same choices
+parts: grok-1_conv gpu one step layer 0 routed: 2.56e-9
+parts: grok-1_conv gpu one step layer 0 ffn: 2.56e-9
+parts: grok-1_conv gpu one step layer 1 attention: 5.96e-8
+parts: grok-1_conv gpu one step layer 1 router: same choices
+parts: grok-1_conv gpu one step layer 1 routed: 1.69e-9
+parts: grok-1_conv gpu one step layer 1 ffn: 1.69e-9
+parts: grok-1_conv gpu then decode layer 0 attention: 5.96e-8
+parts: grok-1_conv gpu then decode layer 0 router: same choices
+parts: grok-1_conv gpu then decode layer 0 routed: 2.56e-9
+parts: grok-1_conv gpu then decode layer 0 ffn: 2.56e-9
+parts: grok-1_conv gpu then decode layer 1 attention: 5.96e-8
+parts: grok-1_conv gpu then decode layer 1 router: same choices
+parts: grok-1_conv gpu then decode layer 1 routed: 1.69e-9
+parts: grok-1_conv gpu then decode layer 1 ffn: 1.69e-9
+parts: grok-1_conv gpu chunks layer 0 attention: 4.47e-8
+parts: grok-1_conv gpu chunks layer 0 router: same choices
+parts: grok-1_conv gpu chunks layer 0 routed: 1.63e-9
+parts: grok-1_conv gpu chunks layer 0 ffn: 1.63e-9
+parts: grok-1_conv gpu chunks layer 1 attention: 5.22e-8
+parts: grok-1_conv gpu chunks layer 1 router: same choices
+parts: grok-1_conv gpu chunks layer 1 routed: 1.57e-9
+parts: grok-1_conv gpu chunks layer 1 ffn: 1.57e-9
+parts-gpu: grok-1_conv: against the CPU 5.96e-8, two GPU runs 0.00e0
+gpu: 312 calls on f16 weights ran on the CPU (no_kernel)
+gpu: 144 calls on q8_0 weights ran on the CPU (unmapped)
+gpu: 60 calls on q8_0 weights ran on the CPU (biased)
+gpu: NVIDIA GB10 (compute 12.1), weights used in place (shared memory) (0.00 GB in 0.00 s)
+parts-gpu: arctic_conv: kernels ran 36 matmuls, 24 fused, 12 expert groups, 0 attention, 0 QSA, 0 delta rule
+parts: arctic_conv gpu one step layer 0 attention: 4.32e-7
+parts: arctic_conv gpu one step layer 0 parallel: 5.01e-7
+parts: arctic_conv gpu one step layer 0 router: same choices
+parts: arctic_conv gpu one step layer 0 routed: 4.31e-7
+parts: arctic_conv gpu one step layer 0 ffn: 4.31e-7
+parts: arctic_conv gpu one step layer 1 attention: 4.00e-7
+parts: arctic_conv gpu one step layer 1 parallel: 3.36e-7
+parts: arctic_conv gpu one step layer 1 router: same choices
+parts: arctic_conv gpu one step layer 1 routed: 3.48e-7
+parts: arctic_conv gpu one step layer 1 ffn: 3.48e-7
+parts: arctic_conv gpu then decode layer 0 attention: 4.32e-7
+parts: arctic_conv gpu then decode layer 0 parallel: 5.01e-7
+parts: arctic_conv gpu then decode layer 0 router: same choices
+parts: arctic_conv gpu then decode layer 0 routed: 4.93e-7
+parts: arctic_conv gpu then decode layer 0 ffn: 4.93e-7
+parts: arctic_conv gpu then decode layer 1 attention: 4.00e-7
+parts: arctic_conv gpu then decode layer 1 parallel: 3.36e-7
+parts: arctic_conv gpu then decode layer 1 router: same choices
+parts: arctic_conv gpu then decode layer 1 routed: 3.48e-7
+parts: arctic_conv gpu then decode layer 1 ffn: 3.48e-7
+parts: arctic_conv gpu chunks layer 0 attention: 3.24e-7
+parts: arctic_conv gpu chunks layer 0 parallel: 4.51e-7
+parts: arctic_conv gpu chunks layer 0 router: same choices
+parts: arctic_conv gpu chunks layer 0 routed: 4.93e-7
+parts: arctic_conv gpu chunks layer 0 ffn: 4.93e-7
+parts: arctic_conv gpu chunks layer 1 attention: 3.20e-7
+parts: arctic_conv gpu chunks layer 1 parallel: 3.36e-7
+parts: arctic_conv gpu chunks layer 1 router: same choices
+parts: arctic_conv gpu chunks layer 1 routed: 4.64e-7
+parts: arctic_conv gpu chunks layer 1 ffn: 4.64e-7
+parts-gpu: arctic_conv: against the CPU 4.06e-7, two GPU runs 0.00e0
+gpu: 312 calls on f16 weights ran on the CPU (no_kernel)
+gpu: 144 calls on q8_0 weights ran on the CPU (unmapped)
+gpu: 60 calls on q8_0 weights ran on the CPU (biased)
+gpu: NVIDIA GB10 (compute 12.1), weights used in place (shared memory) (0.00 GB in 0.00 s)
+parts-gpu: deepseek_v2_conv: kernels ran 228 matmuls, 18 fused, 12 expert groups, 0 attention, 0 QSA, 0 delta rule
+parts: deepseek_v2_conv gpu one step layer 0 attention: 3.02e-7
+parts: deepseek_v2_conv gpu one step layer 0 dense: 9.70e-7
+parts: deepseek_v2_conv gpu one step layer 1 attention: 2.99e-7
+parts: deepseek_v2_conv gpu one step layer 1 router: 2.38e-7
+parts: deepseek_v2_conv gpu one step layer 1 routed: 4.81e-7
+parts: deepseek_v2_conv gpu one step layer 1 shared: 3.53e-7
+parts: deepseek_v2_conv gpu one step layer 1 ffn: 3.19e-7
+parts: deepseek_v2_conv gpu one step layer 2 attention: 4.99e-7
+parts: deepseek_v2_conv gpu one step layer 2 router: 2.38e-7
+parts: deepseek_v2_conv gpu one step layer 2 routed: 5.83e-7
+parts: deepseek_v2_conv gpu one step layer 2 shared: 6.29e-7
+parts: deepseek_v2_conv gpu one step layer 2 ffn: 4.30e-7
+parts: deepseek_v2_conv gpu then decode layer 0 attention: 3.02e-7
+parts: deepseek_v2_conv gpu then decode layer 0 dense: 9.70e-7
+parts: deepseek_v2_conv gpu then decode layer 1 attention: 2.99e-7
+parts: deepseek_v2_conv gpu then decode layer 1 router: 2.38e-7
+parts: deepseek_v2_conv gpu then decode layer 1 routed: 4.81e-7
+parts: deepseek_v2_conv gpu then decode layer 1 shared: 3.53e-7
+parts: deepseek_v2_conv gpu then decode layer 1 ffn: 3.19e-7
+parts: deepseek_v2_conv gpu then decode layer 2 attention: 4.99e-7
+parts: deepseek_v2_conv gpu then decode layer 2 router: 2.38e-7
+parts: deepseek_v2_conv gpu then decode layer 2 routed: 5.83e-7
+parts: deepseek_v2_conv gpu then decode layer 2 shared: 6.29e-7
+parts: deepseek_v2_conv gpu then decode layer 2 ffn: 4.30e-7
+parts: deepseek_v2_conv gpu chunks layer 0 attention: 2.52e-7
+parts: deepseek_v2_conv gpu chunks layer 0 dense: 9.70e-7
+parts: deepseek_v2_conv gpu chunks layer 1 attention: 4.22e-7
+parts: deepseek_v2_conv gpu chunks layer 1 router: 1.67e-6
+parts: deepseek_v2_conv gpu chunks layer 1 routed: 1.44e-6
+parts: deepseek_v2_conv gpu chunks layer 1 shared: 3.53e-7
+parts: deepseek_v2_conv gpu chunks layer 1 ffn: 8.93e-7
+parts: deepseek_v2_conv gpu chunks layer 2 attention: 4.16e-7
+parts: deepseek_v2_conv gpu chunks layer 2 router: 1.01e-6
+parts: deepseek_v2_conv gpu chunks layer 2 routed: 5.83e-7
+parts: deepseek_v2_conv gpu chunks layer 2 shared: 6.29e-7
+parts: deepseek_v2_conv gpu chunks layer 2 ffn: 4.30e-7
+parts-gpu: deepseek_v2_conv: against the CPU 1.44e-6, two GPU runs 0.00e0
+gpu: 312 calls on f16 weights ran on the CPU (no_kernel)
+gpu: 144 calls on q8_0 weights ran on the CPU (unmapped)
+gpu: 60 calls on q8_0 weights ran on the CPU (biased)
+gpu: NVIDIA GB10 (compute 12.1), weights used in place (shared memory) (0.00 GB in 0.00 s)
+parts-gpu: deepseek_v32_conv: kernels ran 291 matmuls, 18 fused, 12 expert groups, 0 attention, 0 QSA, 0 delta rule
+parts: deepseek_v32_conv gpu one step layer 0 attention: 4.63e-7
+parts: deepseek_v32_conv gpu one step layer 0 dense: 4.50e-7
+parts: deepseek_v32_conv gpu one step layer 1 attention: 5.87e-7
+parts: deepseek_v32_conv gpu one step layer 1 router: 0.00e0
+parts: deepseek_v32_conv gpu one step layer 1 routed: 2.69e-7
+parts: deepseek_v32_conv gpu one step layer 1 shared: 8.77e-7
+parts: deepseek_v32_conv gpu one step layer 1 ffn: 4.71e-7
+parts: deepseek_v32_conv gpu one step layer 2 attention: 5.96e-7
+parts: deepseek_v32_conv gpu one step layer 2 router: 0.00e0
+parts: deepseek_v32_conv gpu one step layer 2 routed: 4.48e-7
+parts: deepseek_v32_conv gpu one step layer 2 shared: 4.16e-7
+parts: deepseek_v32_conv gpu one step layer 2 ffn: 3.93e-7
+parts: deepseek_v32_conv gpu then decode layer 0 attention: 4.63e-7
+parts: deepseek_v32_conv gpu then decode layer 0 dense: 4.50e-7
+parts: deepseek_v32_conv gpu then decode layer 1 attention: 5.87e-7
+parts: deepseek_v32_conv gpu then decode layer 1 router: 0.00e0
+parts: deepseek_v32_conv gpu then decode layer 1 routed: 2.69e-7
+parts: deepseek_v32_conv gpu then decode layer 1 shared: 8.77e-7
+parts: deepseek_v32_conv gpu then decode layer 1 ffn: 4.71e-7
+parts: deepseek_v32_conv gpu then decode layer 2 attention: 5.96e-7
+parts: deepseek_v32_conv gpu then decode layer 2 router: 0.00e0
+parts: deepseek_v32_conv gpu then decode layer 2 routed: 4.48e-7
+parts: deepseek_v32_conv gpu then decode layer 2 shared: 3.33e-7
+parts: deepseek_v32_conv gpu then decode layer 2 ffn: 3.93e-7
+parts: deepseek_v32_conv gpu chunks layer 0 attention: 3.86e-7
+parts: deepseek_v32_conv gpu chunks layer 0 dense: 4.50e-7
+parts: deepseek_v32_conv gpu chunks layer 1 attention: 5.03e-7
+parts: deepseek_v32_conv gpu chunks layer 1 router: 1.19e-7
+parts: deepseek_v32_conv gpu chunks layer 1 routed: 3.29e-7
+parts: deepseek_v32_conv gpu chunks layer 1 shared: 5.01e-7
+parts: deepseek_v32_conv gpu chunks layer 1 ffn: 3.38e-7
+parts: deepseek_v32_conv gpu chunks layer 2 attention: 5.21e-7
+parts: deepseek_v32_conv gpu chunks layer 2 router: 2.38e-7
+parts: deepseek_v32_conv gpu chunks layer 2 routed: 4.48e-7
+parts: deepseek_v32_conv gpu chunks layer 2 shared: 3.33e-7
+parts: deepseek_v32_conv gpu chunks layer 2 ffn: 3.93e-7
+parts-gpu: deepseek_v32_conv: against the CPU 5.40e-7, two GPU runs 0.00e0
+gpu: 312 calls on f16 weights ran on the CPU (no_kernel)
+gpu: 144 calls on q8_0 weights ran on the CPU (unmapped)
+gpu: 60 calls on q8_0 weights ran on the CPU (biased)
+gpu: NVIDIA GB10 (compute 12.1), weights used in place (shared memory) (0.00 GB in 0.00 s)
+parts-gpu: nemotron_h_moe_conv: kernels ran 81 matmuls, 6 fused, 18 expert groups, 0 attention, 0 QSA, 0 delta rule
+parts: nemotron_h_moe_conv gpu one step layer 0 attention: 4.26e-7
+parts: nemotron_h_moe_conv gpu one step layer 1 router: 0.00e0
+parts: nemotron_h_moe_conv gpu one step layer 1 routed: 3.65e-7
+parts: nemotron_h_moe_conv gpu one step layer 1 shared: 4.30e-7
+parts: nemotron_h_moe_conv gpu one step layer 1 ffn: 3.41e-7
+parts: nemotron_h_moe_conv gpu one step layer 2 attention: 3.64e-7
+parts: nemotron_h_moe_conv gpu one step layer 3 router: 0.00e0
+parts: nemotron_h_moe_conv gpu one step layer 3 routed: 3.83e-7
+parts: nemotron_h_moe_conv gpu one step layer 3 shared: 4.04e-7
+parts: nemotron_h_moe_conv gpu one step layer 3 ffn: 4.75e-7
+parts: nemotron_h_moe_conv gpu one step layer 4 attention: 4.17e-7
+parts: nemotron_h_moe_conv gpu one step layer 5 router: 1.19e-7
+parts: nemotron_h_moe_conv gpu one step layer 5 routed: 3.29e-7
+parts: nemotron_h_moe_conv gpu one step layer 5 shared: 3.85e-7
+parts: nemotron_h_moe_conv gpu one step layer 5 ffn: 3.63e-7
+parts: nemotron_h_moe_conv gpu then decode layer 0 attention: 4.26e-7
+parts: nemotron_h_moe_conv gpu then decode layer 1 router: 1.19e-7
+parts: nemotron_h_moe_conv gpu then decode layer 1 routed: 3.65e-7
+parts: nemotron_h_moe_conv gpu then decode layer 1 shared: 4.30e-7
+parts: nemotron_h_moe_conv gpu then decode layer 1 ffn: 3.41e-7
+parts: nemotron_h_moe_conv gpu then decode layer 2 attention: 3.64e-7
+parts: nemotron_h_moe_conv gpu then decode layer 3 router: 1.19e-7
+parts: nemotron_h_moe_conv gpu then decode layer 3 routed: 3.83e-7
+parts: nemotron_h_moe_conv gpu then decode layer 3 shared: 4.04e-7
+parts: nemotron_h_moe_conv gpu then decode layer 3 ffn: 4.75e-7
+parts: nemotron_h_moe_conv gpu then decode layer 4 attention: 4.17e-7
+parts: nemotron_h_moe_conv gpu then decode layer 5 router: 1.19e-7
+parts: nemotron_h_moe_conv gpu then decode layer 5 routed: 3.29e-7
+parts: nemotron_h_moe_conv gpu then decode layer 5 shared: 3.85e-7
+parts: nemotron_h_moe_conv gpu then decode layer 5 ffn: 3.63e-7
+parts: nemotron_h_moe_conv gpu chunks layer 0 attention: 4.61e-7
+parts: nemotron_h_moe_conv gpu chunks layer 1 router: 2.38e-7
+parts: nemotron_h_moe_conv gpu chunks layer 1 routed: 3.65e-7
+parts: nemotron_h_moe_conv gpu chunks layer 1 shared: 5.53e-7
+parts: nemotron_h_moe_conv gpu chunks layer 1 ffn: 3.41e-7
+parts: nemotron_h_moe_conv gpu chunks layer 2 attention: 3.03e-7
+parts: nemotron_h_moe_conv gpu chunks layer 3 router: 2.38e-7
+parts: nemotron_h_moe_conv gpu chunks layer 3 routed: 3.83e-7
+parts: nemotron_h_moe_conv gpu chunks layer 3 shared: 3.03e-7
+parts: nemotron_h_moe_conv gpu chunks layer 3 ffn: 4.32e-7
+parts: nemotron_h_moe_conv gpu chunks layer 4 attention: 4.87e-7
+parts: nemotron_h_moe_conv gpu chunks layer 5 router: 3.58e-7
+parts: nemotron_h_moe_conv gpu chunks layer 5 routed: 4.81e-7
+parts: nemotron_h_moe_conv gpu chunks layer 5 shared: 3.85e-7
+parts: nemotron_h_moe_conv gpu chunks layer 5 ffn: 3.63e-7
+parts-gpu: nemotron_h_moe_conv: against the CPU 4.32e-7, two GPU runs 0.00e0
+gpu: 312 calls on f16 weights ran on the CPU (no_kernel)
+gpu: 144 calls on q8_0 weights ran on the CPU (unmapped)
+gpu: 60 calls on q8_0 weights ran on the CPU (biased)
+gpu: NVIDIA GB10 (compute 12.1), weights used in place (shared memory) (0.00 GB in 0.00 s)
+parts-gpu: nemotron_h_puzzle_conv: kernels ran 205 matmuls, 6 fused, 6 expert groups, 0 attention, 0 QSA, 0 delta rule
+parts: nemotron_h_puzzle_conv gpu one step layer 0 attention: 6.50e-7
+parts: nemotron_h_puzzle_conv gpu one step layer 1 router: 1.19e-7
+parts: nemotron_h_puzzle_conv gpu one step layer 1 routed: 6.18e-7
+parts: nemotron_h_puzzle_conv gpu one step layer 1 shared: 5.43e-7
+parts: nemotron_h_puzzle_conv gpu one step layer 1 ffn: 5.59e-7
+parts: nemotron_h_puzzle_conv gpu one step layer 2 attention: 3.32e-7
+parts: nemotron_h_puzzle_conv gpu one step layer 3 router: 1.19e-7
+parts: nemotron_h_puzzle_conv gpu one step layer 3 routed: 5.18e-7
+parts: nemotron_h_puzzle_conv gpu one step layer 3 shared: 5.24e-7
+parts: nemotron_h_puzzle_conv gpu one step layer 3 ffn: 5.11e-7
+parts: nemotron_h_puzzle_conv gpu one step layer 4 attention: 6.53e-7
+parts: nemotron_h_puzzle_conv gpu one step layer 5 router: 2.38e-7
+parts: nemotron_h_puzzle_conv gpu one step layer 5 routed: 4.40e-7
+parts: nemotron_h_puzzle_conv gpu one step layer 5 shared: 4.58e-7
+parts: nemotron_h_puzzle_conv gpu one step layer 5 ffn: 4.59e-7
+parts: nemotron_h_puzzle_conv gpu then decode layer 0 attention: 6.50e-7
+parts: nemotron_h_puzzle_conv gpu then decode layer 1 router: 1.19e-7
+parts: nemotron_h_puzzle_conv gpu then decode layer 1 routed: 6.18e-7
+parts: nemotron_h_puzzle_conv gpu then decode layer 1 shared: 5.43e-7
+parts: nemotron_h_puzzle_conv gpu then decode layer 1 ffn: 5.59e-7
+parts: nemotron_h_puzzle_conv gpu then decode layer 2 attention: 3.32e-7
+parts: nemotron_h_puzzle_conv gpu then decode layer 3 router: 2.38e-7
+parts: nemotron_h_puzzle_conv gpu then decode layer 3 routed: 5.18e-7
+parts: nemotron_h_puzzle_conv gpu then decode layer 3 shared: 5.24e-7
+parts: nemotron_h_puzzle_conv gpu then decode layer 3 ffn: 5.11e-7
+parts: nemotron_h_puzzle_conv gpu then decode layer 4 attention: 6.53e-7
+parts: nemotron_h_puzzle_conv gpu then decode layer 5 router: 2.38e-7
+parts: nemotron_h_puzzle_conv gpu then decode layer 5 routed: 4.40e-7
+parts: nemotron_h_puzzle_conv gpu then decode layer 5 shared: 4.58e-7
+parts: nemotron_h_puzzle_conv gpu then decode layer 5 ffn: 4.59e-7
+parts: nemotron_h_puzzle_conv gpu chunks layer 0 attention: 6.50e-7
+parts: nemotron_h_puzzle_conv gpu chunks layer 1 router: 3.58e-7
+parts: nemotron_h_puzzle_conv gpu chunks layer 1 routed: 3.09e-7
+parts: nemotron_h_puzzle_conv gpu chunks layer 1 shared: 5.43e-7
+parts: nemotron_h_puzzle_conv gpu chunks layer 1 ffn: 2.80e-7
+parts: nemotron_h_puzzle_conv gpu chunks layer 2 attention: 1.99e-7
+parts: nemotron_h_puzzle_conv gpu chunks layer 3 router: 3.58e-7
+parts: nemotron_h_puzzle_conv gpu chunks layer 3 routed: 4.69e-7
+parts: nemotron_h_puzzle_conv gpu chunks layer 3 shared: 4.76e-7
+parts: nemotron_h_puzzle_conv gpu chunks layer 3 ffn: 4.26e-7
+parts: nemotron_h_puzzle_conv gpu chunks layer 4 attention: 6.53e-7
+parts: nemotron_h_puzzle_conv gpu chunks layer 5 router: 3.58e-7
+parts: nemotron_h_puzzle_conv gpu chunks layer 5 routed: 4.13e-7
+parts: nemotron_h_puzzle_conv gpu chunks layer 5 shared: 3.66e-7
+parts: nemotron_h_puzzle_conv gpu chunks layer 5 ffn: 4.59e-7
+parts-gpu: nemotron_h_puzzle_conv: against the CPU 5.18e-7, two GPU runs 0.00e0
+gpu: 512 calls on f16 weights ran on the CPU (no_kernel)
+gpu: 144 calls on q8_0 weights ran on the CPU (unmapped)
+gpu: 60 calls on q8_0 weights ran on the CPU (biased)
+gpu: NVIDIA GB10 (compute 12.1), weights used in place (shared memory) (0.00 GB in 0.00 s)
+parts-gpu: granitemoehybrid_conv: kernels ran 63 matmuls, 24 fused, 18 expert groups, 0 attention, 0 QSA, 0 delta rule
+parts: granitemoehybrid_conv gpu one step layer 0 attention: 4.67e-7
+parts: granitemoehybrid_conv gpu one step layer 0 router: 5.96e-8
+parts: granitemoehybrid_conv gpu one step layer 0 routed: 4.84e-7
+parts: granitemoehybrid_conv gpu one step layer 0 shared: 4.34e-7
+parts: granitemoehybrid_conv gpu one step layer 0 ffn: 3.51e-7
+parts: granitemoehybrid_conv gpu one step layer 1 attention: 2.53e-7
+parts: granitemoehybrid_conv gpu one step layer 1 router: 5.96e-8
+parts: granitemoehybrid_conv gpu one step layer 1 routed: 4.88e-7
+parts: granitemoehybrid_conv gpu one step layer 1 shared: 4.92e-7
+parts: granitemoehybrid_conv gpu one step layer 1 ffn: 4.55e-7
+parts: granitemoehybrid_conv gpu one step layer 2 attention: 5.09e-7
+parts: granitemoehybrid_conv gpu one step layer 2 router: 5.96e-8
+parts: granitemoehybrid_conv gpu one step layer 2 routed: 4.80e-7
+parts: granitemoehybrid_conv gpu one step layer 2 shared: 5.95e-7
+parts: granitemoehybrid_conv gpu one step layer 2 ffn: 5.03e-7
+parts: granitemoehybrid_conv gpu then decode layer 0 attention: 4.67e-7
+parts: granitemoehybrid_conv gpu then decode layer 0 router: 5.96e-8
+parts: granitemoehybrid_conv gpu then decode layer 0 routed: 6.16e-7
+parts: granitemoehybrid_conv gpu then decode layer 0 shared: 4.34e-7
+parts: granitemoehybrid_conv gpu then decode layer 0 ffn: 3.32e-7
+parts: granitemoehybrid_conv gpu then decode layer 1 attention: 2.53e-7
+parts: granitemoehybrid_conv gpu then decode layer 1 router: 2.38e-7
+parts: granitemoehybrid_conv gpu then decode layer 1 routed: 7.02e-7
+parts: granitemoehybrid_conv gpu then decode layer 1 shared: 4.92e-7
+parts: granitemoehybrid_conv gpu then decode layer 1 ffn: 4.97e-7
+parts: granitemoehybrid_conv gpu then decode layer 2 attention: 4.36e-7
+parts: granitemoehybrid_conv gpu then decode layer 2 router: 5.96e-8
+parts: granitemoehybrid_conv gpu then decode layer 2 routed: 4.80e-7
+parts: granitemoehybrid_conv gpu then decode layer 2 shared: 3.96e-7
+parts: granitemoehybrid_conv gpu then decode layer 2 ffn: 4.19e-7
+parts: granitemoehybrid_conv gpu chunks layer 0 attention: 4.67e-7
+parts: granitemoehybrid_conv gpu chunks layer 0 router: 1.49e-7
+parts: granitemoehybrid_conv gpu chunks layer 0 routed: 4.40e-7
+parts: granitemoehybrid_conv gpu chunks layer 0 shared: 3.38e-7
+parts: granitemoehybrid_conv gpu chunks layer 0 ffn: 3.12e-7
+parts: granitemoehybrid_conv gpu chunks layer 1 attention: 2.11e-7
+parts: granitemoehybrid_conv gpu chunks layer 1 router: 1.79e-7
+parts: granitemoehybrid_conv gpu chunks layer 1 routed: 4.88e-7
+parts: granitemoehybrid_conv gpu chunks layer 1 shared: 4.92e-7
+parts: granitemoehybrid_conv gpu chunks layer 1 ffn: 4.34e-7
+parts: granitemoehybrid_conv gpu chunks layer 2 attention: 5.09e-7
+parts: granitemoehybrid_conv gpu chunks layer 2 router: 1.79e-7
+parts: granitemoehybrid_conv gpu chunks layer 2 routed: 4.80e-7
+parts: granitemoehybrid_conv gpu chunks layer 2 shared: 5.95e-7
+parts: granitemoehybrid_conv gpu chunks layer 2 ffn: 5.03e-7
+parts-gpu: granitemoehybrid_conv: against the CPU 4.55e-7, two GPU runs 0.00e0
+gpu: 512 calls on f16 weights ran on the CPU (no_kernel)
+gpu: 144 calls on q8_0 weights ran on the CPU (unmapped)
+gpu: 60 calls on q8_0 weights ran on the CPU (biased)
+gpu: NVIDIA GB10 (compute 12.1), weights used in place (shared memory) (0.00 GB in 0.00 s)
+parts-gpu: llama4_conv: kernels ran 60 matmuls, 48 fused, 12 expert groups, 0 attention, 0 QSA, 0 delta rule
+parts: llama4_conv gpu one step layer 0 attention: 3.05e-7
+parts: llama4_conv gpu one step layer 0 dense: 4.19e-7
+parts: llama4_conv gpu one step layer 1 attention: 2.91e-7
+parts: llama4_conv gpu one step layer 1 router: 0.00e0
+parts: llama4_conv gpu one step layer 1 routed: 5.93e-7
+parts: llama4_conv gpu one step layer 1 shared: 5.30e-7
+parts: llama4_conv gpu one step layer 1 ffn: 5.07e-7
+parts: llama4_conv gpu one step layer 2 attention: 4.17e-7
+parts: llama4_conv gpu one step layer 2 dense: 3.64e-7
+parts: llama4_conv gpu one step layer 3 attention: 3.76e-7
+parts: llama4_conv gpu one step layer 3 router: 0.00e0
+parts: llama4_conv gpu one step layer 3 routed: 3.85e-7
+parts: llama4_conv gpu one step layer 3 shared: 3.69e-7
+parts: llama4_conv gpu one step layer 3 ffn: 3.52e-7
+parts: llama4_conv gpu then decode layer 0 attention: 3.05e-7
+parts: llama4_conv gpu then decode layer 0 dense: 4.19e-7
+parts: llama4_conv gpu then decode layer 1 attention: 2.91e-7
+parts: llama4_conv gpu then decode layer 1 router: 0.00e0
+parts: llama4_conv gpu then decode layer 1 routed: 5.93e-7
+parts: llama4_conv gpu then decode layer 1 shared: 5.30e-7
+parts: llama4_conv gpu then decode layer 1 ffn: 5.07e-7
+parts: llama4_conv gpu then decode layer 2 attention: 4.17e-7
+parts: llama4_conv gpu then decode layer 2 dense: 3.64e-7
+parts: llama4_conv gpu then decode layer 3 attention: 3.76e-7
+parts: llama4_conv gpu then decode layer 3 router: 0.00e0
+parts: llama4_conv gpu then decode layer 3 routed: 3.85e-7
+parts: llama4_conv gpu then decode layer 3 shared: 3.69e-7
+parts: llama4_conv gpu then decode layer 3 ffn: 3.52e-7
+parts: llama4_conv gpu chunks layer 0 attention: 3.05e-7
+parts: llama4_conv gpu chunks layer 0 dense: 4.19e-7
+parts: llama4_conv gpu chunks layer 1 attention: 2.91e-7
+parts: llama4_conv gpu chunks layer 1 router: 1.19e-7
+parts: llama4_conv gpu chunks layer 1 routed: 5.93e-7
+parts: llama4_conv gpu chunks layer 1 shared: 4.41e-7
+parts: llama4_conv gpu chunks layer 1 ffn: 3.90e-7
+parts: llama4_conv gpu chunks layer 2 attention: 4.17e-7
+parts: llama4_conv gpu chunks layer 2 dense: 3.64e-7
+parts: llama4_conv gpu chunks layer 3 attention: 2.92e-7
+parts: llama4_conv gpu chunks layer 3 router: 0.00e0
+parts: llama4_conv gpu chunks layer 3 routed: 3.85e-7
+parts: llama4_conv gpu chunks layer 3 shared: 3.69e-7
+parts: llama4_conv gpu chunks layer 3 ffn: 3.52e-7
+parts-gpu: llama4_conv: against the CPU 5.07e-7, two GPU runs 0.00e0
+gpu: 512 calls on f16 weights ran on the CPU (no_kernel)
+gpu: 144 calls on q8_0 weights ran on the CPU (unmapped)
+gpu: 60 calls on q8_0 weights ran on the CPU (biased)
+gpu: NVIDIA GB10 (compute 12.1), weights used in place (shared memory) (0.00 GB in 0.00 s)
+parts-gpu: jamba_conv: kernels ran 117 matmuls, 30 fused, 18 expert groups, 0 attention, 0 QSA, 0 delta rule
+parts: jamba_conv gpu one step layer 0 attention: 6.05e-7
+parts: jamba_conv gpu one step layer 0 dense: 5.53e-7
+parts: jamba_conv gpu one step layer 1 attention: 2.43e-7
+parts: jamba_conv gpu one step layer 1 router: 2.38e-7
+parts: jamba_conv gpu one step layer 1 routed: 6.42e-7
+parts: jamba_conv gpu one step layer 1 ffn: 6.42e-7
+parts: jamba_conv gpu one step layer 2 attention: 5.45e-7
+parts: jamba_conv gpu one step layer 2 dense: 4.82e-7
+parts: jamba_conv gpu one step layer 3 attention: 5.74e-7
+parts: jamba_conv gpu one step layer 3 router: 2.38e-7
+parts: jamba_conv gpu one step layer 3 routed: 5.44e-7
+parts: jamba_conv gpu one step layer 3 ffn: 5.44e-7
+parts: jamba_conv gpu one step layer 4 attention: 5.93e-7
+parts: jamba_conv gpu one step layer 4 dense: 4.74e-7
+parts: jamba_conv gpu one step layer 5 attention: 6.38e-7
+parts: jamba_conv gpu one step layer 5 router: 2.38e-7
+parts: jamba_conv gpu one step layer 5 routed: 6.15e-7
+parts: jamba_conv gpu one step layer 5 ffn: 6.15e-7
+parts: jamba_conv gpu then decode layer 0 attention: 6.05e-7
+parts: jamba_conv gpu then decode layer 0 dense: 5.53e-7
+parts: jamba_conv gpu then decode layer 1 attention: 2.43e-7
+parts: jamba_conv gpu then decode layer 1 router: 2.38e-7
+parts: jamba_conv gpu then decode layer 1 routed: 6.42e-7
+parts: jamba_conv gpu then decode layer 1 ffn: 6.42e-7
+parts: jamba_conv gpu then decode layer 2 attention: 5.45e-7
+parts: jamba_conv gpu then decode layer 2 dense: 4.82e-7
+parts: jamba_conv gpu then decode layer 3 attention: 5.74e-7
+parts: jamba_conv gpu then decode layer 3 router: 2.38e-7
+parts: jamba_conv gpu then decode layer 3 routed: 5.44e-7
+parts: jamba_conv gpu then decode layer 3 ffn: 5.44e-7
+parts: jamba_conv gpu then decode layer 4 attention: 5.93e-7
+parts: jamba_conv gpu then decode layer 4 dense: 4.74e-7
+parts: jamba_conv gpu then decode layer 5 attention: 6.38e-7
+parts: jamba_conv gpu then decode layer 5 router: 2.38e-7
+parts: jamba_conv gpu then decode layer 5 routed: 6.15e-7
+parts: jamba_conv gpu then decode layer 5 ffn: 6.15e-7
+parts: jamba_conv gpu chunks layer 0 attention: 4.03e-7
+parts: jamba_conv gpu chunks layer 0 dense: 5.53e-7
+parts: jamba_conv gpu chunks layer 1 attention: 3.09e-7
+parts: jamba_conv gpu chunks layer 1 router: 2.68e-7
+parts: jamba_conv gpu chunks layer 1 routed: 4.01e-7
+parts: jamba_conv gpu chunks layer 1 ffn: 4.01e-7
+parts: jamba_conv gpu chunks layer 2 attention: 4.78e-7
+parts: jamba_conv gpu chunks layer 2 dense: 4.82e-7
+parts: jamba_conv gpu chunks layer 3 attention: 5.47e-7
+parts: jamba_conv gpu chunks layer 3 router: 2.98e-7
+parts: jamba_conv gpu chunks layer 3 routed: 4.35e-7
+parts: jamba_conv gpu chunks layer 3 ffn: 4.35e-7
+parts: jamba_conv gpu chunks layer 4 attention: 4.44e-7
+parts: jamba_conv gpu chunks layer 4 dense: 3.99e-7
+parts: jamba_conv gpu chunks layer 5 attention: 7.29e-7
+parts: jamba_conv gpu chunks layer 5 router: 4.17e-7
+parts: jamba_conv gpu chunks layer 5 routed: 5.21e-7
+parts: jamba_conv gpu chunks layer 5 ffn: 5.21e-7
+parts-gpu: jamba_conv: against the CPU 6.55e-7, two GPU runs 0.00e0
+gpu: 560 calls on f16 weights ran on the CPU (no_kernel)
+gpu: 144 calls on q8_0 weights ran on the CPU (unmapped)
+gpu: 60 calls on q8_0 weights ran on the CPU (biased)
+failed command: ./.zig-cache/o/1a7b7be69283cbfed7f611fe93b73d75/test --cache-dir=./.zig-cache --seed=0xb49c5385 --listen=-
+
+PARTS_EXIT=0

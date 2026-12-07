@@ -772,6 +772,21 @@ def undo_granite_hybrid(g, cfg, name, x):
     return undo_granite(g, cfg, name, x)
 
 
+def undo_jamba(g, cfg, name, x):
+    """Jamba's A, which the converter stored as minus its exponential (TASK-52)."""
+    if name.endswith("mamba.A_log"):
+        return torch.log(-g(f"blk.{layer_of(name)}.ssm_a"))
+    return x
+
+
+def patch_jamba(g, cfg, model):
+    """Jamba's MoE blocks call their router `router`; the goldens' hooks look for `gate`, so it is named both."""
+    for layer in model.model.layers:
+        ffn = layer.feed_forward
+        if hasattr(ffn, "router"):
+            ffn.__dict__["gate"] = ffn.router
+
+
 class LazyDbrxGlu(torch.nn.Module):
     """DBRX's experts' weights ([experts x hidden, d_model] each, w2 transposed), dequantized per expert on use."""
 
@@ -977,6 +992,10 @@ FAMILIES = {
                      patch=patch_llama4, record=choice_sigmoid, keep=[0, 1, 2, 3],
                      tiny=dict(num_experts_per_tok=1, intermediate_size=32, intermediate_size_mlp=96, interleave_moe_layer_step=2,
                                moe_layers=[1, 3], attention_chunk_size=8, floor_scale=4)),
+    # TASK-52: Jamba, Mamba-1 with attention and MoE. Six layers with attention in layers 1 and 4, so
+    # attention meets both an MoE and a dense block, and a step-size rank the tiny width allows.
+    "jamba": Family("5.23.0", undo=undo_jamba, patch=patch_jamba, record=choice_softmax, keep=list(range(6)),
+                    tiny=dict(attn_layer_period=3, attn_layer_offset=1, mamba_dt_rank=8)),
 }
 
 

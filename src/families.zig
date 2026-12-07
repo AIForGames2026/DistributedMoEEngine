@@ -50,6 +50,8 @@ pub const all = [_]Family{
     .{ .gguf = "granitehybrid", .config = graniteHybridConfig },
     // TASK-51: Llama 4, text only.
     .{ .gguf = "llama4", .config = llama4Config },
+    // TASK-52: Mamba-1 hybrids.
+    .{ .gguf = "jamba", .config = jambaConfig },
 };
 
 /// The entry for the GGUF's architecture.
@@ -574,6 +576,14 @@ fn mambaParts(h: gguf.Header, cfg: *Config) !void
         return error.Unsupported;
     }
     cfg.mamba_dim = inner / cfg.mamba_heads;
+    try layerKinds(h, cfg);
+}
+
+/// A hybrid's key heads (the most any layer has) and each layer's mixer and feed-forward block, by its tensors.
+fn layerKinds(h: gguf.Header, cfg: *Config) !void
+{
+    var g: Keys = .init(h);
+    cfg.hybrid = true;
     cfg.kv_heads = g.most("attention.head_count_kv") orelse cfg.heads;
     if (cfg.kv_heads == 0 or cfg.heads % cfg.kv_heads != 0)
     {
@@ -738,5 +748,37 @@ fn llama4Config(h: gguf.Header) anyerror!Config
     const name = std.fmt.bufPrint(&buf, "blk.{d}.ffn_up_shexp.weight", .{step - 1}) catch unreachable;
     const shared = h.tensor(name) orelse return error.MissingTensor;
     cfg.shared_ff = @intCast(shared.dims[1]);
+    return cfg;
+}
+
+/// Jamba (TASK-52): Mamba-1 layers with attention without rope in some, MoE blocks in every other layer and
+/// dense ones between, and a softmax router whose top-k probabilities are used as they are.
+fn jambaConfig(h: gguf.Header) anyerror!Config
+{
+    var g: Keys = .init(h);
+    var cfg = try common(h, "Jamba");
+    if (cfg.layers > 256)
+    {
+        return error.Unsupported;
+    }
+    cfg.nope = true;
+    cfg.qk_norm = .none;
+    cfg.ssm_conv = try g.int("ssm.conv_kernel");
+    cfg.mamba_state = try g.int("ssm.state_size");
+    cfg.mamba_dt_rank = try g.int("ssm.time_step_rank");
+    cfg.mamba_heads = try g.int("ssm.inner_size");
+    cfg.mamba_dim = 1;
+    cfg.mamba_groups = 1;
+    if (cfg.ssm_conv < 2 or cfg.mamba_heads == 0 or cfg.mamba_state == 0 or cfg.mamba_dt_rank == 0)
+    {
+        return error.Unsupported;
+    }
+    try layerKinds(h, &cfg);
+    cfg.dense_ff = try g.int("feed_forward_length");
+    cfg.route_norm = false;
+    if (cfg.layer_moe == 0)
+    {
+        return error.Unsupported;
+    }
     return cfg;
 }

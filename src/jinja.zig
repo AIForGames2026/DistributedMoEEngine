@@ -90,6 +90,8 @@ const Expr = union(enum) {
     not_: *const Expr,
     binary: struct { op: BinOp, l: *const Expr, r: *const Expr },
     cond: struct { cond: *const Expr, yes: *const Expr, no: ?*const Expr },
+    /// A list spread into a call's positional arguments, `f(*args)` (Jamba's template, TASK-52).
+    splat: *const Expr,
 };
 
 const Branch = struct { cond: *const Expr, body: []const Node };
@@ -1068,9 +1070,20 @@ const Parser = struct {
         while (!try lx.skipOp(")"))
         {
             const t = try lx.peek();
-            if (t.tag == .op and (std.mem.eql(u8, t.text, "*") or std.mem.eql(u8, t.text, "**")))
+            if (t.tag == .op and std.mem.eql(u8, t.text, "**"))
             {
-                return lx.fail("the template uses *args, which is not supported", .{});
+                return lx.fail("the template uses **kwargs, which is not supported", .{});
+            }
+            if (t.tag == .op and std.mem.eql(u8, t.text, "*"))
+            {
+                _ = try lx.next();
+                try pos.append(self.a, try self.new(.{ .splat = try self.condExpr(lx) }));
+                if (!try lx.skipOp(","))
+                {
+                    try lx.expectOp(")");
+                    break;
+                }
+                continue;
             }
             var is_kw = false;
             if (t.tag == .name)
@@ -1434,6 +1447,7 @@ const Renderer = struct {
                 const step = if (x.step) |s| try self.eval(s, scope) else Value.none;
                 return self.slice(obj, start, stop, step);
             },
+            .splat => return self.fail(error.Syntax, "*args outside a call", .{}),
             .call => |x| {
                 const callee = try self.eval(x.callee, scope);
                 const args = try self.evalAll(x.args, scope);
@@ -1483,12 +1497,22 @@ const Renderer = struct {
     }
 
     fn evalAll(self: *Renderer, es: []const *const Expr, scope: *Scope) Error![]const Value {
-        const out = try self.a.alloc(Value, es.len);
-        for (es, out) |e, *o|
+        var out: std.ArrayList(Value) = .empty;
+        for (es) |e|
         {
-            o.* = try self.eval(e, scope);
+            if (e.* != .splat)
+            {
+                try out.append(self.a, try self.eval(e, scope));
+                continue;
+            }
+            const v = try self.eval(e.splat, scope);
+            if (v != .list)
+            {
+                return self.fail(error.Type, "*args needs a list", .{});
+            }
+            try out.appendSlice(self.a, v.list);
         }
-        return out;
+        return out.items;
     }
 
     const KwVal = struct { name: []const u8, value: Value };
@@ -3293,6 +3317,7 @@ test "scopes: loop passes, macros and generation" {
     try expectRender("{% macro m() %}{{ z }}{% endmacro %}{{ m() }}{% set z = 3 %}{{ m() }}", "{}", "3");
     try expectRender("{% macro m() %}{{ q }}{% endmacro %}{% for q in [7] %}{{ m() }}{% endfor %}", "{}", "");
     try expectRender("{% macro m(a, b=2, c=none) %}{{ a }}{{ b }}{{ c }}{% endmacro %}{{ m() }}|{{ m(1, c=3) }}", "{}", "2None|123");
+    try expectRender("{% macro m(a, b=2) %}{{ a }}{{ b }}{% endmacro %}{% set fs = [m] %}{% set ps = [[1], [3, 4]] %}{{ fs[0](*ps[0]) }}|{{ m(*ps[1]) }}|{{ m(0, *[]) }}", "{}", "12|34|02");
     try expectRender("{% generation %}{% set g = 1 %}{% endgeneration %}{{ g is defined }}", "{}", "False");
     try expectRender("{% set ns = namespace(a=1) %}{% for i in [1,2] %}{% set ns.a = ns.a + i %}{% endfor %}{{ ns.a }}", "{}", "4");
 }

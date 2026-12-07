@@ -23,8 +23,8 @@ const Tokenizer = @import("tokenizer.zig").Tokenizer;
 pub const Format = enum { tulu, qwen3, qwen3_release, qwen38, glm };
 
 /// `reasoning_effort`. Qwen3.8 takes xhigh, medium or low (xhigh and low add a system note);
-/// GLM-5.3-Flash takes low or high, and anything else is its default, max.
-pub const Effort = enum { xhigh, high, medium, low, max };
+/// GLM-5.3-Flash takes low or high, and anything else is its default, max; Qwen4 takes xhigh, high, low or off.
+pub const Effort = enum { xhigh, high, medium, low, max, off };
 
 pub const Role = enum { system, user, assistant };
 
@@ -330,7 +330,7 @@ fn renderGlm(gpa: std.mem.Allocator, messages: []const Message, opts: Options, o
 /// Refuses what Qwen3.8's template raises an exception for: a system turn after the first, or no user query.
 fn renderQwen38(gpa: std.mem.Allocator, messages: []const Message, opts: Options, out: *std.ArrayList(u8)) !void {
     const effort = opts.effort orelse .xhigh;
-    if (opts.thinking != false and (effort == .high or effort == .max))
+    if (opts.thinking != false and (effort == .high or effort == .max or effort == .off))
     {
         return error.UnsupportedEffort;
     }

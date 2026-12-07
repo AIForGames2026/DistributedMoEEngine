@@ -101,6 +101,8 @@ const pres = [_]Pre{
     .{ .name = "olmo", .regexes = &.{gpt2_regex}, .pattern = .gpt2, .nfc = true },
     .{ .name = "qwen2", .regexes = &.{qwen2_regex}, .pattern = .qwen2, .nfc = true },
     .{ .name = "qwen35", .regexes = &.{qwen35_regex}, .pattern = .qwen35, .nfc = true },
+    // TASK-61: Qwen4's vocabulary and pattern are Qwen3.5's, without normalization.
+    .{ .name = "qwen4", .regexes = &.{qwen35_regex}, .pattern = .qwen35, .ignore_merges = true },
     .{ .name = "glm4", .regexes = &.{glm4_regex}, .pattern = .glm4, .ignore_merges = true },
     .{ .name = "deepseek-v3", .regexes = &deepseek_regexes, .pattern = .deepseek_v3 },
     .{ .name = "gpt-4o", .regexes = &.{gpt4o_regex}, .pattern = .gpt4o, .ignore_merges = true },

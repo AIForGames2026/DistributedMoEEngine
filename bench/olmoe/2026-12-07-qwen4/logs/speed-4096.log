@@ -1,0 +1,14 @@
+load: non-expert weights and 10240 of 10240 experts held, 34.62 GB in 6.97 s, expert CRC32C OK
+gpu: NVIDIA GB10 (compute 12.1), weights used in place (shared memory) (34.62 GB in 0.96 s)
+local: context 4096 tokens + 128 generated, chunks of 512; KV cache all in memory, f32, 40960 bytes per token: 0.17 GB in memory (all of it would be 0.17 GB), GPU attention on
+local: prefill 512 of 4096 positions, 3.6 s
+local: prefill 1024 of 4096 positions, 7.1 s
+local: prefill 1536 of 4096 positions, 10.7 s
+local: prefill 2048 of 4096 positions, 14.2 s
+local: prefill 2560 of 4096 positions, 17.9 s
+local: prefill 3072 of 4096 positions, 21.8 s
+local: prefill 3584 of 4096 positions, 25.6 s
+local: prefill time: projections 2.9 s, QK norm and rope 0.3 s, attention 0.9 s, Gated DeltaNet 11.2 s, output 10.0 s, router 0.5 s, experts 3.1 s, LM head 0.0 s
+local: decode time: projections 0.3 s, QK norm and rope 0.1 s, attention 2.5 s, Gated DeltaNet 1.9 s, output 0.7 s, router 0.4 s, experts 0.9 s, LM head 0.4 s
+local: time to first token 29.324 s (140 tokens/s prefill); decode 0.057 s per token (17.50 tokens/s) over 127 steps from position 4096; resident memory 35200 MB
+local: heap: 748 allocations, 748 frees, peak 727.3 MB, 0 bytes still allocated at exit (balanced)

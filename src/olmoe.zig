@@ -5810,6 +5810,12 @@ test "topK keeps order and breaks ties toward the lower index" {
 /// each recorded hidden state, each MoE layer's chosen experts as a set, and greedy generation.
 fn checkTiny(comptime stem: []const u8, name: []const u8) !void
 {
+    return checkTinyMtp(stem, name, 0);
+}
+
+/// The same, with the file saying it ends with `mtp` blocks for multi-token prediction.
+fn checkTinyMtp(comptime stem: []const u8, name: []const u8, mtp: u64) !void
+{
     const tfref = @import("tfref.zig");
     const gpa = std.testing.allocator;
     const embedded = @embedFile(stem ++ ".gguf");
@@ -5819,6 +5825,19 @@ fn checkTiny(comptime stem: []const u8, name: []const u8) !void
     @memcpy(file, embedded);
     var h = try gguf.parse(gpa, file, file.len);
     defer h.deinit(gpa);
+    var mtp_key: [64]u8 = undefined;
+    if (mtp > 0)
+    {
+        for (h.kvs) |*kv|
+        {
+            if (std.mem.endsWith(u8, kv.key, ".block_count"))
+            {
+                kv.value.int += mtp;
+            }
+        }
+        h.kvs = try gpa.realloc(h.kvs, h.kvs.len + 1);
+        h.kvs[h.kvs.len - 1] = .{ .key = try std.fmt.bufPrint(&mtp_key, "{s}.nextn_predict_layers", .{h.getString("general.architecture").?}), .value = .{ .int = mtp } };
+    }
     const cfg = try Config.fromGguf(h);
     try std.testing.expectEqualStrings(name, cfg.name);
     var m = try loader.Model.fromGguf(gpa, h);
@@ -5930,6 +5949,12 @@ test "tiny gpt-oss (sinks, sliding window, biases, MXFP4 experts) matches transf
 test "tiny Qwen2-MoE (attention biases, gated shared expert, built from existing parts) matches transformers (tools/ref/ref_qwen2moe.py --tiny)"
 {
     try checkTiny("qwen2moe_tiny", "Qwen2-MoE");
+}
+
+test "tiny Qwen3.5-MoE and Qwen3.8 run the same when the file counts an MTP block (TASK-61)"
+{
+    try checkTinyMtp("qwen3_5_moe_conv", "Qwen3.5-MoE", 1);
+    try checkTinyMtp("qwen4_exp_conv", "Qwen3.8-Flash-Next", 1);
 }
 
 test "tiny models of every family from llama.cpp's converter match transformers (tools/ref/ref_hf.py --tiny)"

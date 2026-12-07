@@ -1,0 +1,7 @@
+load: non-expert weights and 10240 of 10240 experts held, 34.62 GB in 7.01 s, expert CRC32C OK
+gpu: NVIDIA GB10 (compute 12.1), weights used in place (shared memory) (34.62 GB in 0.89 s)
+local: OpenAI-compatible API at http://127.0.0.1:8094/v1 (model "Qwen4-35B-A3B-UD-Q4_K_M-00001-of-00002", prompts from the model's chat template, context 8192 tokens, reusing shared prompt prefixes)
+local: chat page with the live diagram at http://127.0.0.1:8094/
+local: request 1: 39 prompt tokens (0 reused), 97 generated in 4.10 s, first token 491 ms, 26.7 tokens/s decoding, finish stop
+local: request 2: 165 prompt tokens (135 reused), 106 generated in 4.35 s, first token 375 ms, 26.4 tokens/s decoding, finish stop
+local: request 3: 293 prompt tokens (270 reused), 49 generated in 2.14 s, first token 305 ms, 26.3 tokens/s decoding, finish stop

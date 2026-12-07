@@ -188,6 +188,8 @@ fn qwen35Config(h: gguf.Header) anyerror!Config
 fn qwen35Parts(h: gguf.Header, cfg: *Config) !void
 {
     var g: Keys = .init(h);
+    // Blocks for multi-token prediction come last and are not run.
+    cfg.layers -= g.opt("nextn_predict_layers") orelse 0;
     cfg.rope_dim = g.opt("rope.dimension_count") orelse 0;
     cfg.attn_interval = g.opt("full_attention_interval") orelse 4;
     cfg.attn_gate = true;
@@ -204,11 +206,12 @@ fn qwen35Parts(h: gguf.Header, cfg: *Config) !void
     cfg.ssm_dv = inner / cfg.ssm_v_heads;
 }
 
-/// Qwen3.8-Flash-Next (TASK-31): Qwen3.5-MoE with hyper-connections, QSA, and an n-gram embedding.
+/// Qwen3.8-Flash-Next (TASK-31) and Qwen4 (TASK-61): Qwen3.5-MoE with hyper-connections, QSA, and an n-gram embedding.
 fn qwen38Config(h: gguf.Header) anyerror!Config
 {
     var g: Keys = .init(h);
-    var cfg = try common(h, "Qwen3.8-Flash-Next");
+    const qwen4 = std.mem.startsWith(u8, h.getString("general.name") orelse "", "Qwen4-");
+    var cfg = try common(h, if (qwen4) "Qwen4" else "Qwen3.8-Flash-Next");
     try qwen35Parts(h, &cfg);
     // llama.cpp merges the Gated DeltaNet's projections that read the same input.
     cfg.ssm_merged = true;

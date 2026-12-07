@@ -1,0 +1,36 @@
+load: non-expert weights and 10240 of 10240 experts held, 34.62 GB in 6.98 s, expert CRC32C OK
+gpu: NVIDIA GB10 (compute 12.1), weights used in place (shared memory) (34.62 GB in 0.91 s)
+local: prompt 0 (5 tokens, 138 ms): logits max err 3.96e-5 (last 5 positions), top-1 5/5, hidden max err 6.20e-5, experts chosen 1600/1600 same (100.000%), QSA blocks 0/0 same (100.000%) ok
+local: prompt 1 (19 tokens, 299 ms): logits max err 5.10e-5 (last 19 positions), top-1 19/19, hidden max err 3.32e-4, experts chosen 6080/6080 same (100.000%), QSA blocks 0/0 same (100.000%) ok
+local: prompt 2 (15 tokens, 269 ms): logits max err 5.25e-5 (last 15 positions), top-1 15/15, hidden max err 1.51e-4, experts chosen 4800/4800 same (100.000%), QSA blocks 0/0 same (100.000%) ok
+local: prompt 3, layer 3: QSA blocks 281079/281088 same
+local: prompt 3, layer 7: QSA blocks 281028/281088 same
+local: prompt 3, layer 11: QSA blocks 280907/281088 same
+local: prompt 3, layer 15: QSA blocks 280629/281088 same
+local: prompt 3, layer 19: QSA blocks 280195/281088 same
+local: prompt 3, layer 23: QSA blocks 279795/281088 same
+local: prompt 3, layer 27: QSA blocks 279503/281088 same
+local: prompt 3, layer 31: QSA blocks 279480/281088 same
+local: prompt 3, layer 35: QSA blocks 278916/281088 same
+local: prompt 3, layer 39: QSA blocks 279393/281088 same
+local: prompt 3, position 2580: top-1 6602, transformers' 2081, whose own top two are 6.60e-3 apart
+local: prompt 3 (2600 tokens, 18209 ms): logits max err 2.03e0 (last 32 positions, not held to 1e-2), top-1 31/32, hidden max err 0.00e0, experts chosen 812389/832000 same (97.643%), QSA blocks 2800925/2810880 same (99.646%, first selecting layer differs) FAIL
+local: QSA layer passes that chose blocks: 10 on the GPU, 0 on the CPU
+local: FAIL: a short prompt's logits differ by up to 5.25e-5 (target 1e-2) or a QSA block differs, a top-1 token differs, or a long prompt shares too few choices
+local: generate prompt 0: 32 tokens in 1.28 s (25.0 tokens/s, prompt included)
+local:   tokens: 11751 13 561 6511 314 17163 369 23327 13 561 6511 314 9564 369 19241 13 561 6511 314 14898 369 21047 13 561 6511 314 279 3516 14634 369 6924 13
+local:   same as transformers' generate(): 32/32 tokens, logits max err 7.82e-5 at step 17 ok
+local: generate prompt 1: 32 tokens in 1.43 s (22.4 tokens/s, prompt included)
+local:   tokens: 73111 1393 12 16 8 478 73111 1393 12 17 8 271 727 1822 4406 198 262 307 283 514 5216 437 6072 264 1324 25 77405 198 262 1133 925 83565
+local:   same as transformers' generate(): 32/32 tokens, logits max err 8.01e-5 at step 3 ok
+local: generate prompt 2: 32 tokens in 1.39 s (23.0 tokens/s, prompt included)
+local:   tokens: 279 2702 5555 1698 369 3349 1345 279 791 33686 12204 25710 2526 13 561 8997 369 1092 26731 864 11312 1436 1754 3817 11 321 424 369 279 919 421 628
+local:   step 11: logits max err 4.02e-1 at a router near-tie (gap 6.33e-8 in transformers); logits held up to here
+local:   same as transformers' generate(): 32/32 tokens, logits max err 5.05e-5 at step 10 (before the near-tie) ok
+local: generate prompt 3: 32 tokens in 18.94 s (1.7 tokens/s, prompt included)
+local:   tokens: 29531 3805 339 7561 220 16 15 6813 553 198 220 471 498 87 60 2604 31038 25869 20068 25 1870 321 1228 383 1510 36725 12 17 19 13 15 19
+local:   step 10: logits max err 5.74e-1 at a router near-tie (gap 3.19e-7 in transformers); logits held up to here
+local:   same as transformers' generate(): 32/32 tokens, logits max err 1.04e0 at step 9, not held to 1e-2 (before the near-tie) ok
+local: PASS: generated tokens match transformers' generate(), logits within 1e-2 where held to it
+local: heap: 798 allocations, 798 frees, peak 5516.4 MB, 0 bytes still allocated at exit (balanced)
+error: ForwardMismatch

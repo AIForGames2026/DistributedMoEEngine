@@ -1,0 +1,12 @@
+> In two or three sentences, what is a mixture-of-experts language model?
+A mixture-of-experts (MoE) language model is an architecture in which each layer of the transformer contains many parallel "expert" subnetworks (typically feed-forward blocks) instead of a single one, along with a gating or router network that selects only a small subset of those experts — often one
+  (162 tokens, first token 483 ms, 26.6 tokens/s, finish stop)
+
+> Why does it matter which machine each expert lives on when the model is split across computers?
+When experts are spread across machines, every token has to be sent to whichever machine holds the experts its router picked, and the result sent back — so placement determines how much data crosses the network. Each MoE layer requires two all-to-all communication steps (dispatch and combine), and i
+  (231 tokens, first token 1657 ms, 26.4 tokens/s, finish stop)
+
+> Give me a one-line summary of what we discussed.
+Mixture-of-experts models route each token to only a few of many parallel expert subnetworks, giving huge parameter counts at low per-token compute — but when those experts are split across machines, their placement matters because slow inter-node communication and uneven token distribution can turn
+  (88 tokens, first token 3032 ms, 26.2 tokens/s, finish stop)
+

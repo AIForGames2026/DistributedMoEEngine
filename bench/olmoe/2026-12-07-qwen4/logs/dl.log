@@ -1,0 +1,12 @@
+config.json 3831 14f1a7430d1af641c545ad54bff3c0541994dc5a8061cd58245ff6f484a0b1ba -
+Warning: You are sending unauthenticated requests to the HF Hub. Please set a HF_TOKEN to enable higher rate limits and faster downloads.
+generation_config.json 201 fd7aeda4b1c5c23c80381ab32a06bde66a1da9a0266a3ae75eff7395c83a09fc -
+encoding_qwen4.py 32745 65b904c1196040fce39387469b9c94a80d005a031eef441fdcdc282f2ee50ad7 -
+tokenization_qwen4.py 14766 ce4252e2cbc736892abbb28b20270c3aa72246c42699367d926de1128e6eaa18 -
+tiktoken.model 4827458 0962a705e31bbe4a227efd28017240ad97378a5aeb16ea0fa0b818048dda7315 OK
+tokenizer-compat/tokenizer.json 13305274 acfb8b5f1aefe5b6705cb33f4bd82e0525efcd6c26658f26a15397696983262e OK
+tokenizer-compat/tokenizer_config.json 8645 316eca8075beddb07a7b31357de252d0a208b9e550d44ec723459e46c8dafda9 -
+tokenizer-compat/chat_template.jinja 11897 33d8fe1cbc49b3320af4afe54b00b9cb14dbf26745e2284fa601bbf46eb958e0 -
+UD-Q4_K_M/Qwen4-35B-A3B-UD-Q4_K_M-00001-of-00002.gguf 23664328800 e726deb276e49404c7f4c9f9b095755f658504fc7a2debd81c23f50be45f7d76 OK
+UD-Q4_K_M/Qwen4-35B-A3B-UD-Q4_K_M-00002-of-00002.gguf 11520258240 419b93856e79a6f2338160d98d3b6b75042c57786af92c3010405b7b808dc4b4 OK
+DONE

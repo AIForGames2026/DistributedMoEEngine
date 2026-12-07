@@ -1,0 +1,15 @@
+golden-gpu: exit 1, local: PASS: generated tokens match transformers' generate(), logits within 1e-2 where held to it error: ForwardMismatch 
+golden-shm3: exit 1, shm: PASS: generated tokens match transformers' generate(), logits within 1e-2 where held to it error: ForwardMismatch 
+golden-cpu: exit 1, local: PASS: generated tokens match transformers' generate(), logits within 1e-2 where held to it error: ForwardMismatch 
+speed-512: exit 0, 
+local: time to first token 3.568 s (143 tokens/s prefill); decode 0.038 s per token (26.39 tokens/s) over 127 steps from position 512; resident memory 35013 MB
+speed-4096: exit 0, 
+local: time to first token 29.324 s (140 tokens/s prefill); decode 0.057 s per token (17.50 tokens/s) over 127 steps from position 4096; resident memory 35200 MB
+speed-32768: exit 0, 
+local: time to first token 239.414 s (137 tokens/s prefill); decode 0.059 s per token (16.99 tokens/s) over 127 steps from position 32768; resident memory 36558 MB
+chat-off: exit 0
+chat-low: exit 0
+test: exit 0
+parts-gpu: exit 0
+record: exit 0
+RUN_DONE

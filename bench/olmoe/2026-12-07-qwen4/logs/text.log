@@ -1,0 +1,22 @@
+536/536 texts identical (88006 tokens); decode round trip ok
+MISMATCH {'add_generation_prompt': True} [{'role': 'user', 'content': 'Q'}, {'role': 'assistant', 'content': 'A', 'thinking': 't'}]
+  first difference at character 120
+  transformers: '>\n<|im_start|>user\nQ<|im_end|>\n<|im_start|>assistant\n<think>t</think>A<|im_end|>\n<|im_start|>assistant\n<think>'
+  engine:       '>\n<|im_start|>user\nQ<|im_end|>\n<|im_start|>assistant\n<think></think>A<|im_end|>\n<|im_start|>assistant\n<think>'
+MISMATCH {'add_generation_prompt': False} [{'role': 'user', 'content': 'Q'}, {'role': 'assistant', 'content': 'A', 'thinking': 't'}]
+  first difference at character 120
+  transformers: '>\n<|im_start|>user\nQ<|im_end|>\n<|im_start|>assistant\n<think>t</think>A<|im_end|>\n'
+  engine:       '>\n<|im_start|>user\nQ<|im_end|>\n<|im_start|>assistant\n<think></think>A<|im_end|>\n'
+MISMATCH {'add_generation_prompt': True, 'enable_thinking': False} [{'role': 'user', 'content': 'Q'}, {'role': 'assistant', 'content': 'A', 'thinking': 't'}]
+  first difference at character 119
+  transformers: '>\n<|im_start|>user\nQ<|im_end|>\n<|im_start|>assistant\n<think>t</think>A<|im_end|>\n<|im_start|>assistant\n<think></think>'
+  engine:       '>\n<|im_start|>user\nQ<|im_end|>\n<|im_start|>assistant\n<think></think>A<|im_end|>\n<|im_start|>assistant\n<think></think>'
+MISMATCH {'add_generation_prompt': True, 'enable_thinking': True} [{'role': 'user', 'content': 'Q'}, {'role': 'assistant', 'content': 'A', 'thinking': 't'}]
+  first difference at character 120
+  transformers: '>\n<|im_start|>user\nQ<|im_end|>\n<|im_start|>assistant\n<think>t</think>A<|im_end|>\n<|im_start|>assistant\n<think>'
+  engine:       '>\n<|im_start|>user\nQ<|im_end|>\n<|im_start|>assistant\n<think></think>A<|im_end|>\n<|im_start|>assistant\n<think>'
+MISMATCH {'add_generation_prompt': True, 'reasoning_effort': 'low'} [{'role': 'user', 'content': 'Q'}, {'role': 'assistant', 'content': 'A', 'thinking': 't'}]
+  first difference at character 119
+  transformers: '>\n<|im_start|>user\nQ<|im_end|>\n<|im_start|>assistant\n<think>t</think>A<|im_end|>\n<|im_start|>assistant\n<think>'
+  engine:       '>\n<|im_start|>user\nQ<|im_end|>\n<|im_start|>assistant\n<think></think>A<|im_end|>\n<|im_start|>assistant\n<think>'
+164/180 prompts identical (20 refused by both); token ids identical for 144 of 144

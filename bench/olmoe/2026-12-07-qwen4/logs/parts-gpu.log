@@ -1,0 +1,215 @@
+parts-gpu
++- run test w
+gpu: NVIDIA GB10 (compute 12.1), weights used in place (shared memory) (0.00 GB in 0.00 s)
+parts-gpu: qwen3_moe_gpu: kernels ran 24 matmuls, 12 fused, 12 expert groups, 12 attention, 0 QSA, 0 delta rule, 0 any-size attention, 0 MLA (0 choosing), 0 KDA, 0 Mamba-2, 0 biased and 0 GELU expert groups
+parts-gpu: qwen3_moe_gpu: against the CPU 9.54e-7, two GPU runs 0.00e0
+gpu: NVIDIA GB10 (compute 12.1), weights used in place (shared memory) (0.00 GB in 0.00 s)
+parts-gpu: qwen3_5_moe_gpu: kernels ran 66 matmuls, 48 fused, 24 expert groups, 6 attention, 0 QSA, 18 delta rule, 0 any-size attention, 0 MLA (0 choosing), 0 KDA, 0 Mamba-2, 0 biased and 0 GELU expert groups
+parts-gpu: qwen3_5_moe_gpu: against the CPU 6.23e-7, two GPU runs 0.00e0
+gpu: NVIDIA GB10 (compute 12.1), weights used in place (shared memory) (0.00 GB in 0.00 s)
+[default] (warn): gpu: a f16 weight (256x16) runs on the CPU: no GPU kernel reads its format or width
+parts-gpu: qwen4_exp_gpu: kernels ran 144 matmuls, 48 fused, 24 expert groups, 1 attention, 5 QSA, 18 delta rule, 0 any-size attention, 0 MLA (0 choosing), 0 KDA, 0 Mamba-2, 0 biased and 0 GELU expert groups
+parts-gpu: qwen4_exp_gpu: against the CPU 2.98e-7, two GPU runs 0.00e0
+gpu: 108 calls on f16 weights ran on the CPU (no_kernel)
+gpu: NVIDIA GB10 (compute 12.1), weights used in place (shared memory) (0.00 GB in 0.00 s)
+[default] (warn): gpu: a q8_0 weight (4x64) runs on the CPU: it is outside the memory mapped for the GPU
+parts-gpu: qwen3_next_gpu: kernels ran 102 matmuls, 30 fused, 24 expert groups, 6 attention, 0 QSA, 18 delta rule, 0 any-size attention, 0 MLA (0 choosing), 0 KDA, 0 Mamba-2, 0 biased and 0 GELU expert groups
+parts-gpu: qwen3_next_gpu: against the CPU 6.35e-7, two GPU runs 0.00e0
+gpu: 108 calls on f16 weights ran on the CPU (no_kernel)
+gpu: 72 calls on q8_0 weights ran on the CPU (unmapped)
+gpu: NVIDIA GB10 (compute 12.1), weights used in place (shared memory) (0.00 GB in 0.00 s)
+parts-gpu: llama4_gpu: kernels ran 60 matmuls, 48 fused, 12 expert groups, 24 attention, 0 QSA, 0 delta rule, 0 any-size attention, 0 MLA (0 choosing), 0 KDA, 0 Mamba-2, 0 biased and 0 GELU expert groups
+parts-gpu: llama4_gpu: against the CPU 5.66e-7, two GPU runs 0.00e0
+gpu: 108 calls on f16 weights ran on the CPU (no_kernel)
+gpu: 72 calls on q8_0 weights ran on the CPU (unmapped)
+gpu: NVIDIA GB10 (compute 12.1), weights used in place (shared memory) (0.00 GB in 0.00 s)
+parts-gpu: glm5_next_gpu: kernels ran 108 matmuls, 30 fused, 12 expert groups, 0 attention, 0 QSA, 0 delta rule, 0 any-size attention, 6 MLA (5 choosing), 24 KDA, 0 Mamba-2, 0 biased and 0 GELU expert groups
+parts-gpu: glm5_next_gpu: against the CPU 4.17e-7, two GPU runs 0.00e0
+gpu: 108 calls on f16 weights ran on the CPU (no_kernel)
+gpu: 72 calls on q8_0 weights ran on the CPU (unmapped)
+gpu: NVIDIA GB10 (compute 12.1), weights used in place (shared memory) (0.00 GB in 0.00 s)
+parts-gpu: olmoe_conv: kernels ran 24 matmuls, 12 fused, 12 expert groups, 0 attention, 0 QSA, 0 delta rule, 12 any-size attention, 0 MLA (0 choosing), 0 KDA, 0 Mamba-2, 0 biased and 0 GELU expert groups
+parts-gpu: olmoe_conv: against the CPU 5.96e-7, two GPU runs 0.00e0
+gpu: 108 calls on f16 weights ran on the CPU (no_kernel)
+gpu: 72 calls on q8_0 weights ran on the CPU (unmapped)
+gpu: NVIDIA GB10 (compute 12.1), weights used in place (shared memory) (0.00 GB in 0.00 s)
+parts-gpu: qwen2_moe_conv: kernels ran 36 matmuls, 24 fused, 12 expert groups, 0 attention, 0 QSA, 0 delta rule, 12 any-size attention, 0 MLA (0 choosing), 0 KDA, 0 Mamba-2, 0 biased and 0 GELU expert groups
+parts-gpu: qwen2_moe_conv: against the CPU 5.33e-7, two GPU runs 0.00e0
+gpu: 108 calls on f16 weights ran on the CPU (no_kernel)
+gpu: 72 calls on q8_0 weights ran on the CPU (unmapped)
+gpu: NVIDIA GB10 (compute 12.1), weights used in place (shared memory) (0.00 GB in 0.00 s)
+parts-gpu: qwen3_moe_conv: kernels ran 24 matmuls, 12 fused, 12 expert groups, 0 attention, 0 QSA, 0 delta rule, 12 any-size attention, 0 MLA (0 choosing), 0 KDA, 0 Mamba-2, 0 biased and 0 GELU expert groups
+parts-gpu: qwen3_moe_conv: against the CPU 1.44e-6, two GPU runs 0.00e0
+gpu: 108 calls on f16 weights ran on the CPU (no_kernel)
+gpu: 72 calls on q8_0 weights ran on the CPU (unmapped)
+gpu: NVIDIA GB10 (compute 12.1), weights used in place (shared memory) (0.00 GB in 0.00 s)
+parts-gpu: mixtral_conv: kernels ran 24 matmuls, 12 fused, 12 expert groups, 0 attention, 0 QSA, 0 delta rule, 12 any-size attention, 0 MLA (0 choosing), 0 KDA, 0 Mamba-2, 0 biased and 0 GELU expert groups
+parts-gpu: mixtral_conv: against the CPU 3.48e-7, two GPU runs 0.00e0
+gpu: 108 calls on f16 weights ran on the CPU (no_kernel)
+gpu: 72 calls on q8_0 weights ran on the CPU (unmapped)
+gpu: NVIDIA GB10 (compute 12.1), weights used in place (shared memory) (0.00 GB in 0.00 s)
+parts-gpu: deepseek_v3_conv: kernels ran 66 matmuls, 18 fused, 12 expert groups, 0 attention, 0 QSA, 0 delta rule, 0 any-size attention, 18 MLA (0 choosing), 0 KDA, 0 Mamba-2, 0 biased and 0 GELU expert groups
+parts-gpu: deepseek_v3_conv: against the CPU 4.31e-7, two GPU runs 0.00e0
+gpu: 108 calls on f16 weights ran on the CPU (no_kernel)
+gpu: 72 calls on q8_0 weights ran on the CPU (unmapped)
+gpu: NVIDIA GB10 (compute 12.1), weights used in place (shared memory) (0.00 GB in 0.00 s)
+parts-gpu: gpt_oss_conv: kernels ran 33 matmuls, 18 fused, 18 expert groups, 0 attention, 0 QSA, 0 delta rule, 18 any-size attention, 0 MLA (0 choosing), 0 KDA, 0 Mamba-2, 18 biased and 0 GELU expert groups
+parts-gpu: gpt_oss_conv: against the CPU 6.89e-7, two GPU runs 0.00e0
+gpu: 108 calls on f16 weights ran on the CPU (no_kernel)
+gpu: 72 calls on q8_0 weights ran on the CPU (unmapped)
+gpu: NVIDIA GB10 (compute 12.1), weights used in place (shared memory) (0.00 GB in 0.00 s)
+parts-gpu: qwen3_5_moe_conv: kernels ran 66 matmuls, 48 fused, 24 expert groups, 0 attention, 0 QSA, 0 delta rule, 6 any-size attention, 0 MLA (0 choosing), 0 KDA, 0 Mamba-2, 0 biased and 0 GELU expert groups
+parts-gpu: qwen3_5_moe_conv: against the CPU 9.54e-7, two GPU runs 0.00e0
+gpu: 108 calls on f16 weights ran on the CPU (no_kernel)
+gpu: 72 calls on q8_0 weights ran on the CPU (unmapped)
+gpu: NVIDIA GB10 (compute 12.1), weights used in place (shared memory) (0.00 GB in 0.00 s)
+parts-gpu: qwen4_exp_conv: kernels ran 144 matmuls, 48 fused, 24 expert groups, 0 attention, 0 QSA, 0 delta rule, 1 any-size attention, 0 MLA (0 choosing), 0 KDA, 0 Mamba-2, 0 biased and 0 GELU expert groups
+parts-gpu: qwen4_exp_conv: against the CPU 6.77e-7, two GPU runs 0.00e0
+gpu: 216 calls on f16 weights ran on the CPU (no_kernel)
+gpu: 72 calls on q8_0 weights ran on the CPU (unmapped)
+gpu: NVIDIA GB10 (compute 12.1), weights used in place (shared memory) (0.00 GB in 0.00 s)
+parts-gpu: glm5_next_conv: kernels ran 204 matmuls, 54 fused, 12 expert groups, 0 attention, 0 QSA, 0 delta rule, 0 any-size attention, 6 MLA (5 choosing), 0 KDA, 0 Mamba-2, 0 biased and 0 GELU expert groups
+parts-gpu: glm5_next_conv: against the CPU 5.53e-7, two GPU runs 0.00e0
+gpu: 360 calls on f16 weights ran on the CPU (no_kernel)
+gpu: 72 calls on q8_0 weights ran on the CPU (unmapped)
+gpu: NVIDIA GB10 (compute 12.1), weights used in place (shared memory) (0.00 GB in 0.00 s)
+parts-gpu: dots1_conv: kernels ran 33 matmuls, 24 fused, 6 expert groups, 0 attention, 0 QSA, 0 delta rule, 12 any-size attention, 0 MLA (0 choosing), 0 KDA, 0 Mamba-2, 0 biased and 0 GELU expert groups
+parts-gpu: dots1_conv: against the CPU 4.53e-7, two GPU runs 0.00e0
+gpu: 360 calls on f16 weights ran on the CPU (no_kernel)
+gpu: 72 calls on q8_0 weights ran on the CPU (unmapped)
+gpu: NVIDIA GB10 (compute 12.1), weights used in place (shared memory) (0.00 GB in 0.00 s)
+parts-gpu: glm4_moe_conv: kernels ran 48 matmuls, 36 fused, 12 expert groups, 0 attention, 0 QSA, 0 delta rule, 18 any-size attention, 0 MLA (0 choosing), 0 KDA, 0 Mamba-2, 0 biased and 0 GELU expert groups
+parts-gpu: glm4_moe_conv: against the CPU 5.19e-7, two GPU runs 0.00e0
+gpu: 360 calls on f16 weights ran on the CPU (no_kernel)
+gpu: 72 calls on q8_0 weights ran on the CPU (unmapped)
+gpu: NVIDIA GB10 (compute 12.1), weights used in place (shared memory) (0.00 GB in 0.00 s)
+parts-gpu: glm4_moe_47_conv: kernels ran 48 matmuls, 36 fused, 12 expert groups, 0 attention, 0 QSA, 0 delta rule, 18 any-size attention, 0 MLA (0 choosing), 0 KDA, 0 Mamba-2, 0 biased and 0 GELU expert groups
+parts-gpu: glm4_moe_47_conv: against the CPU 5.82e-7, two GPU runs 0.00e0
+gpu: 360 calls on f16 weights ran on the CPU (no_kernel)
+gpu: 72 calls on q8_0 weights ran on the CPU (unmapped)
+gpu: NVIDIA GB10 (compute 12.1), weights used in place (shared memory) (0.00 GB in 0.00 s)
+parts-gpu: qwen3_next_conv: kernels ran 102 matmuls, 30 fused, 24 expert groups, 0 attention, 0 QSA, 0 delta rule, 6 any-size attention, 0 MLA (0 choosing), 0 KDA, 0 Mamba-2, 0 biased and 0 GELU expert groups
+parts-gpu: qwen3_next_conv: against the CPU 7.76e-7, two GPU runs 0.00e0
+gpu: 360 calls on f16 weights ran on the CPU (no_kernel)
+gpu: 144 calls on q8_0 weights ran on the CPU (unmapped)
+gpu: NVIDIA GB10 (compute 12.1), weights used in place (shared memory) (0.00 GB in 0.00 s)
+parts-gpu: minimax_m2_conv: kernels ran 24 matmuls, 12 fused, 12 expert groups, 0 attention, 0 QSA, 0 delta rule, 12 any-size attention, 0 MLA (0 choosing), 0 KDA, 0 Mamba-2, 0 biased and 0 GELU expert groups
+parts-gpu: minimax_m2_conv: against the CPU 2.91e-7, two GPU runs 0.00e0
+gpu: 360 calls on f16 weights ran on the CPU (no_kernel)
+gpu: 144 calls on q8_0 weights ran on the CPU (unmapped)
+gpu: NVIDIA GB10 (compute 12.1), weights used in place (shared memory) (0.00 GB in 0.00 s)
+parts-gpu: hunyuan_v1_moe_conv: kernels ran 36 matmuls, 24 fused, 12 expert groups, 12 attention, 0 QSA, 0 delta rule, 0 any-size attention, 0 MLA (0 choosing), 0 KDA, 0 Mamba-2, 0 biased and 0 GELU expert groups
+parts-gpu: hunyuan_v1_moe_conv: against the CPU 4.69e-7, two GPU runs 0.00e0
+gpu: 360 calls on f16 weights ran on the CPU (no_kernel)
+gpu: 144 calls on q8_0 weights ran on the CPU (unmapped)
+gpu: NVIDIA GB10 (compute 12.1), weights used in place (shared memory) (0.00 GB in 0.00 s)
+parts-gpu: ernie4_5_moe_conv: kernels ran 33 matmuls, 24 fused, 6 expert groups, 0 attention, 0 QSA, 0 delta rule, 12 any-size attention, 0 MLA (0 choosing), 0 KDA, 0 Mamba-2, 0 biased and 0 GELU expert groups
+parts-gpu: ernie4_5_moe_conv: against the CPU 5.48e-7, two GPU runs 0.00e0
+gpu: 360 calls on f16 weights ran on the CPU (no_kernel)
+gpu: 144 calls on q8_0 weights ran on the CPU (unmapped)
+gpu: NVIDIA GB10 (compute 12.1), weights used in place (shared memory) (0.00 GB in 0.00 s)
+parts-gpu: mistral4_conv: kernels ran 84 matmuls, 18 fused, 12 expert groups, 0 attention, 0 QSA, 0 delta rule, 0 any-size attention, 18 MLA (0 choosing), 0 KDA, 0 Mamba-2, 0 biased and 0 GELU expert groups
+parts-gpu: mistral4_conv: against the CPU 6.15e-7, two GPU runs 0.00e0
+gpu: 360 calls on f16 weights ran on the CPU (no_kernel)
+gpu: 144 calls on q8_0 weights ran on the CPU (unmapped)
+gpu: NVIDIA GB10 (compute 12.1), weights used in place (shared memory) (0.00 GB in 0.00 s)
+parts-gpu: bailing_moe_v2_conv: kernels ran 48 matmuls, 36 fused, 12 expert groups, 0 attention, 0 QSA, 0 delta rule, 18 any-size attention, 0 MLA (0 choosing), 0 KDA, 0 Mamba-2, 0 biased and 0 GELU expert groups
+parts-gpu: bailing_moe_v2_conv: against the CPU 4.27e-7, two GPU runs 0.00e0
+gpu: 360 calls on f16 weights ran on the CPU (no_kernel)
+gpu: 144 calls on q8_0 weights ran on the CPU (unmapped)
+gpu: NVIDIA GB10 (compute 12.1), weights used in place (shared memory) (0.00 GB in 0.00 s)
+parts-gpu: granitemoe_conv: kernels ran 24 matmuls, 12 fused, 12 expert groups, 0 attention, 0 QSA, 0 delta rule, 12 any-size attention, 0 MLA (0 choosing), 0 KDA, 0 Mamba-2, 0 biased and 0 GELU expert groups
+parts-gpu: granitemoe_conv: against the CPU 3.82e-7, two GPU runs 0.00e0
+gpu: 360 calls on f16 weights ran on the CPU (no_kernel)
+gpu: 144 calls on q8_0 weights ran on the CPU (unmapped)
+gpu: NVIDIA GB10 (compute 12.1), weights used in place (shared memory) (0.00 GB in 0.00 s)
+parts-gpu: dbrx_conv: kernels ran 30 matmuls, 12 fused, 12 expert groups, 0 attention, 0 QSA, 0 delta rule, 12 any-size attention, 0 MLA (0 choosing), 0 KDA, 0 Mamba-2, 0 biased and 0 GELU expert groups
+parts-gpu: dbrx_conv: against the CPU 3.90e-7, two GPU runs 0.00e0
+gpu: 360 calls on f16 weights ran on the CPU (no_kernel)
+gpu: 144 calls on q8_0 weights ran on the CPU (unmapped)
+gpu: NVIDIA GB10 (compute 12.1), weights used in place (shared memory) (0.00 GB in 0.00 s)
+parts-gpu: phimoe_conv: kernels ran 24 matmuls, 12 fused, 12 expert groups, 0 attention, 0 QSA, 0 delta rule, 12 any-size attention, 0 MLA (0 choosing), 0 KDA, 0 Mamba-2, 0 biased and 0 GELU expert groups
+parts-gpu: phimoe_conv: against the CPU 4.35e-7, two GPU runs 0.00e0
+gpu: 360 calls on f16 weights ran on the CPU (no_kernel)
+gpu: 144 calls on q8_0 weights ran on the CPU (unmapped)
+gpu: NVIDIA GB10 (compute 12.1), weights used in place (shared memory) (0.00 GB in 0.00 s)
+[default] (warn): gpu: a q8_0 weight (96x64) runs on the CPU: the GPU's expert kernels do not run Grok-1's GELU, and biases only with gpt-oss's SwiGLU
+parts-gpu: grok-1_conv: kernels ran 261 matmuls, 12 fused, 0 expert groups, 0 attention, 0 QSA, 0 delta rule, 12 any-size attention, 0 MLA (0 choosing), 0 KDA, 0 Mamba-2, 0 biased and 0 GELU expert groups
+parts-gpu: grok-1_conv: against the CPU 7.45e-8, two GPU runs 0.00e0
+gpu: 360 calls on f16 weights ran on the CPU (no_kernel)
+gpu: 144 calls on q8_0 weights ran on the CPU (unmapped)
+gpu: 24 calls on q8_0 weights ran on the CPU (activation)
+gpu: NVIDIA GB10 (compute 12.1), weights used in place (shared memory) (0.00 GB in 0.00 s)
+parts-gpu: grok-2_conv: kernels ran 24 matmuls, 12 fused, 24 expert groups, 0 attention, 0 QSA, 0 delta rule, 12 any-size attention, 0 MLA (0 choosing), 0 KDA, 0 Mamba-2, 0 biased and 24 GELU expert groups
+parts-gpu: grok-2_conv: against the CPU 3.59e-7, two GPU runs 0.00e0
+gpu: 360 calls on f16 weights ran on the CPU (no_kernel)
+gpu: 144 calls on q8_0 weights ran on the CPU (unmapped)
+gpu: 24 calls on q8_0 weights ran on the CPU (activation)
+gpu: NVIDIA GB10 (compute 12.1), weights used in place (shared memory) (0.00 GB in 0.00 s)
+parts-gpu: arctic_conv: kernels ran 36 matmuls, 24 fused, 12 expert groups, 0 attention, 0 QSA, 0 delta rule, 12 any-size attention, 0 MLA (0 choosing), 0 KDA, 0 Mamba-2, 0 biased and 0 GELU expert groups
+parts-gpu: arctic_conv: against the CPU 4.06e-7, two GPU runs 0.00e0
+gpu: 360 calls on f16 weights ran on the CPU (no_kernel)
+gpu: 144 calls on q8_0 weights ran on the CPU (unmapped)
+gpu: 24 calls on q8_0 weights ran on the CPU (activation)
+gpu: NVIDIA GB10 (compute 12.1), weights used in place (shared memory) (0.00 GB in 0.00 s)
+parts-gpu: deepseek_v2_conv: kernels ran 66 matmuls, 18 fused, 12 expert groups, 0 attention, 0 QSA, 0 delta rule, 0 any-size attention, 18 MLA (0 choosing), 0 KDA, 0 Mamba-2, 0 biased and 0 GELU expert groups
+parts-gpu: deepseek_v2_conv: against the CPU 1.44e-6, two GPU runs 0.00e0
+gpu: 360 calls on f16 weights ran on the CPU (no_kernel)
+gpu: 144 calls on q8_0 weights ran on the CPU (unmapped)
+gpu: 24 calls on q8_0 weights ran on the CPU (activation)
+gpu: NVIDIA GB10 (compute 12.1), weights used in place (shared memory) (0.00 GB in 0.00 s)
+parts-gpu: deepseek_v32_conv: kernels ran 129 matmuls, 18 fused, 12 expert groups, 0 attention, 0 QSA, 0 delta rule, 0 any-size attention, 18 MLA (18 choosing), 0 KDA, 0 Mamba-2, 0 biased and 0 GELU expert groups
+parts-gpu: deepseek_v32_conv: against the CPU 6.95e-7, two GPU runs 0.00e0
+gpu: 360 calls on f16 weights ran on the CPU (no_kernel)
+gpu: 144 calls on q8_0 weights ran on the CPU (unmapped)
+gpu: 24 calls on q8_0 weights ran on the CPU (activation)
+gpu: NVIDIA GB10 (compute 12.1), weights used in place (shared memory) (0.00 GB in 0.00 s)
+parts-gpu: nemotron_h_moe_conv: kernels ran 57 matmuls, 6 fused, 18 expert groups, 0 attention, 0 QSA, 0 delta rule, 6 any-size attention, 0 MLA (0 choosing), 0 KDA, 12 Mamba-2, 0 biased and 0 GELU expert groups
+parts-gpu: nemotron_h_moe_conv: against the CPU 4.97e-7, two GPU runs 0.00e0
+gpu: 360 calls on f16 weights ran on the CPU (no_kernel)
+gpu: 144 calls on q8_0 weights ran on the CPU (unmapped)
+gpu: 24 calls on q8_0 weights ran on the CPU (activation)
+gpu: NVIDIA GB10 (compute 12.1), weights used in place (shared memory) (0.00 GB in 0.00 s)
+parts-gpu: nemotron_h_puzzle_conv: kernels ran 181 matmuls, 6 fused, 6 expert groups, 0 attention, 0 QSA, 0 delta rule, 6 any-size attention, 0 MLA (0 choosing), 0 KDA, 12 Mamba-2, 0 biased and 0 GELU expert groups
+parts-gpu: nemotron_h_puzzle_conv: against the CPU 5.18e-7, two GPU runs 0.00e0
+gpu: 560 calls on f16 weights ran on the CPU (no_kernel)
+gpu: 144 calls on q8_0 weights ran on the CPU (unmapped)
+gpu: 24 calls on q8_0 weights ran on the CPU (activation)
+gpu: NVIDIA GB10 (compute 12.1), weights used in place (shared memory) (0.00 GB in 0.00 s)
+parts-gpu: granitemoehybrid_conv: kernels ran 39 matmuls, 24 fused, 18 expert groups, 0 attention, 0 QSA, 0 delta rule, 6 any-size attention, 0 MLA (0 choosing), 0 KDA, 12 Mamba-2, 0 biased and 0 GELU expert groups
+parts-gpu: granitemoehybrid_conv: against the CPU 4.67e-7, two GPU runs 0.00e0
+gpu: 560 calls on f16 weights ran on the CPU (no_kernel)
+gpu: 144 calls on q8_0 weights ran on the CPU (unmapped)
+gpu: 24 calls on q8_0 weights ran on the CPU (activation)
+gpu: NVIDIA GB10 (compute 12.1), weights used in place (shared memory) (0.00 GB in 0.00 s)
+parts-gpu: llama4_conv: kernels ran 60 matmuls, 48 fused, 12 expert groups, 0 attention, 0 QSA, 0 delta rule, 6 any-size attention, 0 MLA (0 choosing), 0 KDA, 0 Mamba-2, 0 biased and 0 GELU expert groups
+parts-gpu: llama4_conv: against the CPU 5.07e-7, two GPU runs 0.00e0
+gpu: 560 calls on f16 weights ran on the CPU (no_kernel)
+gpu: 144 calls on q8_0 weights ran on the CPU (unmapped)
+gpu: 24 calls on q8_0 weights ran on the CPU (activation)
+gpu: NVIDIA GB10 (compute 12.1), weights used in place (shared memory) (0.00 GB in 0.00 s)
+parts-gpu: jamba_conv: kernels ran 117 matmuls, 30 fused, 18 expert groups, 0 attention, 0 QSA, 0 delta rule, 12 any-size attention, 0 MLA (0 choosing), 0 KDA, 0 Mamba-2, 0 biased and 0 GELU expert groups
+parts-gpu: jamba_conv: against the CPU 6.55e-7, two GPU runs 0.00e0
+gpu: 608 calls on f16 weights ran on the CPU (no_kernel)
+gpu: 144 calls on q8_0 weights ran on the CPU (unmapped)
+gpu: 24 calls on q8_0 weights ran on the CPU (activation)
+gpu: NVIDIA GB10 (compute 12.1), weights used in place (shared memory) (0.00 GB in 0.00 s)
+parts-gpu: longcat_flash_conv: kernels ran 111 matmuls, 24 fused, 12 expert groups, 0 attention, 0 QSA, 0 delta rule, 0 any-size attention, 24 MLA (0 choosing), 0 KDA, 0 Mamba-2, 0 biased and 0 GELU expert groups
+parts-gpu: longcat_flash_conv: against the CPU 5.80e-7, two GPU runs 0.00e0
+gpu: 608 calls on f16 weights ran on the CPU (no_kernel)
+gpu: 144 calls on q8_0 weights ran on the CPU (unmapped)
+gpu: 24 calls on q8_0 weights ran on the CPU (activation)
+gpu: NVIDIA GB10 (compute 12.1), weights used in place (shared memory) (0.00 GB in 0.00 s)
+parts-gpu: longcat_flash_ngram_conv: kernels ran 165 matmuls, 36 fused, 18 expert groups, 0 attention, 0 QSA, 0 delta rule, 0 any-size attention, 36 MLA (0 choosing), 0 KDA, 0 Mamba-2, 0 biased and 0 GELU expert groups
+parts-gpu: longcat_flash_ngram_conv: against the CPU 7.74e-7, two GPU runs 0.00e0
+gpu: 680 calls on f16 weights ran on the CPU (no_kernel)
+gpu: 144 calls on q8_0 weights ran on the CPU (unmapped)
+gpu: 24 calls on q8_0 weights ran on the CPU (activation)
+gpu: NVIDIA GB10 (compute 12.1), weights used in place (shared memory) (0.00 GB in 0.00 s)
+parts-gpu: minimax_m1_conv: kernels ran 78 matmuls, 6 fused, 24 expert groups, 0 attention, 0 QSA, 0 delta rule, 6 any-size attention, 0 MLA (0 choosing), 0 KDA, 0 Mamba-2, 0 biased and 0 GELU expert groups
+parts-gpu: minimax_m1_conv: against the CPU 8.42e-7, two GPU runs 0.00e0
+gpu: 680 calls on f16 weights ran on the CPU (no_kernel)
+gpu: 144 calls on q8_0 weights ran on the CPU (unmapped)
+gpu: 24 calls on q8_0 weights ran on the CPU (activation)
+failed command: ./.zig-cache/o/a1b629449aa02ebcca2848b8574c8239/test --cache-dir=./.zig-cache --seed=0x6d4299ec --listen=-
+

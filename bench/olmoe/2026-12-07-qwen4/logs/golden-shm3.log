@@ -1,0 +1,49 @@
+load: 3400 of 10240 experts held, 6.69 GB in 3.86 s, expert CRC32C OK
+load: 3400 of 10240 experts held, 6.69 GB in 3.86 s, expert CRC32C OK
+gpu: NVIDIA GB10 (compute 12.1), weights used in place (shared memory) (6.69 GB in 0.17 s)
+expert: rank 1 serving (calls gathered and run grouped by expert on the GPU), resident memory 6849 MB
+gpu: NVIDIA GB10 (compute 12.1), weights used in place (shared memory) (6.69 GB in 0.17 s)
+expert: rank 2 serving (calls gathered and run grouped by expert on the GPU), resident memory 6849 MB
+load: non-expert weights and 3440 of 10240 experts held, 21.24 GB in 6.22 s, expert CRC32C OK
+gpu: NVIDIA GB10 (compute 12.1), weights used in place (shared memory) (21.24 GB in 0.55 s)
+shm: prompt 0 (5 tokens, 156 ms): logits max err 3.96e-5 (last 5 positions), top-1 5/5, hidden max err 6.20e-5, experts chosen 1600/1600 same (100.000%), QSA blocks 0/0 same (100.000%) ok
+shm: prompt 1 (19 tokens, 354 ms): logits max err 5.10e-5 (last 19 positions), top-1 19/19, hidden max err 3.32e-4, experts chosen 6080/6080 same (100.000%), QSA blocks 0/0 same (100.000%) ok
+shm: prompt 2 (15 tokens, 299 ms): logits max err 5.25e-5 (last 15 positions), top-1 15/15, hidden max err 1.51e-4, experts chosen 4800/4800 same (100.000%), QSA blocks 0/0 same (100.000%) ok
+shm: prompt 3, layer 3: QSA blocks 281079/281088 same
+shm: prompt 3, layer 7: QSA blocks 281028/281088 same
+shm: prompt 3, layer 11: QSA blocks 280907/281088 same
+shm: prompt 3, layer 15: QSA blocks 280629/281088 same
+shm: prompt 3, layer 19: QSA blocks 280195/281088 same
+shm: prompt 3, layer 23: QSA blocks 279795/281088 same
+shm: prompt 3, layer 27: QSA blocks 279503/281088 same
+shm: prompt 3, layer 31: QSA blocks 279480/281088 same
+shm: prompt 3, layer 35: QSA blocks 278916/281088 same
+shm: prompt 3, layer 39: QSA blocks 279393/281088 same
+shm: prompt 3, position 2580: top-1 6602, transformers' 2081, whose own top two are 6.60e-3 apart
+shm: prompt 3 (2600 tokens, 21514 ms): logits max err 2.03e0 (last 32 positions, not held to 1e-2), top-1 31/32, hidden max err 0.00e0, experts chosen 812389/832000 same (97.643%), QSA blocks 2800925/2810880 same (99.646%, first selecting layer differs) FAIL
+shm: QSA layer passes that chose blocks: 10 on the GPU, 0 on the CPU
+shm: FAIL: a short prompt's logits differ by up to 5.25e-5 (target 1e-2) or a QSA block differs, a top-1 token differs, or a long prompt shares too few choices
+shm: generate prompt 0: 32 tokens in 1.88 s (17.1 tokens/s, prompt included)
+shm:   tokens: 11751 13 561 6511 314 17163 369 23327 13 561 6511 314 9564 369 19241 13 561 6511 314 14898 369 21047 13 561 6511 314 279 3516 14634 369 6924 13
+shm:   same as transformers' generate(): 32/32 tokens, logits max err 7.82e-5 at step 17 ok
+shm: generate prompt 1: 32 tokens in 2.04 s (15.7 tokens/s, prompt included)
+shm:   tokens: 73111 1393 12 16 8 478 73111 1393 12 17 8 271 727 1822 4406 198 262 307 283 514 5216 437 6072 264 1324 25 77405 198 262 1133 925 83565
+shm:   same as transformers' generate(): 32/32 tokens, logits max err 8.01e-5 at step 3 ok
+shm: generate prompt 2: 32 tokens in 2.00 s (16.0 tokens/s, prompt included)
+shm:   tokens: 279 2702 5555 1698 369 3349 1345 279 791 33686 12204 25710 2526 13 561 8997 369 1092 26731 864 11312 1436 1754 3817 11 321 424 369 279 919 421 628
+shm:   step 11: logits max err 4.02e-1 at a router near-tie (gap 6.33e-8 in transformers); logits held up to here
+shm:   same as transformers' generate(): 32/32 tokens, logits max err 5.05e-5 at step 10 (before the near-tie) ok
+shm: generate prompt 3: 32 tokens in 21.55 s (1.5 tokens/s, prompt included)
+shm:   tokens: 29531 3805 339 7561 220 16 15 6813 553 198 220 471 498 87 60 2604 31038 25869 20068 25 1870 321 1228 383 1510 36725 12 17 19 13 15 19
+shm:   step 10: logits max err 5.74e-1 at a router near-tie (gap 3.19e-7 in transformers); logits held up to here
+shm:   same as transformers' generate(): 32/32 tokens, logits max err 1.04e0 at step 9, not held to 1e-2 (before the near-tie) ok
+shm: PASS: generated tokens match transformers' generate(), logits within 1e-2 where held to it
+shm: 1156950 expert calls sent to 2 peers, 571690 run locally; payload f32
+shm: rank 1 (GX10-02): 599845 expert calls
+shm: rank 2 (GX10-02): 557105 expert calls
+expert: rank 1 ran 599845 expert FFNs for rank 0 in 5064 grouped jobs, expert: rank 2 ran 557105 expert FFNs for rank 0 in 5126 grouped jobs, 1075 us each on average (max 539608 us), 5.44 s in all; resident memory 7200 MB; 0 non-finite GPU outputs replaced by the CPU's
+845 us each on average (max 115343 us), 4.33 s in all; resident memory 7169 MB; 0 non-finite GPU outputs replaced by the CPU's
+expert: heap: 83 allocations, 83 frees, peak 1371.4 MB, 0 bytes still allocated at exit (balanced)
+expert: heap: 83 allocations, 83 frees, peak 1371.4 MB, 0 bytes still allocated at exit (balanced)
+shm: heap: 814 allocations, 814 frees, peak 6300.9 MB, 0 bytes still allocated at exit (balanced)
+error: ForwardMismatch

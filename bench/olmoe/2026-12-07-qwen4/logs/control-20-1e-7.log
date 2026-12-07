@@ -1,0 +1,22 @@
+/home/admin/lukehinojosa/src-t61/tools/ref/ref_qwen38.py:64: UserWarning: The given NumPy array is not writable, and PyTorch does not support non-writable tensors. This means writing to this tensor will result in undefined behavior. You may want to copy the array to protect its data or make it writable before converting it to a tensor. This type of warning will be suppressed for the rest of this program. (Triggered internally at /__w/pytorch/pytorch/torch/csrc/utils/tensor_numpy.cpp:208.)
+  return torch.from_numpy(np.ascontiguousarray(tensors[name]))
+[transformers] `causal_conv1d_fn` is falling back to its reference PyTorch implementation because `causal_conv1d` is not installed. This is correct but much slower; install `causal_conv1d` for the optimized kernel.
+[transformers] `chunk_gated_delta_rule` is falling back to its reference PyTorch implementation because `flash-linear-attention` is not installed. This is correct but much slower; install `flash-linear-attention` for the optimized kernel.
+prompt 0: experts 1600/1600 (100.000%), QSA blocks 0.000%, logits 2.86e-05, top-1 5/5
+prompt 1: experts 6079/6080 (99.984%), QSA blocks 0.000%, logits 1.46e-01, top-1 19/19
+prompt 2: experts 4800/4800 (100.000%), QSA blocks 0.000%, logits 4.96e-05, top-1 15/15
+prompt 3, layer 0: 0 of 20800 expert choices differ
+prompt 3, layer 1: 0 of 20800 expert choices differ
+prompt 3, layer 2: 0 of 20800 expert choices differ
+prompt 3, layer 3: 0 of 20800 expert choices differ
+prompt 3, layer 3: QSA blocks 281088/281088 same
+prompt 3, layer 7: QSA blocks 281087/281088 same
+prompt 3, layer 11: QSA blocks 281088/281088 same
+prompt 3, layer 15: QSA blocks 281088/281088 same
+prompt 3, layer 19: QSA blocks 281088/281088 same
+prompt 3, layer 23: QSA blocks 281078/281088 same
+prompt 3, layer 27: QSA blocks 281066/281088 same
+prompt 3, layer 31: QSA blocks 281059/281088 same
+prompt 3, layer 35: QSA blocks 281023/281088 same
+prompt 3, layer 39: QSA blocks 280955/281088 same
+prompt 3: experts 831707/832000 (99.965%), QSA blocks 99.991%, logits 1.22e+00, top-1 32/32

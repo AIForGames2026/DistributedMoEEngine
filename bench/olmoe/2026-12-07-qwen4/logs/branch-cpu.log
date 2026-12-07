@@ -1,0 +1,19 @@
+load: non-expert weights and 10240 of 10240 experts held, 34.62 GB in 6.99 s, expert CRC32C OK
+local: prompt 0 (5 tokens, 2197 ms): logits max err 3.81e-5 (last 5 positions), top-1 5/5, hidden max err 6.68e-5, experts chosen 1600/1600 same (100.000%), QSA blocks 0/0 same (100.000%) ok
+local: prompt 1 (19 tokens, 3342 ms): logits max err 4.67e-5 (last 19 positions), top-1 19/19, hidden max err 2.17e-4, experts chosen 6080/6080 same (100.000%), QSA blocks 0/0 same (100.000%) ok
+local: prompt 2 (15 tokens, 6012 ms): logits max err 6.58e-5 (last 15 positions), top-1 15/15, hidden max err 1.22e-4, experts chosen 4800/4800 same (100.000%), QSA blocks 0/0 same (100.000%) ok
+local: prompt 3, layer 3: QSA blocks 281087/281088 same
+local: prompt 3, layer 7: QSA blocks 281065/281088 same
+local: prompt 3, layer 11: QSA blocks 281013/281088 same
+local: prompt 3, layer 15: QSA blocks 280904/281088 same
+local: prompt 3, layer 19: QSA blocks 280685/281088 same
+local: prompt 3, layer 23: QSA blocks 280406/281088 same
+local: prompt 3, layer 27: QSA blocks 280133/281088 same
+local: prompt 3, layer 31: QSA blocks 280043/281088 same
+local: prompt 3, layer 35: QSA blocks 279752/281088 same
+local: prompt 3, layer 39: QSA blocks 280071/281088 same
+local: prompt 3 (2600 tokens, 184161 ms): logits max err 1.50e0 (last 32 positions, not held to 1e-2), top-1 32/32, hidden max err 0.00e0, experts chosen 826585/832000 same (99.349%), QSA blocks 2805159/2810880 same (99.796%, first selecting layer differs) FAIL
+local: QSA layer passes that chose blocks: 0 on the GPU, 10 on the CPU
+local: FAIL: a short prompt's logits differ by up to 6.58e-5 (target 1e-2) or a QSA block differs, a top-1 token differs, or a long prompt shares too few choices
+local: heap: 131 allocations, 131 frees, peak 5985.7 MB, 0 bytes still allocated at exit (balanced)
+error: ForwardMismatch

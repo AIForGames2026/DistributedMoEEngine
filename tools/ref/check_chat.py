@@ -77,6 +77,9 @@ SETTINGS = [
     {"add_generation_prompt": True, "reasoning_effort": "low"},
     {"add_generation_prompt": True, "reasoning_effort": "medium"},
     {"add_generation_prompt": True, "reasoning_effort": "high"},
+    # TASK-61: Qwen4's other efforts.
+    {"add_generation_prompt": True, "reasoning_effort": "xhigh"},
+    {"add_generation_prompt": True, "reasoning_effort": "off"},
 ]
 
 

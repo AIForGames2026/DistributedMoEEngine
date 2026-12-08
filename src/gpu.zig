@@ -524,7 +524,7 @@ pub fn map(region: []u8) !void {
 }
 
 /// Also makes `region` readable by kernels in place, so later writes to it stay
-/// visible (the expert cache). A discrete GPU reads it across the bus (TASK-56).
+/// visible (the expert cache). False if the driver cannot, so they run on the CPU.
 pub fn mapLive(region: []u8) !bool
 {
     const h = handle orelse return error.GpuNotOpen;
@@ -533,8 +533,8 @@ pub fn mapLive(region: []u8) !bool
     const rc = if (info.integrated != 0) tf_gpu_map(h, region.ptr, region.len, &live_dev) else tf_gpu_register(h, region.ptr, region.len, &live_dev);
     if (rc != 0)
     {
-        std.log.err("gpu: could not map {d:.2} GB of expert-cache slots ({d})", .{ @as(f64, @floatFromInt(region.len)) / 1e9, -rc });
-        return error.GpuMapFailed;
+        std.log.warn("gpu: could not map {d:.2} GB of expert-cache slots ({d})", .{ @as(f64, @floatFromInt(region.len)) / 1e9, -rc });
+        return false;
     }
     live_base = @intFromPtr(region.ptr);
     live_len = region.len;
@@ -547,8 +547,9 @@ pub fn mapLive(region: []u8) !bool
 }
 
 /// Makes host memory readable by kernels in place, without a copy: a rank's RAM tier (TASK-56).
-/// When the driver cannot pin all of it, pins the largest start it can; returns the bytes mapped.
-pub fn mapHost(region: []u8) !usize
+/// When the driver cannot pin all of it, pins the largest start that leaves it `spare` bytes more;
+/// returns the bytes mapped.
+pub fn mapHost(region: []u8, spare: usize) !usize
 {
     const h = handle orelse return error.GpuNotOpen;
     if (extras == extra_base.len)
@@ -576,6 +577,7 @@ pub fn mapHost(region: []u8) !usize
             hi = len;
         }
     }
+    lo = std.mem.alignBackward(usize, lo -| spare, 1 << 20);
     if (rc != 0 and lo > 0)
     {
         len = lo;

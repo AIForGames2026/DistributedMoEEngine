@@ -379,7 +379,7 @@ function messageNode(m, i) {
   }
   if (mine) {
     if (m.files && m.files.length) {
-      node.append(el("div", { class: "files" }, ...m.files.map((f) => f.image ? el("img", { class: "shot", src: f.image, alt: f.name, title: f.name, width: f.width, height: f.height }) : el("span", { class: "filechip" }, icon("clip"), f.name))));
+      node.append(el("div", { class: "files" }, ...m.files.map((f) => previewButton(m.files, f, f.image ? "shot" : "filechip", ...(f.image ? [el("img", { src: f.image, alt: "", width: f.width, height: f.height })] : [icon("clip"), f.name])))));
     }
     if (m.content) {
       node.append(el("div", { class: "bubble" }, m.content));
@@ -454,7 +454,7 @@ function editor(m, i) {
   box.value = now.content;
   let files = m.files || [];
   const chips = el("div", { class: "files" });
-  const drawChips = () => chips.replaceChildren(...files.map((f) => fileChip(f, () => {
+  const drawChips = () => chips.replaceChildren(...files.map((f) => fileChip(f, files, () => {
     files = files.filter((x) => x !== f);
     drawChips();
   })));
@@ -610,7 +610,7 @@ $("chatscroll").addEventListener("scroll", () => {
 });
 $("chatjump").addEventListener("click", () => toEnd(true));
 
-const canSend = () => !!last && last.run.state === "running" && !talk.live;
+const canSend = () => !!last && last.run.state === "running" && !talk.live && (!last.node || last.node.chat);
 
 function drawComposer() {
   const busy = !!talk.live;
@@ -650,7 +650,7 @@ function renderChat(s) {
   const load = loadLook(run);
   setBar($("chatload"), load);
   setBar($("chatemptybar"), load);
-  const eject = run.state === "running" ? "Unload the model" : load ? "Cancel loading" : "";
+  const eject = s.node ? "" : run.state === "running" ? "Unload the model" : load ? "Cancel loading" : "";
   if (talk.ejectLook !== eject) {
     talk.ejectLook = eject;
     $("chateject").hidden = !eject;
@@ -659,10 +659,13 @@ function renderChat(s) {
     $("chateject").replaceChildren(icon(load ? "close" : "eject"));
   }
   $("chatmodeldot").className = "dot " + look[0];
-  setText($("chatmodelname"), run.state === "running" ? run.model : load ? run.model : run.state === "stopping" ? "Stopping..." : "Select a model to load");
+  $("chatmodel").disabled = !!s.node;
+  const none = s.node ? "No model loaded" : "Select a model to load";
+  setText($("chatmodelname"), run.state === "running" ? run.model : load ? run.model : run.state === "stopping" ? "Stopping..." : none);
   $("chatmodel").title = run.message || "";
-  setText($("chatemptytext"), run.state === "running" ? "Send a message to start." : load ? `${run.model}\n${load.text}` : run.state === "failed" ? run.message || "The model could not be loaded." : "Load a model to start chatting.");
-  $("chatemptyload").hidden = run.state === "running" || run.state === "starting" || run.state === "stopping";
+  const closed = s.node && run.state === "running" && !s.node.chat;
+  setText($("chatemptytext"), closed ? "Chat is closed to other machines. Turn on \"Let other machines open this page\" in the operator's Settings." : run.state === "running" ? "Send a message to start." : load ? `${run.model}\n${load.text}` : run.state === "failed" ? run.message || "The model could not be loaded." : s.node ? nodeNote(s) || "You can chat once the operator loads a model." : "Load a model to start chatting.");
+  $("chatemptyload").hidden = !!s.node || run.state === "running" || run.state === "starting" || run.state === "stopping";
   drawComposer();
 }
 
@@ -829,7 +832,7 @@ const fence = (text) => "`".repeat(Math.max(3, ...[...text.matchAll(/`{3,}/g)].m
 function requestBody(c, end, r) {
   const s = c.settings;
   const long = chatFiles(c, end).long;
-  const code = s.code === "on";
+  const code = s.code !== "off";
   const tools = modelTools && (long || code);
   const body = { model: modelId || "default", messages: [...chatMessages(c, end, tools), ...(tools ? stepMessages(r) : [])], stream: true, stream_options: { include_usage: true }, temperature: Number(s.temperature), top_p: Number(s.top_p), top_k: Number(s.top_k) };
   if (tools) {
@@ -1240,16 +1243,76 @@ function note(text) {
   $("chatnote").replaceChildren(...(text ? [el("span", {}, text), iconButton("close", "Dismiss", () => note(""))] : []));
 }
 
-function fileChip(f, remove) {
+function fileChip(f, files, remove) {
   const tokens = guessTokens(f);
   const ctx = last && last.run.settings && last.run.settings.ctx;
   const long = isLong(f, talk.current);
-  return el("span", { class: "filechip" + (ctx && tokens > ctx && !long ? " over" : "") }, f.image ? el("img", { src: f.image, alt: "" }) : icon("clip"), f.name,
-    el("span", { class: "muted" }, long ? "long, so the model searches it" : `about ${plural(tokens, "token")}`), iconButton("close", `Remove ${f.name}`, remove));
+  return el("span", { class: "filechip" + (ctx && tokens > ctx && !long ? " over" : "") },
+    previewButton(files, f, "ghost open", f.image ? el("img", { src: f.image, alt: "" }) : icon("clip"), f.name,
+      el("span", { class: "muted" }, long ? "long, so the model searches it" : `about ${plural(tokens, "token")}`)),
+    iconButton("close", `Remove ${f.name}`, remove));
 }
 
+const MAX_PREVIEW = 200000;
+let previewing = { files: [], at: 0 };
+
+function previewButton(files, f, look, ...kids) {
+  const label = `Preview ${f.name}`;
+  return el("button", { type: "button", class: look, title: label, "aria-label": label, onclick: () => {
+    previewing = { files, at: files.indexOf(f) };
+    drawPreview();
+    $("filedlg").showModal();
+  } }, ...kids);
+}
+
+// Shows a file as the model is given it.
+function drawPreview() {
+  const { files, at } = previewing;
+  const f = files[at];
+  const isDocument = DOCUMENT.test(f.name);
+  const about = [f.image ? `${f.width} x ${f.height} pixels` : plural(f.text.replace(/\n$/, "").split("\n").length, "line"), `about ${plural(guessTokens(f), "token")}`];
+  if (isDocument) {
+    about.push("only its text is kept");
+  }
+  if (!f.image && f.text.length > MAX_PREVIEW) {
+    about.push(`showing the first ${MAX_PREVIEW.toLocaleString()} characters`);
+  }
+  if (files.length > 1) {
+    about.push(`file ${at + 1} of ${files.length}`);
+  }
+  $("filetitle").textContent = f.name;
+  $("fileabout").textContent = about.join(", ");
+  const kind = /\.(\w+)$/.exec(f.name);
+  const text = () => el("pre", { class: "mono" }, highlight(f.text.slice(0, MAX_PREVIEW), isDocument || !kind ? "" : kind[1].toLowerCase()));
+  $("filebody").replaceChildren(f.image ? el("img", { src: f.image, alt: f.name, width: f.width, height: f.height }) : text());
+  $("filebody").scrollTop = 0;
+  $("filecopy").hidden = !!f.image;
+  $("fileback").hidden = files.length < 2;
+  $("filenext").hidden = files.length < 2;
+  $("fileback").disabled = at === 0;
+  $("filenext").disabled = at === files.length - 1;
+}
+
+function stepPreview(d) {
+  if (previewing.files[previewing.at + d]) {
+    previewing.at += d;
+    drawPreview();
+  }
+}
+
+$("fileback").addEventListener("click", () => stepPreview(-1));
+$("filenext").addEventListener("click", () => stepPreview(1));
+$("filecopy").addEventListener("click", () => copyOn($("filecopy"), previewing.files[previewing.at].text));
+$("filedlg").addEventListener("keydown", (ev) => {
+  if (ev.key === "ArrowLeft" || ev.key === "ArrowRight") {
+    ev.preventDefault();
+    stepPreview(ev.key === "ArrowLeft" ? -1 : 1);
+  }
+});
+$("filedlg").addEventListener("close", () => $("filebody").replaceChildren());
+
 function drawFiles() {
-  $("chatfiles").replaceChildren(...talk.files.map((f) => fileChip(f, () => {
+  $("chatfiles").replaceChildren(...talk.files.map((f) => fileChip(f, talk.files, () => {
     talk.files = talk.files.filter((x) => x !== f);
     drawFiles();
   })));
@@ -1295,6 +1358,10 @@ const chatFields = { "c-system": "system", "c-think": "think", "c-effort": "effo
 function fillChatSettings() {
   for (const [id, key] of Object.entries(chatFields)) {
     $(id).value = talk.current.settings[key] ?? DEFAULTS[key];
+  }
+  // Older chats say "on", which is now the default.
+  if ($("c-code").selectedIndex < 0) {
+    $("c-code").value = "";
   }
   setText($("c-temp-now"), Number(talk.current.settings.temperature).toFixed(2));
   setText($("c-topp-now"), Number(talk.current.settings.top_p).toFixed(2));

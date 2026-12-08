@@ -909,6 +909,8 @@ pub const Tiers = struct {
     vram_free_mb: u64 = 0,
     /// The GPU reads host memory in place (GB10): its memory is the RAM's.
     unified: bool = false,
+    /// Windows: what programs may still allocate, VRAM included; 0 elsewhere, or if not known.
+    commit_free_mb: u64 = 0,
     /// Free space where the models folder is, and the kind of drive.
     disk_free_mb: u64 = 0,
     hdd: bool = false,
@@ -1011,6 +1013,11 @@ pub fn tiers(a: std.mem.Allocator, models: []const u8) Tiers
             {
                 t.disk_free_mb = avail >> 20;
             }
+        }
+        var st: win32.MEMORYSTATUSEX = .{};
+        if (win32.GlobalMemoryStatusEx(&st) != 0)
+        {
+            t.commit_free_mb = st.avail_page >> 20;
         }
         t.hdd = seekPenalty(models);
         return t;

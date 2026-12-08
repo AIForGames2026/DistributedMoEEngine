@@ -1,9 +1,12 @@
-//! A node's own read-only view of the cluster, served on loopback (port 47330 by default).
+//! A node's own page, served on loopback (port 47330 by default): the operator's page, restricted
+//! to what a node may do.
 //!
-//!   GET  /                    the page
-//!   GET  /api/view            this node, its link, and the cluster as the operator last sent it
-//!   POST /api/logs            {"file", "bytes"}: this node's log folder and that log's tail
-//!   POST /v1/chat/completions passed on to the operator's API, with its API key if it has one
+//!   GET  /                    the page, or the operator's if this machine runs the operator
+//!   GET  /api/state           this node, its link, and the cluster as the operator last sent it
+//!   POST /api/nodes/logs      {"file", "bytes"}: this node's log folder and that log's tail
+//!   POST /api/sandbox         {"code", "files"}: runs Python in the sandbox, on this machine
+//!   GET  /v1/models           passed on to the operator's API, with its API key if it has one
+//!   POST /v1/chat/completions likewise
 //!
 //! It answers only requests addressed to 127.0.0.1 or localhost on its own port, so a web
 //! page elsewhere cannot read it through a renamed address, and POSTs must come from the page.
@@ -12,43 +15,66 @@ const http = @import("http.zig");
 const sock = @import("sock.zig");
 const plat = @import("plat.zig");
 const proc = @import("proc.zig");
+const sandbox = @import("sandbox.zig");
 const tcp = @import("transport/tcp.zig");
 
-const page_html = @embedFile("node.html");
-const page_js = @embedFile("node.js");
+const pages = [_]struct { path: []const u8, content_type: []const u8, text: []const u8 }{
+    .{ .path = "/dashboard.js", .content_type = "text/javascript; charset=utf-8", .text = @embedFile("dashboard.js") },
+    .{ .path = "/chat.js", .content_type = "text/javascript; charset=utf-8", .text = @embedFile("chat.js") },
+    .{ .path = "/search.js", .content_type = "text/javascript; charset=utf-8", .text = @embedFile("search.js") },
+    .{ .path = "/filework.js", .content_type = "text/javascript; charset=utf-8", .text = @embedFile("filework.js") },
+    .{ .path = "/dashboard.css", .content_type = "text/css; charset=utf-8", .text = @embedFile("dashboard.css") },
+};
 
 pub const default_port: u16 = 47330;
 const max_head = 16 << 10;
-const max_body = 1 << 20;
+/// The same as the operator's, so a chat with images fits.
+const max_body = 8 << 20;
 const max_conns = 16;
 
 var mutex: plat.Mutex = .{};
 /// The cluster as the operator last sent it (JSON), owned.
 var cluster: ?[]u8 = null;
-var cluster_ns: u64 = 0;
 var linked = false;
-var name: []const u8 = "";
-var log_dir: []const u8 = "";
+var me: Info = .{};
+var engine: []const u8 = "";
 var port: u16 = 0;
 /// Where the operator's API is reached and its key, from the last view.
 var api_host: []const u8 = "";
 var api_port: u16 = 0;
+/// Whether the operator's API takes requests from this machine.
+var api_open = false;
 var api_key: ?[]u8 = null;
 var open_conns: std.atomic.Value(u32) = .init(0);
 
+/// What the page shows about this node.
+pub const Info = struct {
+    name: []const u8 = "",
+    version: []const u8 = "",
+    models: []const u8 = "",
+    log_dir: []const u8 = "",
+    settings_file: ?[]const u8 = null,
+    peer_port: u16 = 0,
+    keep_vram_mb: u64 = 0,
+    keep_ram_mb: u64 = 0,
+    keep_disk_mb: u64 = 0,
+    no_hdd: bool = false,
+    no_stream: bool = false,
+};
+
 /// Starts serving on 127.0.0.1:`p`; false if the port is taken.
-pub fn start(node_name: []const u8, logs: []const u8, p: u16) bool
+pub fn start(info: Info, engine_path: []const u8, p: u16) bool
 {
     const lfd = sock.listenTcp(@bitCast([4]u8{ 127, 0, 0, 1 }), p, 16) catch return false;
-    name = node_name;
-    log_dir = logs;
+    me = info;
+    engine = engine_path;
     port = p;
     const t = std.Thread.spawn(.{}, acceptMain, .{lfd}) catch return false;
     t.detach();
     return true;
 }
 
-/// The operator page's port when this machine runs the operator, after a handoff.
+/// The operator page's port while this machine runs the operator, after a handoff; else 0.
 var operator_port: u16 = 0;
 
 pub fn setOperator(p: u16) void
@@ -64,18 +90,42 @@ pub fn setLinked(yes: bool) void
     mutex.acquire();
     defer mutex.release();
     linked = yes;
+    if (!yes)
+    {
+        if (cluster) |old|
+        {
+            std.heap.smp_allocator.free(old);
+        }
+        cluster = null;
+    }
 }
 
-/// Takes the operator's latest view: `{"api":{"host","port","key"},"state":{...}}`.
+/// The operator page's port once it answers; 0 if this machine does not run the operator.
+fn operatorReady() u16
+{
+    mutex.acquire();
+    const p = operator_port;
+    mutex.release();
+    if (p == 0)
+    {
+        return 0;
+    }
+    const fd = tcp.connect("127.0.0.1", p, 1) catch return 0;
+    tcp.closeSocket(fd);
+    return p;
+}
+
+/// Takes the operator's latest view: `{"api":{"port","open","key"},"state":{...}}`.
 pub fn setView(host: []const u8, json: []const u8) void
 {
     const gpa = std.heap.smp_allocator;
-    const copy = gpa.dupe(u8, json) catch return;
     var arena: std.heap.ArenaAllocator = .init(gpa);
     defer arena.deinit();
-    const Api = struct { port: u16 = 0, key: ?[]const u8 = null };
-    const V = struct { api: Api = .{} };
-    const v = std.json.parseFromSliceLeaky(V, arena.allocator(), json, .{ .ignore_unknown_fields = true }) catch V{};
+    const Api = struct { port: u16 = 0, open: bool = false, key: ?[]const u8 = null };
+    const V = struct { api: Api = .{}, state: std.json.Value = .null };
+    const v = std.json.parseFromSliceLeaky(V, arena.allocator(), json, .{ .ignore_unknown_fields = true }) catch return;
+    // Only the state goes to the page, never the API key sent beside it.
+    const copy = std.json.Stringify.valueAlloc(gpa, v.state, .{}) catch return;
     mutex.acquire();
     defer mutex.release();
     if (cluster) |old|
@@ -83,13 +133,13 @@ pub fn setView(host: []const u8, json: []const u8) void
         gpa.free(old);
     }
     cluster = copy;
-    cluster_ns = proc.monoNs();
     if (!std.mem.eql(u8, api_host, host))
     {
         // Requests under way may still read the old one, so it is kept.
         api_host = gpa.dupe(u8, host) catch api_host;
     }
     api_port = v.api.port;
+    api_open = v.api.open or std.mem.startsWith(u8, host, "127.");
     if (api_key) |k|
     {
         std.crypto.secureZero(u8, k);
@@ -183,52 +233,83 @@ fn handle(a: std.mem.Allocator, fd: sock.Fd) !void
     const get = std.mem.eql(u8, head.method, "GET");
     if (get and std.mem.eql(u8, head.path, "/"))
     {
-        return send(fd, 200, "text/html; charset=utf-8", page_html, "Content-Security-Policy: default-src 'self'; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'\r\nX-Frame-Options: DENY\r\n");
+        const op = operatorReady();
+        if (op != 0)
+        {
+            return send(fd, 303, "text/plain", "", try std.fmt.allocPrint(a, "Location: http://127.0.0.1:{d}/\r\n", .{op}));
+        }
+        return send(fd, 200, "text/html; charset=utf-8", @embedFile("dashboard.html"), @import("dashboard.zig").page_headers);
     }
-    if (get and std.mem.eql(u8, head.path, "/node.js"))
+    if (get)
     {
-        return send(fd, 200, "text/javascript; charset=utf-8", page_js, "");
+        for (pages) |p|
+        {
+            if (std.mem.eql(u8, head.path, p.path))
+            {
+                return send(fd, 200, p.content_type, p.text, "");
+            }
+        }
     }
-    if (get and std.mem.eql(u8, head.path, "/api/view"))
+    if (get and std.mem.eql(u8, head.path, "/api/state"))
     {
-        return send(fd, 200, "application/json", try viewJson(a), "");
+        return send(fd, 200, "application/json", try stateJson(a), "");
+    }
+    if (get and std.mem.eql(u8, head.path, "/v1/models"))
+    {
+        if (!http.sameOrigin(head))
+        {
+            return sendError(a, fd, 403, "Requests must come from this node's own page.");
+        }
+        return passOn(a, fd, "GET", "/v1/models", "");
     }
     if (!std.mem.eql(u8, head.method, "POST"))
     {
-        return sendError(a, fd, 405, "Use GET for the page and the view, POST for the rest.");
+        return sendError(a, fd, 405, "Only the operator can do that.");
     }
     if (!http.sameOrigin(head))
     {
         return sendError(a, fd, 403, "Requests must come from this node's own page.");
     }
-    if (std.mem.eql(u8, head.path, "/api/logs"))
+    if (std.mem.eql(u8, head.path, "/api/nodes/logs"))
     {
-        const text = @import("node_agent.zig").logsJson(a, log_dir, null, body) catch return sendError(a, fd, 500, "Could not read the logs.");
+        const text = @import("node_agent.zig").logsJson(a, me.log_dir, @import("node_agent.zig").homeDir(me.settings_file), body) catch return sendError(a, fd, 500, "Could not read the logs.");
         return send(fd, 200, "application/json", text, "");
+    }
+    if (std.mem.eql(u8, head.path, "/api/sandbox"))
+    {
+        const out = sandbox.run(a, body, engine, me.log_dir) catch |err|
+        {
+            if (err == error.Busy)
+            {
+                return sendError(a, fd, 409, sandbox.busy_message);
+            }
+            std.debug.print("node: sandbox: {t}\n", .{err});
+            return sendError(a, fd, 500, sandbox.failed_message);
+        };
+        return send(fd, 200, "application/json", try std.json.Stringify.valueAlloc(a, .{ .output = out }, .{}), "");
     }
     if (std.mem.eql(u8, head.path, "/v1/chat/completions"))
     {
-        return chat(a, fd, body);
+        return passOn(a, fd, "POST", "/v1/chat/completions", body);
     }
-    return sendError(a, fd, 404, "Not found.");
+    return sendError(a, fd, 404, "Only the operator can do that.");
 }
 
-fn viewJson(a: std.mem.Allocator) ![]const u8
+fn stateJson(a: std.mem.Allocator) ![]const u8
 {
+    const op = operatorReady();
     mutex.acquire();
     defer mutex.release();
     var out: std.ArrayList(u8) = .empty;
-    try out.appendSlice(a, "{\"name\":");
-    try proc.jsonString(a, &out, name);
-    const age: f64 = if (cluster_ns == 0) -1 else @as(f64, @floatFromInt(proc.monoNs() - cluster_ns)) / 1e9;
-    try out.print(a, ",\"linked\":{},\"age_s\":{d:.1},\"chat\":{},\"operator_port\":{d},\"cluster\":", .{ linked, age, api_port != 0, operator_port });
+    const node = .{ .name = me.name, .linked = linked, .chat = api_port != 0 and api_open, .operator_host = api_host, .operator_port = op, .info = me };
+    try out.print(a, "{{\"node\":{s},\"cluster\":", .{try std.json.Stringify.valueAlloc(a, node, .{})});
     try out.appendSlice(a, cluster orelse "null");
     try out.append(a, '}');
     return out.items;
 }
 
-/// Passes a chat request on to the operator's API and streams its answer back.
-fn chat(a: std.mem.Allocator, fd: sock.Fd, body: []const u8) !void
+/// Passes a request on to the operator's API and streams its answer back.
+fn passOn(a: std.mem.Allocator, fd: sock.Fd, method: []const u8, path: []const u8, body: []const u8) !void
 {
     mutex.acquire();
     const host = api_host;
@@ -240,11 +321,11 @@ fn chat(a: std.mem.Allocator, fd: sock.Fd, body: []const u8) !void
         return sendError(a, fd, 503, "This node has not heard from the operator yet.");
     }
     const up = tcp.connect(host, p, 1) catch {
-        return sendError(a, fd, 502, "The operator's API did not answer; it may listen only on its own machine (turn on Open to the network in its Settings).");
+        return sendError(a, fd, 502, "The operator's API did not answer; it may listen only on its own machine (turn on \"Let other machines open this page\" in its Settings).");
     };
     defer tcp.closeSocket(up);
     var req: std.ArrayList(u8) = .empty;
-    try req.print(a, "POST /v1/chat/completions HTTP/1.1\r\nHost: {s}:{d}\r\nContent-Type: application/json\r\nContent-Length: {d}\r\nConnection: close\r\n", .{ host, p, body.len });
+    try req.print(a, "{s} {s} HTTP/1.1\r\nHost: {s}:{d}\r\nContent-Type: application/json\r\nContent-Length: {d}\r\nConnection: close\r\n", .{ method, path, host, p, body.len });
     if (key) |k|
     {
         try req.print(a, "Authorization: Bearer {s}\r\n", .{k});
@@ -276,9 +357,9 @@ fn send(fd: sock.Fd, status: u16, content_type: []const u8, body: []const u8, ex
 fn sendError(a: std.mem.Allocator, fd: sock.Fd, status: u16, message: []const u8) !void
 {
     var out: std.ArrayList(u8) = .empty;
-    try out.appendSlice(a, "{\"error\":");
+    try out.appendSlice(a, "{\"error\":{\"message\":");
     try proc.jsonString(a, &out, message);
-    try out.append(a, '}');
+    try out.appendSlice(a, "}}");
     return send(fd, status, "application/json", out.items, "");
 }
 

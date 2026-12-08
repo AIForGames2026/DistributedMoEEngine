@@ -1079,12 +1079,31 @@ fn nodeStatus() void
             }
         }
     }
-    setStatus("{s}", .{status});
+    setStatus("{s}{s}", .{ if (nodeIsOperator()) "operator and " else "", status });
 }
 
-/// The node agent's read-only page: the cluster, this node's transfers and logs, and chat.
-fn openNodeView() void
+/// The operator page's port when a handoff made this node the operator; its files are in the operator folder.
+fn handedOperator(a: std.mem.Allocator) ?u16
 {
+    const s = settings_file.load(a, beside("operator\\settings.json")) orelse return null;
+    return if (std.mem.eql(u8, s.role, "dashboard")) s.dashboard.port else null;
+}
+
+/// Whether this PC is a node that a handoff made the operator.
+fn nodeIsOperator() bool
+{
+    var arena: std.heap.ArenaAllocator = .init(app.gpa);
+    defer arena.deinit();
+    return app.mode == .node and handedOperator(arena.allocator()) != null;
+}
+
+/// The operator's page if this node became the operator, or else this node's own.
+fn openNodePage() void
+{
+    if (nodeIsOperator() and openDashboard(false))
+    {
+        return;
+    }
     if (app.view_port == 0)
     {
         return notify("TFSwarm node", app.status, false);
@@ -1107,11 +1126,13 @@ fn openDashboard(settings_view: bool) bool
     var arena: std.heap.ArenaAllocator = .init(app.gpa);
     defer arena.deinit();
     const a = arena.allocator();
-    const raw = proc.readSmall(a, beside("dashboard.token")) orelse return false;
+    const handed = if (app.mode == .node) handedOperator(a) else null;
+    const port = handed orelse app.port;
+    const raw = proc.readSmall(a, beside(if (handed != null) "operator\\dashboard.token" else "dashboard.token")) orelse return false;
     const token = std.mem.trim(u8, raw, " \t\r\n");
-    const fd = tcp.connect("127.0.0.1", app.port, 1) catch return false;
+    const fd = tcp.connect("127.0.0.1", port, 1) catch return false;
     defer tcp.closeSocket(fd);
-    const req = std.fmt.allocPrint(a, "POST /api/login-link HTTP/1.1\r\nHost: 127.0.0.1:{d}\r\nAuthorization: Bearer {s}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n", .{ app.port, token }) catch return false;
+    const req = std.fmt.allocPrint(a, "POST /api/login-link HTTP/1.1\r\nHost: 127.0.0.1:{d}\r\nAuthorization: Bearer {s}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n", .{ port, token }) catch return false;
     if (win32.send(fd, req.ptr, @intCast(req.len), 0) != req.len)
     {
         return false;
@@ -1131,7 +1152,7 @@ fn openDashboard(settings_view: bool) bool
     const at = std.mem.indexOf(u8, resp.items, key) orelse return false;
     const rest = resp.items[at + key.len ..];
     const end = std.mem.indexOfScalar(u8, rest, '"') orelse return false;
-    const url = std.fmt.allocPrint(a, "http://127.0.0.1:{d}{s}{s}", .{ app.port, rest[0..end], if (settings_view) "/settings" else "" }) catch return false;
+    const url = std.fmt.allocPrint(a, "http://127.0.0.1:{d}{s}{s}", .{ port, rest[0..end], if (settings_view) "/settings" else "" }) catch return false;
     openUrl(url);
     return true;
 }
@@ -1141,7 +1162,7 @@ fn copyToken() void
     var arena: std.heap.ArenaAllocator = .init(app.gpa);
     defer arena.deinit();
     const a = arena.allocator();
-    const raw = proc.readSmall(a, beside("dashboard.token")) orelse {
+    const raw = proc.readSmall(a, beside(if (nodeIsOperator()) "operator\\dashboard.token" else "dashboard.token")) orelse {
         return notify("No admin token yet", "The dashboard makes it the first time it starts.", true);
     };
     const w = std.unicode.utf8ToUtf16LeAllocZ(a, std.mem.trim(u8, raw, " \t\r\n")) catch return;
@@ -1188,7 +1209,7 @@ fn primary() void
                 openUrl(u);
             }
         },
-        .node => openNodeView(),
+        .node => openNodePage(),
         .stopped => showMenu(),
     }
 }
@@ -1217,12 +1238,21 @@ fn showMenu() void
         },
         .node =>
         {
-            if (app.view_port != 0)
+            const operator = nodeIsOperator();
+            if (operator)
             {
-                item(menu, .node_view, "Open this node's view");
+                item(menu, .node_view, "Open the dashboard");
+                item(menu, .copy_token, "Copy the admin token");
+                item(menu, .settings, "Settings");
+                _ = AppendMenuW(menu, MF_SEPARATOR, 0, null);
                 _ = SetMenuDefaultItem(menu, @intFromEnum(Cmd.node_view), 0);
             }
-            item(menu, .setup, "Settings (run setup again)");
+            else if (app.view_port != 0)
+            {
+                item(menu, .node_view, "Open this node's page");
+                _ = SetMenuDefaultItem(menu, @intFromEnum(Cmd.node_view), 0);
+            }
+            item(menu, .setup, if (operator) "Run setup again" else "Settings (run setup again)");
             item(menu, .logs, "Open the logs folder");
             item(menu, .restart, if (app.attached) "Restart the unattended node agent" else "Restart the node agent");
         },
@@ -1303,7 +1333,7 @@ fn runCommand(cmd: Cmd) void
             }
         },
         .logs => openUrl(app.folder),
-        .node_view => openNodeView(),
+        .node_view => openNodePage(),
         .restart, .start =>
         {
             if (app.attached and ws.installed(app.service_name))

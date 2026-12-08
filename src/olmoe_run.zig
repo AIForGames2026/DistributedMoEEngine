@@ -114,7 +114,7 @@ const gpu =if (build_options.gpu) @import("gpu.zig") else struct {
     {
         return false;
     }
-    fn mapHost(_: []u8) !usize
+    fn mapHost(_: []u8, _: usize) !usize
     {
         return 0;
     }
@@ -316,7 +316,7 @@ pub fn main(init: std.process.Init) !void {
         defer lay.deinit(gpa);
         var l = try Loaded.init(gpa, opts.model, lay.vram, lay.ram, true);
         defer l.deinit(gpa);
-        try mapTiers(&l, opts, "local");
+        try mapTiers(gpa, &l, opts, lay, "local");
         heap_label = "local";
         var experts: Experts = .{ .local = &l.local, .max_tokens = opts.max_step, .cpu_copies = l.released == 0 };
         try experts.alloc(gpa);
@@ -743,20 +743,15 @@ fn rankLayout(gpa: std.mem.Allocator, opts: Options, rank: u8, local: bool) !Ran
 /// and the VRAM tier copied to a discrete GPU (or used in place on GB10), the RAM tier
 /// read in place across the bus. With a placement, VRAM-tier experts the GPU reads
 /// from device memory give their host copies back.
-fn mapTiers(l: *Loaded, opts: Options, name: []const u8) !void
+fn mapTiers(gpa: std.mem.Allocator, l: *Loaded, opts: Options, lay: RankLayout, name: []const u8) !void
 {
     if (!opts.gpu)
     {
-        return;
+        return l.loadRam(gpa, opts.model, lay.ram);
     }
     if (l.weightRegion().len > 0)
     {
         try gpu.map(l.weightRegion());
-    }
-    if (l.ramRegion().len > 0)
-    {
-        const mapped = try gpu.mapHost(l.ramRegion());
-        std.debug.print("{s}: {d:.2} GB of RAM-tier experts read by the GPU in place\n", .{ name, @as(f64, @floatFromInt(mapped)) / 1e9 });
     }
     if (opts.placement != null and opts.minutes == 0 and gpu.copiesToDevice())
     {
@@ -765,6 +760,15 @@ fn mapTiers(l: *Loaded, opts: Options, name: []const u8) !void
         {
             std.debug.print("{s}: {d:.2} GB of host copies of VRAM-tier experts given back\n", .{ name, @as(f64, @floatFromInt(l.released)) / 1e9 });
         }
+    }
+    // Only now, so both tiers are never in host memory at once.
+    try l.loadRam(gpa, opts.model, lay.ram);
+    if (l.ramRegion().len > 0)
+    {
+        // The expert cache is pinned next, and the kernels' own buffers after it.
+        const cache = if (lay.streams()) try CacheBox.regionBytes(l.state.model, opts) else 0;
+        const mapped = try gpu.mapHost(l.ramRegion(), cache + (512 << 20));
+        std.debug.print("{s}: {d:.2} GB of RAM-tier experts read by the GPU in place\n", .{ name, @as(f64, @floatFromInt(mapped)) / 1e9 });
     }
 }
 
@@ -786,8 +790,8 @@ const Loaded = struct {
     /// Bytes of host copies given back after a copy to a discrete GPU.
     released: u64 = 0,
 
-    /// Reads the `held` experts with rank 0's other weights (if `base`), and the `ram` ones
-    /// into their own region; the rest are left to an expert cache.
+    /// Reads the `held` experts with rank 0's other weights (if `base`). `loadRam` reads the
+    /// `ram` ones, and the rest are left to an expert cache.
     fn init(gpa: std.mem.Allocator, path: [:0]const u8, held: []const bool, ram: []const bool, base: bool) !Loaded {
         const file = try mf.File.open(path);
         errdefer file.close();
@@ -869,7 +873,6 @@ const Loaded = struct {
         const t0 = mf.nowNs();
         mf.load_total = plan.region_bytes + ram_bytes;
         _ = try mf.readPlan(path, file, plan, region);
-        const t1 = mf.nowNs();
 
         const sum_path = try std.fmt.allocPrint(gpa, "{s}.tfsum", .{path});
         defer gpa.free(sum_path);
@@ -883,40 +886,50 @@ const Loaded = struct {
             try idx.verify(plan, region, selected.items);
         }
 
-        var ram_arena: ?Arena = null;
-        errdefer if (ram_arena) |*ra| ra.deinit();
-        if (ram_plan != null)
-        {
-            ram_arena = try Arena.init(@intCast(ram_bytes));
-            const ram_region = ram_arena.?.buf[0..@intCast(ram_bytes)];
-            _ = try mf.readPlan(path, file, ram_plan.?, ram_region);
-            if (verify_on_load)
-            {
-                try idx.verify(ram_plan.?, ram_region, selected_ram.items);
-            }
-        }
         const t2 = mf.nowNs();
 
         const keys = m.present(cfg.layers);
         const held_n = upParts(selected.items);
-        const ram_n = upParts(selected_ram.items);
-        std.debug.print("load: {s}{d} of {d} experts held", .{ if (base) "non-expert weights and " else "", held_n + ram_n, keys });
-        if (ram_n > 0)
-        {
-            std.debug.print(" ({d} in the RAM tier)", .{ram_n});
-        }
-        std.debug.print(", {d:.2} GB in {d:.2} s, {s}\n", .{ @as(f64, @floatFromInt(plan.region_bytes + ram_bytes)) / 1e9, @as(f64, @floatFromInt(t1 - t0 + t2 - t1)) / 1e9, if (verify_on_load) "expert CRC32C OK" else "CRC32C skipped (trusted node)" });
+        std.debug.print("load: {s}{d} of {d} experts held", .{ if (base) "non-expert weights and " else "", held_n, keys });
+        std.debug.print(", {d:.2} GB in {d:.2} s, {s}\n", .{ @as(f64, @floatFromInt(plan.region_bytes)) / 1e9, @as(f64, @floatFromInt(t2 - t0)) / 1e9, if (verify_on_load) "expert CRC32C OK" else "CRC32C skipped (trusted node)" });
 
         var heap: std.heap.ArenaAllocator = .init(gpa);
         errdefer heap.deinit();
         var weights: ?olmoe.Weights = if (base) try olmoe.Weights.init(gpa, h, cfg, plan, region) else null;
         errdefer if (weights) |*w| w.deinit();
-        var local = try olmoe.LocalExperts.init(heap.allocator(), cfg, m, held, plan, region);
-        if (ram_plan) |p|
+        const local = try olmoe.LocalExperts.init(heap.allocator(), cfg, m, held, plan, region);
+        return .{ .file = file, .state = state, .cfg = cfg, .plan = plan, .arena = arena, .weights = weights, .local = local, .heap = heap, .ram_plan = ram_plan };
+    }
+
+    /// Reads the `ram` experts given to `init` into their own region.
+    fn loadRam(self: *Loaded, gpa: std.mem.Allocator, path: [:0]const u8, ram: []const bool) !void {
+        const plan = self.ram_plan orelse return;
+        const m = self.state.model;
+        const t0 = mf.nowNs();
+        self.ram_arena = try Arena.init(@intCast(plan.region_bytes));
+        const region = self.ram_arena.?.buf[0..@intCast(plan.region_bytes)];
+        _ = try mf.readPlan(path, self.file, plan, region);
+        if (verify_on_load)
         {
-            local.add(m, ram, p, ram_arena.?.buf[0..@intCast(ram_bytes)]);
+            var selected: std.ArrayList(loader.ExpertWeight) = .empty;
+            defer selected.deinit(gpa);
+            for (m.weights) |w|
+            {
+                if (w.parts[0].len > 0 and w.layer < self.cfg.layers and olmoe.ownsKey(ram, self.cfg, w.layer, w.expert))
+                {
+                    try selected.append(gpa, w);
+                }
+            }
+            const sum_path = try std.fmt.allocPrint(gpa, "{s}.tfsum", .{path});
+            defer gpa.free(sum_path);
+            const sum_text = try mf.readWhole(gpa, sum_path);
+            defer gpa.free(sum_text);
+            var idx = try loader.Index.parse(gpa, sum_text);
+            defer idx.deinit(gpa);
+            try idx.verify(plan, region, selected.items);
         }
-        return .{ .file = file, .state = state, .cfg = cfg, .plan = plan, .arena = arena, .weights = weights, .local = local, .heap = heap, .ram_plan = ram_plan, .ram_arena = ram_arena };
+        self.local.add(m, ram, plan, region);
+        std.debug.print("load: {d:.2} GB of RAM-tier experts in {d:.2} s\n", .{ @as(f64, @floatFromInt(plan.region_bytes)) / 1e9, @as(f64, @floatFromInt(mf.nowNs() - t0)) / 1e9 });
     }
 
     /// How many experts `weights` hold: one up part each, as ungated experts have no gate (TASK-50).
@@ -937,7 +950,8 @@ const Loaded = struct {
     /// The RAM tier's experts, or nothing.
     fn ramRegion(self: *Loaded) []u8 {
         const p = self.ram_plan orelse return &.{};
-        return self.ram_arena.?.buf[0..@intCast(p.region_bytes)];
+        const arena = self.ram_arena orelse return &.{};
+        return arena.buf[0..@intCast(p.region_bytes)];
     }
 
     /// Gives back the host pages of held experts whose weights the GPU now reads from device memory.
@@ -1121,16 +1135,22 @@ const CacheBox = struct {
     heap: std.heap.ArenaAllocator,
     cache: *ExpertCache,
 
+    fn regionBytes(m: loader.Model, opts: Options) !usize
+    {
+        const slots = if (opts.cache > 0) opts.cache else default_cache_slots;
+        return try ExpertCache.slotBytes(m, mf.DirectSource.pad, mf.alignment) * slots;
+    }
+
     fn open(gpa: std.mem.Allocator, opts: Options, l: *Loaded, owned: []const bool, name: []const u8) !*CacheBox
     {
         const self = try gpa.create(CacheBox);
         errdefer gpa.destroy(self);
         const m = l.state.model;
-        const slot_bytes = try ExpertCache.slotBytes(m, mf.DirectSource.pad, mf.alignment);
+        const bytes = try regionBytes(m, opts);
         const slots = if (opts.cache > 0) opts.cache else default_cache_slots;
-        self.arena = try Arena.init(slot_bytes * slots);
+        self.arena = try Arena.init(bytes);
         errdefer self.arena.deinit();
-        const region = self.arena.buf[0 .. slot_bytes * slots];
+        const region = self.arena.buf[0..bytes];
         self.readers = try gpa.alloc(mf.DirectSource, opts.loaders);
         errdefer gpa.free(self.readers);
         self.sources = try gpa.alloc(CacheSource, opts.loaders);
@@ -1235,7 +1255,7 @@ fn runRank(gpa: std.mem.Allocator, opts: Options, eps: []const *transport.Endpoi
     defer l.deinit(gpa);
     // With an expert cache, an expert rank may load nothing at startup.
     const label = if (rank != 0) "expert" else name;
-    try mapTiers(&l, opts, label);
+    try mapTiers(gpa, &l, opts, lay, label);
     const weights_hash = if (opts.minutes > 0) std.hash.Wyhash.hash(0, l.weightRegion()) else 0;
     var experts: Experts = .{ .local = &l.local, .max_tokens = opts.max_step, .cpu_copies = l.released == 0 };
     try experts.alloc(gpa);

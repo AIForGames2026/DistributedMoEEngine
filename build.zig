@@ -270,9 +270,6 @@ fn addIo(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.builtin.
     // The chat page's code sandbox (TASK-75): Python, and the interpreter that runs it.
     olmoe_mod.addAnonymousImport("python.pack", .{ .root_source_file = b.path("csrc/python/python.pack") });
     olmoe_mod.addCSourceFiles(.{ .files = &wasm3_sources, .flags = &wasm3_flags });
-    // A node's own read-only view of the cluster.
-    olmoe_mod.addAnonymousImport("node.html", .{ .root_source_file = b.path("web/node.html") });
-    olmoe_mod.addAnonymousImport("node.js", .{ .root_source_file = b.path("web/node.js") });
     // The first-run setup page (TASK-44).
     olmoe_mod.addAnonymousImport("setup.html", .{ .root_source_file = b.path("web/setup.html") });
     olmoe_mod.addAnonymousImport("setup.js", .{ .root_source_file = b.path("web/setup.js") });

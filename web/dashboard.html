@@ -53,21 +53,22 @@
 
 <div id="shell" hidden>
   <header id="side">
-    <div class="brand"><svg class="icon" aria-hidden="true"><use href="#i-brand"/></svg><span>TFSwarm</span></div>
+    <div class="brand"><svg class="icon" aria-hidden="true"><use href="#i-brand"/></svg><span>TFSwarm</span><span class="badge nodeonly">Node</span></div>
     <nav id="tabs" aria-label="Pages">
       <a class="navitem" href="#chat" title="Chat"><svg class="icon" aria-hidden="true"><use href="#i-chat"/></svg><span class="text">Chat</span></a>
       <a class="navitem" href="#" title="Run"><svg class="icon" aria-hidden="true"><use href="#i-run"/></svg><span class="text">Run</span></a>
       <a class="navitem" href="#models" title="My Models"><svg class="icon" aria-hidden="true"><use href="#i-models"/></svg><span class="text">My Models</span></a>
-      <a class="navitem" href="#search" title="Model Search"><svg class="icon" aria-hidden="true"><use href="#i-search"/></svg><span class="text">Model Search</span></a>
+      <a class="navitem op" href="#search" title="Model Search"><svg class="icon" aria-hidden="true"><use href="#i-search"/></svg><span class="text">Model Search</span></a>
       <a class="navitem" href="#nodes" title="Nodes"><svg class="icon" aria-hidden="true"><use href="#i-nodes"/></svg><span class="text">Nodes</span><span class="count" id="waiting" title="Waiting for approval"></span></a>
-      <a class="navitem" href="#live" title="Live View"><svg class="icon" aria-hidden="true"><use href="#i-live"/></svg><span class="text">Live View</span></a>
+      <a class="navitem op" href="#live" title="Live View"><svg class="icon" aria-hidden="true"><use href="#i-live"/></svg><span class="text">Live View</span></a>
       <a class="navitem" href="#logs" title="Logs"><svg class="icon" aria-hidden="true"><use href="#i-logs"/></svg><span class="text">Logs</span></a>
       <a class="navitem" href="#settings" title="Settings"><svg class="icon" aria-hidden="true"><use href="#i-settings"/></svg><span class="text">Settings</span></a>
     </nav>
     <div class="grow"></div>
+    <div id="nodelink" class="nodeonly small"><span class="dot" id="nodelinkdot"></span><span id="nodelinktext"></span></div>
     <a id="status" href="#"><span class="row"><span class="dot" id="statusdot"></span><span id="statusstate"></span></span><span id="statusmsg"></span><progress id="statusload" class="loadbar" max="100" aria-label="Loading the model" hidden></progress></a>
-    <button id="dlbtn" class="navitem" type="button" popovertarget="dlpanel" title="Downloads"><svg class="icon" aria-hidden="true"><use href="#i-down"/></svg><span class="text">Downloads</span><span class="count" id="dlcount"></span></button>
-    <button id="logout" class="navitem" type="button" title="Sign out"><svg class="icon" aria-hidden="true"><use href="#i-out"/></svg><span class="text">Sign out</span></button>
+    <button id="dlbtn" class="navitem op" type="button" popovertarget="dlpanel" title="Downloads"><svg class="icon" aria-hidden="true"><use href="#i-down"/></svg><span class="text">Downloads</span><span class="count" id="dlcount"></span></button>
+    <button id="logout" class="navitem op" type="button" title="Sign out"><svg class="icon" aria-hidden="true"><use href="#i-out"/></svg><span class="text">Sign out</span></button>
   </header>
 
   <main id="views">
@@ -79,24 +80,30 @@
           <span class="dot" id="rundot"></span>
           <div class="what"><h2 id="runtitle"></h2><div id="runmsg" class="muted"></div><progress id="runload" class="loadbar" max="100" aria-label="Loading the model" hidden></progress></div>
           <a class="button" id="openchat" href="#chat" hidden>Chat</a>
-          <a class="button" id="openlive" href="#live" hidden>Live view</a>
-          <button class="danger" id="stop" type="button" hidden>Stop</button>
+          <a class="button op" id="openlive" href="#live" hidden>Live view</a>
+          <button class="danger op" id="stop" type="button" hidden>Stop</button>
+        </section>
+        <section class="card op" id="runrb" hidden>
+          <h2 id="runrbtitle"></h2>
+          <div id="runrbstage"></div>
+          <progress id="runrbbar" class="loadbar" max="100" aria-label="Rebalance progress" hidden></progress>
+          <div id="runrbmsg" class="muted"></div>
         </section>
         <div class="two">
-          <section class="card" id="nomodels" hidden>
+          <section class="card op" id="nomodels" hidden>
             <div class="empty">
               <p id="nomodelstext"></p>
               <div class="row"><a class="button" href="#search">Find a model</a><a class="button" href="#settings">Models folder</a></div>
             </div>
           </section>
-          <section class="card" id="loadcard">
+          <section class="card op" id="loadcard">
             <h2>Load a model</h2>
             <label class="field">Model
               <select id="model"></select>
             </label>
-            <div class="field" id="picksfield">Nodes
+            <div class="field" id="picksfield">Machines
               <div class="picks" id="picks"></div>
-              <span class="hint">This machine always takes part.</span>
+              <span class="hint">This machine always routes requests to the ticked machines. Untick it to run no experts on it.</span>
             </div>
             <div class="fields">
               <label class="field">Context (tokens)
@@ -122,7 +129,11 @@
                 <label class="check wide"><input id="reuse" type="checkbox" checked> Reuse prompt prefixes</label>
               </div>
             </details>
-            <div class="row"><button class="primary" id="load" type="button">Load</button><span id="loaderror" class="error" role="alert"></span></div>
+            <div class="message stack" id="sharenote" hidden>
+              <span id="sharenotetext" aria-live="polite"></span>
+              <div class="row"><button id="sharenotego" type="button">Rebalance</button><button id="sharenoteold" type="button">Use current machines</button></div>
+            </div>
+            <div class="row"><button class="primary" id="load" type="button">Load</button><button id="runrebalance" type="button" hidden>Rebalance</button><span id="loaderror" class="error" role="alert"></span></div>
           </section>
           <div class="stack">
             <section class="card">
@@ -134,7 +145,7 @@
           </div>
         </div>
         <details id="placedbox" hidden><summary>Expert placement</summary><section class="card scroll" id="placed"></section></details>
-        <details>
+        <details class="op">
           <summary>Router command and log</summary>
           <div class="stack"><pre class="mono" id="command" tabindex="0" aria-label="Router command"></pre><pre class="mono" id="routerlog" tabindex="0" aria-label="Router log"></pre></div>
         </details>
@@ -190,7 +201,7 @@
         <label class="field">Top K<input id="c-topk" type="number" min="0" max="100000" step="1"><span class="hint">0 considers every token.</span></label>
         <label class="field">Seed<input id="c-seed" type="number" min="0" max="9007199254740991" step="1" placeholder="Random"></label>
         <h3>Tools</h3>
-        <label class="field">Python<select id="c-code"><option value="">Off</option><option value="on">Let the model run it</option></select><span class="hint">Runs in a sandbox on the operator, without its files or network.</span></label>
+        <label class="field">Python<select id="c-code"><option value="">Let the model run it</option><option value="off">Off</option></select><span class="hint">Runs in a sandbox on the machine whose page this is, without its files or network.</span></label>
         <label class="field">Long files<select id="c-files"><option value="">Let the model search them</option><option value="whole">Send them whole</option></select></label>
         <h3>Output</h3>
         <label class="field">Longest reply (tokens)<input id="c-max" type="number" min="1" step="1" placeholder="Until the context is full"></label>
@@ -201,16 +212,19 @@
 
     <div id="modelsview" class="view" hidden>
       <div class="page">
-        <div class="top"><h1>My Models</h1><span class="grow"></span><button id="shareopen" type="button">Share by repository</button><a class="button" href="#search">Find models</a></div>
+        <div class="top"><h1>My Models</h1><span class="grow"></span><button id="shareopen" class="op" type="button">Share by repository</button><a class="button op" href="#search">Find models</a></div>
         <section class="card" id="sharecard" hidden>
-          <div class="row"><h2 id="sharetitle"></h2><span class="grow"></span><button id="shareverify" class="small" type="button">Check again</button></div>
+          <div class="row"><h2 id="sharetitle"></h2><span class="grow"></span><button id="shareverify" class="small op" type="button">Check again</button></div>
           <progress id="shareprogress" max="1" aria-label="Share progress" hidden></progress>
           <div id="sharemsg" class="muted"></div>
         </section>
         <section class="card" id="rbcard" hidden>
           <h2 id="rbtitle"></h2>
+          <div id="rbstage"></div>
+          <progress id="rbbar" class="loadbar" max="100" aria-label="Rebalance progress" hidden></progress>
           <div id="rbmsg" class="muted"></div>
         </section>
+        <section class="card nodeonly" id="mymodels"></section>
         <section class="card list" id="modellist"></section>
         <p class="muted small" id="modelsdir"></p>
       </div>
@@ -248,7 +262,7 @@
 
     <div id="nodesview" class="view" hidden>
       <div class="page">
-        <div class="top"><h1>Nodes</h1><span class="muted" id="nodecount"></span><span class="grow"></span><button id="updateall" type="button" hidden>Update all</button><button class="primary" id="addnode" type="button">Add a node</button><button class="ghost" id="nodesmore" type="button" aria-label="More"><svg class="icon" aria-hidden="true"><use href="#i-more"/></svg></button></div>
+        <div class="top"><h1>Nodes</h1><span class="muted" id="nodecount"></span><span class="grow"></span><button id="updateall" class="op" type="button" hidden>Update all</button><button class="primary op" id="addnode" type="button">Add a node</button><button class="ghost op" id="nodesmore" type="button" aria-label="More"><svg class="icon" aria-hidden="true"><use href="#i-more"/></svg></button></div>
         <div id="nodes"></div>
       </div>
     </div>
@@ -265,7 +279,7 @@
       <div class="page full">
         <div class="top">
           <h1>Logs</h1><span class="grow"></span><span id="logsnote" class="error"></span>
-          <select id="logsnode" aria-label="Machine"></select>
+          <select id="logsnode" class="op" aria-label="Machine"></select>
           <select id="logsfile" aria-label="File"></select>
           <label class="check"><input id="logsfollow" type="checkbox" checked> Follow</label>
           <button id="logsrefresh" type="button">Refresh</button>
@@ -275,7 +289,12 @@
     </div>
 
     <div id="settingsview" class="view" hidden>
-      <div class="page narrow">
+      <div class="page narrow nodeonly">
+        <div class="top"><h1>Settings</h1></div>
+        <section class="card"><h2>This machine</h2><dl id="nodesettings"></dl></section>
+        <p class="muted small">On Windows, change these with "Settings (run setup again)" in the tray icon's menu. Everything else is set on the operator.</p>
+      </div>
+      <div class="page narrow op">
         <div class="top"><h1>Settings</h1><span class="grow"></span><span class="muted mono" id="settingsfile"></span></div>
         <p class="message" id="unmanaged" hidden>This dashboard was started from the command line without <span class="mono">--settings</span>, so its options come from there and are shown read-only.</p>
         <section class="card settings">
@@ -370,6 +389,12 @@
   <div class="end"><button id="askno" type="button" autofocus>Cancel</button><button id="askyes" type="button" class="primary"></button></div>
 </dialog>
 
+<dialog id="filedlg" aria-labelledby="filetitle" aria-describedby="fileabout" closedby="any">
+  <div class="line"><h1 id="filetitle"></h1><button id="filecopy" class="small" type="button">Copy</button><button id="fileback" class="ghost" type="button" title="Previous file" aria-label="Previous file"><svg class="icon" aria-hidden="true"><use href="#i-left"/></svg></button><button id="filenext" class="ghost" type="button" title="Next file" aria-label="Next file"><svg class="icon" aria-hidden="true"><use href="#i-right"/></svg></button><button class="ghost" type="button" data-close autofocus title="Close" aria-label="Close"><svg class="icon" aria-hidden="true"><use href="#i-close"/></svg></button></div>
+  <p id="fileabout" class="muted small" aria-live="polite"></p>
+  <div id="filebody" tabindex="0" role="region" aria-labelledby="filetitle"></div>
+</dialog>
+
 <dialog id="renamedlg" aria-labelledby="renametitle">
   <h1 id="renametitle">Rename chat</h1>
   <form id="renameform" class="stack">
@@ -410,11 +435,12 @@
 
 <dialog id="rbdlg" aria-labelledby="rbdlgtitle">
   <h1 id="rbdlgtitle">Rebalance</h1>
+  <p id="rbwhy" hidden></p>
   <p class="muted" id="rbmodel"></p>
-  <div class="field">Nodes that hold it afterwards <div class="picks" id="rbpicks"></div></div>
+  <div class="field">Machines that hold its experts afterwards <div class="picks" id="rbpicks"></div><span class="hint">Unticked, this machine only routes.</span></div>
   <div id="rbplanmsg" class="message" aria-live="polite" hidden></div>
   <div id="rberror" class="error" role="alert"></div>
-  <div class="end"><button type="button" data-close>Cancel</button><button id="rbplan" type="button">Preview</button><button class="primary" id="rbgo" type="button">Rebalance</button></div>
+  <div class="end"><button type="button" data-close>Cancel</button><button id="rbold" type="button" hidden>Load on current machines</button><button id="rbplan" type="button">Preview</button><button class="primary" id="rbgo" type="button">Rebalance</button></div>
 </dialog>
 
 <script src="/dashboard.js"></script>

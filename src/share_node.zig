@@ -1216,7 +1216,7 @@ pub fn writeSharesJson(a: std.mem.Allocator, models: []const u8, out: *std.Array
         {
             continue;
         }
-        const text = proc.readSmall(a, try std.fmt.allocPrint(a, "{s}/{s}", .{ models, name })) orelse continue;
+        const text = proc.readUpTo(a, try std.fmt.allocPrint(a, "{s}/{s}", .{ models, name }), max_record) orelse continue;
         const r = share.Record.parse(a, text) catch continue;
         try out.appendSlice(a, if (first) "{\"model\":" else ",{\"model\":");
         first = false;
@@ -1226,10 +1226,13 @@ pub fn writeSharesJson(a: std.mem.Allocator, models: []const u8, out: *std.Array
     try out.append(a, ']');
 }
 
+/// A record has a line for each piece, and experts placed by use make many.
+const max_record = 64 << 20;
+
 /// The share record for `model` in `models`, if there is one.
 pub fn readRecord(a: std.mem.Allocator, models: []const u8, model: []const u8) ?share.Record
 {
-    const text = proc.readSmall(a, std.fmt.allocPrint(a, "{s}/{s}.share", .{ models, model }) catch return null) orelse return null;
+    const text = proc.readUpTo(a, std.fmt.allocPrint(a, "{s}/{s}.share", .{ models, model }) catch return null, max_record) orelse return null;
     return share.Record.parse(a, text) catch null;
 }
 

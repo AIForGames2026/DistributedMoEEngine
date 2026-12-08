@@ -129,6 +129,12 @@ function Find-ClDir
 function Enter-MsvcEnv([string]$ClDir)
 {
     $parts = $ClDir -split '\\VC\\Tools\\MSVC\\'
+    # Each load lengthens this window's PATH, and after a few vcvarsall.bat fails.
+    if ("$env:VCToolsInstallDir".TrimEnd([char]92) -eq ($ClDir -split '.bin.Hostx64.')[0] -and $env:VSCMD_ARG_TGT_ARCH -eq 'x64')
+    {
+        Write-Host "MSVC: toolset $env:VCToolsVersion, already loaded"
+        return
+    }
     $vcvars = Join-Path $parts[0] 'VC\Auxiliary\Build\vcvarsall.bat'
     $toolset = ((($parts[1] -split '\\')[0]) -split '\.')[0..1] -join '.'
     $lines = cmd /c "`"$vcvars`" x64 -vcvars_ver=$toolset >nul 2>&1 && set"

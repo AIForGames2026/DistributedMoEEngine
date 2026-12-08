@@ -413,6 +413,8 @@ pub const Room = struct {
     unified: bool = false,
     /// Whether streaming from storage is allowed at all.
     stream: bool = true,
+    /// Rank 0 only routes: it takes no experts, whatever its other fields say.
+    routes: bool = false,
 };
 
 pub const Model = struct {
@@ -456,6 +458,10 @@ pub fn tierCost(r: Room, t: Tier) f64
 /// Bytes `r` may give in tier `t`, for experts held in memory or streamed.
 fn tierRoom(r: Room, t: Tier) u64
 {
+    if (r.routes)
+    {
+        return 0;
+    }
     return switch (t)
     {
         .vram => if (r.gpu or r.unified) r.vram else 0,
@@ -567,7 +573,8 @@ fn planOnce(a: std.mem.Allocator, m: Model, rooms: []const Room, o: Options, res
         defer a.free(sizes);
         for (keys) |k|
         {
-            p.owner[k] = evenOwner(k % m.experts, sizes[k / m.experts], m.experts, rooms.len);
+            const first: u8 = @intFromBool(rooms[0].routes and rooms.len > 1);
+            p.owner[k] = first + evenOwner(k % m.experts, sizes[k / m.experts], m.experts, rooms.len - first);
         }
         break :blk p.owner;
     } else null;
@@ -963,6 +970,24 @@ test "the equal policies keep today's owners or share each tier equally" {
     try std.testing.expect(f.sameOwners(e));
     try std.testing.expectEqual(Tier.vram, f.tier[11]);
     try std.testing.expectEqual(Tier.ram, f.tier[3]);
+}
+
+test "a rank 0 that only routes is given no experts" {
+    const a = std.testing.allocator;
+    const bytes: [8]u64 = @splat(10);
+    const m: Model = .{ .layers = 2, .experts = 4, .bytes = &bytes };
+    var rooms: [3]Room = @splat(.{ .vram = 100, .ram = 100, .disk = std.math.maxInt(u64), .gpu = true });
+    rooms[0].routes = true;
+    for ([_]Policy{ .tiered, .equal, .equal_by_tier }) |policy|
+    {
+        var p = try plan(a, m, &rooms, .{ .policy = policy, .cache_slots = 1 });
+        defer p.deinit(a);
+        for (p.owner) |o|
+        {
+            try std.testing.expect(o > 0);
+        }
+    }
+    try std.testing.expectError(error.NoRoom, plan(a, m, rooms[0..1], .{ .cache_slots = 1 }));
 }
 
 test "the tiered plan shares streamed experts between ranks whose storage costs the same" {

@@ -40,7 +40,7 @@ Not tested: downloading a vision file through Model Search, and tool calls with 
 
 ## The sandbox
 
-Python 3.14 on wasm3, inside the operator. Adds about 4.5 MB to `tfswarm`.
+Python 3.14 on wasm3, inside the operator and, since TASK-82, each node. Adds about 4.5 MB to `tfswarm`.
 
 | Program | Windows desktop | `gx10-02` |
 |---|---|---|
@@ -58,7 +58,20 @@ What was tried, and what happened:
 | Recurses without end | RecursionError |
 | Loops without end | Stopped after 20 seconds, keeping what it printed |
 
-On `gx10-02`, `/proc` shows seccomp on for both of the process's threads. On Windows each step of the lockdown must succeed or nothing runs; the resulting rights were not inspected. No attempt was made to attack wasm3 itself.
+On `gx10-02`, `/proc` shows seccomp on for both of the process's threads. On Windows each step of the lockdown must succeed or nothing runs. No attempt was made to attack wasm3 itself.
+
+For TASK-82, native code put inside the locked-down Windows process, as if a program had got out of wasm3, tried:
+
+| Attempt | Result |
+|---|---|
+| Reads a file in the user's profile, on `D:` or on `E:` | Access denied |
+| Reads a file in `C:\Windows` or Public Documents | Works: Windows shows these to every app |
+| Writes to `C:\Users\Public` | Access denied |
+| Opens another process to read its memory | Refused |
+| Opens the registry's `Software` keys to read | Works |
+| Connects to `1.1.1.1` (TCP) | Access denied |
+| Connects to the node's own page on `127.0.0.1` | Timed out |
+| Sends a DNS query to `1.1.1.1` (UDP) | The send reports success, but no answer comes (one does outside the sandbox) |
 
 The bit-for-bit comparison below was run before the sandbox was added, which changes none of the model code.
 

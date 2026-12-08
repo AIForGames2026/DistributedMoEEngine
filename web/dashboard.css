@@ -78,6 +78,11 @@ details[open] > summary { margin-bottom: 12px; }
 #login form { display: flex; gap: 8px; }
 #login input { flex: 1; }
 
+body:not(.asnode) .nodeonly, body.asnode .op { display: none !important; }
+#nodelink { display: flex; align-items: baseline; gap: 8px; padding: 0 12px; color: var(--muted); }
+#nodesettings { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 8px 20px; margin: 0; }
+#nodesettings dt { color: var(--muted); }
+#nodesettings dd { margin: 0; overflow-wrap: anywhere; }
 #shell { display: grid; grid-template-columns: 220px minmax(0, 1fr); height: 100dvh; }
 #side { display: flex; flex-direction: column; gap: 2px; padding: 16px 12px; border-right: 1px solid var(--line); background: var(--panel); overflow: auto; }
 .brand { display: flex; align-items: center; gap: 10px; padding: 2px 10px 16px; font-size: 16px; font-weight: 650; }
@@ -327,7 +332,17 @@ button.chatpick:hover:not(:disabled) { background: none; }
 .filechip .icon { width: 14px; height: 14px; }
 .filechip button { padding: 0; }
 .filechip img { width: 32px; height: 32px; object-fit: cover; border-radius: 4px; }
-.files .shot { max-width: min(320px, 100%); max-height: 320px; width: auto; height: auto; border-radius: 8px; border: 1px solid var(--line); }
+.filechip .open { gap: 6px; font-size: inherit; color: inherit; white-space: normal; text-align: start; overflow-wrap: anywhere; }
+button.filechip { font-weight: 400; background: none; white-space: normal; text-align: start; }
+button.shot { padding: 0; border: 0; background: none; cursor: zoom-in; max-width: 100%; }
+.shot img { max-width: min(320px, 100%); max-height: 320px; width: auto; height: auto; border-radius: 8px; border: 1px solid var(--line); }
+#filedlg { width: min(960px, calc(100vw - 32px)); }
+#filedlg[open] { gap: 8px; overflow: hidden; }
+#filedlg .line { display: flex; align-items: center; gap: 6px; }
+#filetitle { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+#filebody { min-height: 0; overflow: auto; border-radius: 8px; overscroll-behavior: contain; }
+#filebody pre { max-height: none; overflow: visible; }
+#filebody img { display: block; max-width: 100%; height: auto; margin: 0 auto; }
 .steps { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .steps:empty { display: none; }
 .steps summary { overflow-wrap: anywhere; }
@@ -391,7 +406,8 @@ button.chatpick:hover:not(:disabled) { background: none; }
   #shell { grid-template-columns: 60px minmax(0, 1fr); }
   #side { padding: 14px 8px; align-items: center; }
   .brand { padding: 2px 0 14px; }
-  .brand span, .navitem .text, #status { display: none; }
+  .brand span, .navitem .text, #status, #nodelinktext { display: none; }
+  #nodelink { justify-content: center; }
   .navitem { width: 42px; justify-content: center; position: relative; }
   .navitem .count { position: absolute; top: 0; right: 0; min-width: 16px; padding: 0 4px; font-size: 10px; }
   .two { grid-template-columns: minmax(0, 1fr); }

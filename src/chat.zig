@@ -162,6 +162,8 @@ pub const Chat = struct {
     thinks: bool = false,
     /// The template mentions tools.
     tools: bool = false,
+    /// The template reads a turn's reasoning as `thinking` (gpt-oss), not `reasoning_content`.
+    thinking_field: bool = false,
 
     /// From the tokenizer's chat template and special tokens.
     pub fn init(gpa: std.mem.Allocator, tok: *const Tokenizer) !Chat {
@@ -213,6 +215,7 @@ pub const Chat = struct {
     fn useTemplate(self: *Chat, text: []const u8) !void {
         const a = self.arena.allocator();
         self.tools = std.mem.indexOf(u8, text, "tools") != null;
+        self.thinking_field = std.mem.indexOf(u8, text, "message.thinking") != null;
         var diag: jinja.Diag = .{};
         self.template = jinja.Template.parse(a, try a.dupe(u8, text), &diag) catch |err| switch (err) {
             error.OutOfMemory => return error.OutOfMemory,
@@ -267,6 +270,16 @@ pub const Chat = struct {
             if (m.reasoning) |r|
             {
                 try d.put(a, "reasoning_content", .{ .string = r });
+                if (self.thinking_field)
+                {
+                    // gpt-oss refuses a tool call with both, so what was said joins the reasoning.
+                    const both = m.tool_calls.len > 0 and m.parts.len == 0 and m.content.len > 0 and r.len > 0;
+                    try d.put(a, "thinking", .{ .string = if (both) try std.fmt.allocPrint(a, "{s}\n\n{s}", .{ r, m.content }) else r });
+                    if (both)
+                    {
+                        try d.put(a, "content", .{ .string = "" });
+                    }
+                }
             }
             v.* = .{ .dict = d };
         }
@@ -656,4 +669,22 @@ test "Chat renders a template with the special tokens and refuses one it cannot 
     defer bad.deinit();
     try std.testing.expect(!bad.usable() and std.mem.indexOf(u8, bad.refused, "include") != null);
     try std.testing.expect(promptOpensReasoning("<|im_start|>assistant\n<think>\n") and !promptOpensReasoning("<think>\n\n</think>\n\n"));
+}
+
+test "a template that reads thinking is given the reasoning behind a tool call" {
+    const gpa = std.testing.allocator;
+    var c = try Chat.fromTemplate(gpa, "{% for message in messages %}{% if message.tool_calls %}{% if message.content and message.thinking %}{{ raise_exception('both') }}{% endif %}<{{ message.thinking }}>call{% else %}[{{ message.content }}]{% endif %}{% endfor %}", &.{});
+    defer c.deinit();
+    var arena = std.heap.ArenaAllocator.init(gpa);
+    defer arena.deinit();
+    const calls = [_]ToolCall{.{ .id = "1", .name = "f", .arguments = .null }};
+    var out: std.ArrayList(u8) = .empty;
+    var diag: jinja.Diag = .{};
+    try c.render(arena.allocator(), &.{
+        .{ .role = .user, .content = "Hi" },
+        .{ .role = .assistant, .content = "", .reasoning = "r", .tool_calls = &calls },
+        .{ .role = .tool, .content = "1" },
+        .{ .role = .assistant, .content = "said", .reasoning = "r", .tool_calls = &calls },
+    }, .{}, &diag, &out);
+    try std.testing.expectEqualStrings("[Hi]<r>call[1]<r\n\nsaid>call", out.items);
 }

@@ -29,6 +29,9 @@ var running: std.atomic.Value(u32) = .init(0);
 var count: std.atomic.Value(u32) = .init(0);
 const max_running = 2;
 
+pub const busy_message = "Other programs are running in the sandbox. Try again in a moment.";
+pub const failed_message = "The sandbox could not be started.";
+
 /// Runs `request`, JSON as `Request`, and returns what the program printed.
 pub fn run(a: std.mem.Allocator, request: []const u8, engine: []const u8, dir: []const u8) ![]const u8
 {
@@ -44,7 +47,8 @@ pub fn run(a: std.mem.Allocator, request: []const u8, engine: []const u8, dir: [
     try plat.writeFile(ask, request);
     defer plat.deleteFile(ask);
     defer plat.deleteFile(log);
-    var child = try proc.Child.spawn(gpa, &.{ engine, "sandbox-run", ask }, log);
+    // On Windows the process can open no file, so it is given this one open.
+    var child = try (if (is_windows) proc.Child.spawnConfined(gpa, &.{ engine, "sandbox-run", "-" }, ask, log) else proc.Child.spawn(gpa, &.{ engine, "sandbox-run", ask }, log));
     defer child.deinit(gpa);
     const start = proc.monoNs();
     while (child.alive())
@@ -103,8 +107,11 @@ pub fn childMain(args: []const []const u8) !void
         std.debug.print("usage: tfswarm sandbox-run REQUEST_FILE\n", .{});
         std.process.exit(2);
     }
-    const raw = try mf.readWhole(gpa, args[0]);
-    plat.deleteFile(try gpa.dupeSentinel(u8, args[0], 0));
+    const raw = if (is_windows) try readInput() else try mf.readWhole(gpa, args[0]);
+    if (!is_windows)
+    {
+        plat.deleteFile(try gpa.dupeSentinel(u8, args[0], 0));
+    }
     const req = try std.json.parseFromSliceLeaky(Request, gpa, raw, .{ .ignore_unknown_fields = true });
     try vfs.setUp(req);
     const wasm = try unpack();
@@ -517,6 +524,8 @@ const Node = struct {
     /// Without a leading slash; empty for the top folder.
     path: []const u8,
     dir: bool,
+    /// Its inode number to the program.
+    number: u64,
     /// Python's own library, which it cannot change.
     fixed: bool = false,
     data: std.ArrayList(u8) = .empty,
@@ -531,6 +540,7 @@ const vfs = struct {
     /// Numbered from 3, where 3 is the top folder.
     var open: [64]?Handle = @splat(null);
     var used: usize = 0;
+    var next_number: u64 = 1;
 
     fn setUp(req: Request) !void
     {
@@ -554,7 +564,8 @@ const vfs = struct {
     fn create(path: []const u8, dir: bool) !*Node
     {
         const n = try arena.allocator().create(Node);
-        n.* = .{ .path = path, .dir = dir };
+        n.* = .{ .path = path, .dir = dir, .number = next_number };
+        next_number += 1;
         try nodes.append(arena.allocator(), n);
         return n;
     }
@@ -724,7 +735,7 @@ fn putStat(m: Memory, at: u64, n: ?*const Node) Fault!Errno
     s[24] = 1;
     if (n) |node|
     {
-        std.mem.writeInt(u64, s[8..16], @intFromPtr(node), .little);
+        std.mem.writeInt(u64, s[8..16], node.number, .little);
         s[16] = fileType(node);
         std.mem.writeInt(u64, s[32..40], node.data.items.len, .little);
     }
@@ -948,7 +959,7 @@ fn fdReaddir(m: Memory, args: Args) Fault!Errno
         const name = childName(h.node.path, n) orelse continue;
         var head: [24]u8 = @splat(0);
         std.mem.writeInt(u64, head[0..8], i + 1, .little);
-        std.mem.writeInt(u64, head[8..16], @intFromPtr(n), .little);
+        std.mem.writeInt(u64, head[8..16], n.number, .little);
         std.mem.writeInt(u32, head[16..20], @intCast(name.len), .little);
         head[20] = fileType(n);
         for ([_][]const u8{ &head, name }) |part|
@@ -1172,8 +1183,29 @@ const win = struct {
     extern "kernel32" fn SetProcessMitigationPolicy(policy: c_int, buf: *const anyopaque, len: usize) callconv(.winapi) i32;
     extern "advapi32" fn OpenProcessToken(process: HANDLE, access: u32, out: *?HANDLE) callconv(.winapi) i32;
     extern "advapi32" fn ConvertStringSidToSidW(s: [*:0]const u16, out: *?*anyopaque) callconv(.winapi) i32;
+    extern "advapi32" fn GetTokenInformation(token: HANDLE, class: c_int, out: *anyopaque, len: u32, need: *u32) callconv(.winapi) i32;
+    extern "kernel32" fn CloseHandle(h: HANDLE) callconv(.winapi) i32;
+    extern "kernel32" fn GetStdHandle(which: u32) callconv(.winapi) ?HANDLE;
+    extern "kernel32" fn ReadFile(h: HANDLE, buf: [*]u8, len: u32, got: *u32, overlapped: ?*anyopaque) callconv(.winapi) i32;
     extern "advapi32" fn SetTokenInformation(token: HANDLE, class: c_int, info: *const anyopaque, len: u32) callconv(.winapi) i32;
 };
+
+fn readInput() ![]const u8
+{
+    const in = win.GetStdHandle(0xFFFF_FFF6) orelse return error.NoInput;
+    var out: std.ArrayList(u8) = .empty;
+    while (true)
+    {
+        try out.ensureUnusedCapacity(gpa, 256 << 10);
+        const room = out.unusedCapacitySlice();
+        var got: u32 = 0;
+        if (win.ReadFile(in, room.ptr, @intCast(@min(room.len, 1 << 20)), &got, null) == 0 or got == 0)
+        {
+            return out.items;
+        }
+        out.items.len += got;
+    }
+}
 
 fn lockDownWindows() !void
 {
@@ -1203,6 +1235,14 @@ fn lockDownWindows() !void
     {
         return error.NoLockDown;
     }
+    // The app container it was started in is what keeps it from files and the network.
+    var contained: u32 = 0;
+    var len: u32 = 0;
+    if (win.GetTokenInformation(token.?, 29, &contained, 4, &len) == 0 or contained == 0)
+    {
+        return error.NoLockDown;
+    }
+    _ = win.CloseHandle(token.?);
 }
 
 test "a sandbox's output becomes valid text"

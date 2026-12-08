@@ -337,13 +337,25 @@ pub fn main(gpa: std.mem.Allocator, args: []const []const u8) !void
     std.debug.print("node: {s}, build {s}, engine {s}, models in {s}, dashboard {s}:{d}\n", .{ name, selfbuild.version, engine, opts.models, opts.host, opts.port });
     if (opts.view_port != 0)
     {
-        if (node_view.start(name, opts.log_dir, opts.view_port))
+        if (node_view.start(.{
+            .name = name,
+            .version = selfbuild.version,
+            .models = opts.models,
+            .log_dir = opts.log_dir,
+            .settings_file = opts.settings_path,
+            .peer_port = opts.peer_port,
+            .keep_vram_mb = opts.limits.keep_vram_mb,
+            .keep_ram_mb = opts.limits.keep_ram_mb,
+            .keep_disk_mb = opts.limits.keep_disk_mb,
+            .no_hdd = opts.limits.no_hdd,
+            .no_stream = opts.limits.no_stream,
+        }, engine, opts.view_port))
         {
-            std.debug.print("node: this node's view of the cluster is at http://127.0.0.1:{d}/\n", .{opts.view_port});
+            std.debug.print("node: this node's page is at http://127.0.0.1:{d}/\n", .{opts.view_port});
         }
         else
         {
-            std.debug.print("node: cannot serve this node's view on port {d}; it may be in use\n", .{opts.view_port});
+            std.debug.print("node: cannot serve this node's page on port {d}; it may be in use\n", .{opts.view_port});
         }
     }
     try indexer.start(opts.models);
@@ -461,7 +473,7 @@ fn superviseOperator(gpa: std.mem.Allocator, opts: Options, engine: []const u8) 
         {
             return;
         }
-        std.debug.print("node: the operator dashboard on this machine exited with {d}; starting it again\n", .{ch.exit orelse 0});
+        std.debug.print("node: the operator dashboard on this machine exited with {d}\n", .{ch.exit orelse 0});
         ch.deinit(gpa);
         op_child = null;
     }
@@ -470,6 +482,12 @@ fn superviseOperator(gpa: std.mem.Allocator, opts: Options, engine: []const u8) 
     const a = arena.allocator();
     const settings_path = std.fmt.allocPrint(a, "{s}{c}settings.json", .{ op_dir, std.fs.path.sep }) catch return;
     const s = @import("settings.zig").load(a, settings_path) orelse return;
+    // A dashboard that handed the operator role on leaves these saying node.
+    if (!std.mem.eql(u8, s.role, "dashboard"))
+    {
+        node_view.setOperator(0);
+        return;
+    }
     var argv: std.ArrayList([]const u8) = .empty;
     argv.appendSlice(a, &.{ engine, "dashboard", "--settings", settings_path, "--engine", engine }) catch return;
     const reload = std.fmt.allocPrint(a, "{s}{c}reload.json", .{ op_dir, std.fs.path.sep }) catch return;
@@ -795,6 +813,7 @@ fn session(gpa: std.mem.Allocator, opts: Options, name: []const u8, pass: ?[]con
                 // Kept for the rest of the run, since other threads may hold the old one.
                 dash_host = try gpa.dupe(u8, m.host);
                 dash_port = m.port;
+                node_view.setOperator(0);
                 std.debug.print("node: the operator moved to {s}:{d}; linking there\n", .{ dash_host, dash_port });
                 return error.Moved;
             },
@@ -1334,13 +1353,44 @@ fn commitThread(m: *move.Move) void
         m.say("the commit failed: {t}", .{err});
         return answer(std.fmt.allocPrint(a, "{{\"kind\":\"commit\",\"error\":\"{t}\"}}", .{err}) catch "{}");
     };
+    answerRecord(a, "commit", m.rec);
+}
+
+/// Answers that a share is in place, with its record when that fits a frame.
+fn answerRecord(a: std.mem.Allocator, kind: []const u8, rec: share.Record) void
+{
+    answer(recordJson(a, kind, rec) catch "{}");
+}
+
+fn recordJson(a: std.mem.Allocator, kind: []const u8, rec: share.Record) ![]const u8
+{
     var w: std.Io.Writer.Allocating = .init(a);
-    m.rec.write(&w.writer) catch {};
+    try rec.write(&w.writer);
     var o: std.ArrayList(u8) = .empty;
-    o.appendSlice(a, "{\"kind\":\"commit\",\"record\":") catch {};
-    proc.jsonString(a, &o, w.written()) catch {};
-    o.append(a, '}') catch {};
-    answer(o.items);
+    try o.print(a, "{{\"kind\":\"{s}\",\"record\":", .{kind});
+    try proc.jsonString(a, &o, w.written());
+    try o.append(a, '}');
+    if (o.items.len > auth.max_body)
+    {
+        return std.fmt.allocPrint(a, "{{\"kind\":\"{s}\"}}", .{kind});
+    }
+    return o.items;
+}
+
+test "a share's answer always fits a frame" {
+    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    var files = [_]share.FileEntry{.{ .name = "x.gguf", .bytes = 1 << 40, .hash = .{ .sha256 = @splat(0) } }};
+    const pieces = try a.alloc(share.Piece, 5000);
+    for (pieces, 0..) |*p, i|
+    {
+        p.* = .{ .file = 0, .offset = i * 1000, .len = 10, .sha256 = @splat(1) };
+    }
+    var rec: share.Record = .{ .model = "x.gguf", .repo = "a/b", .revision = "c", .rank = 1, .ranks = 2, .files = &files, .pieces = pieces, .state = .verified };
+    try std.testing.expectEqualStrings("{\"kind\":\"commit\"}", try recordJson(a, "commit", rec));
+    rec.pieces = pieces[0..10];
+    try std.testing.expect(std.mem.indexOf(u8, try recordJson(a, "commit", rec), "tfshare 1") != null);
 }
 
 fn runThread(comptime f: anytype, args: anytype) !void
@@ -1370,7 +1420,10 @@ fn answer(body: []const u8) void
     defer out_mutex.release();
     if (out_global) |o|
     {
-        o.send(.answer, body) catch {};
+        o.send(.answer, body) catch |err|
+        {
+            std.debug.print("node: an answer to the dashboard was not sent: {t}\n", .{err});
+        };
     }
 }
 
@@ -1430,20 +1483,14 @@ fn sealThread(j: *share_node.Job, asked_bytes: []u8) void
     {
         sendUnits(f);
     }
-    var w: std.Io.Writer.Allocating = .init(a);
-    j.rec.write(&w.writer) catch {};
-    var o: std.ArrayList(u8) = .empty;
-    o.appendSlice(a, "{\"kind\":\"seal\",\"record\":") catch {};
-    proc.jsonString(a, &o, w.written()) catch {};
-    o.append(a, '}') catch {};
-    answer(o.items);
+    answerRecord(a, "seal", j.rec);
 }
 
 /// The report's `tiers` and `limits` (TASK-56); the dashboard writes its own machine's the same way.
 pub fn writeTiers(a: std.mem.Allocator, out: *std.ArrayList(u8), models: []const u8, l: Limits) !void
 {
     const t = proc.tiers(a, models);
-    try out.print(a, ",\"tiers\":{{\"vram_total_mb\":{d},\"vram_free_mb\":{d},\"unified\":{},\"disk_free_mb\":{d},\"hdd\":{}}}", .{ t.vram_total_mb, t.vram_free_mb, t.unified, t.disk_free_mb, t.hdd });
+    try out.print(a, ",\"tiers\":{{\"vram_total_mb\":{d},\"vram_free_mb\":{d},\"unified\":{},\"commit_free_mb\":{d},\"disk_free_mb\":{d},\"hdd\":{}}}", .{ t.vram_total_mb, t.vram_free_mb, t.unified, t.commit_free_mb, t.disk_free_mb, t.hdd });
     try out.print(a, ",\"limits\":{{\"keep_vram_mb\":{d},\"keep_ram_mb\":{d},\"keep_disk_mb\":{d},\"no_hdd\":{},\"no_stream\":{}}}", .{ l.keep_vram_mb, l.keep_ram_mb, l.keep_disk_mb, l.no_hdd, l.no_stream });
 }
 

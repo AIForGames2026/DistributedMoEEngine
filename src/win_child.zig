@@ -66,6 +66,13 @@ const JOBOBJECT_EXTENDED_LIMIT_INFORMATION = extern struct {
 };
 
 extern "kernel32" fn CreateProcessW(app: ?[*:0]const u16, cmd: [*:0]u16, pattrs: ?*anyopaque, tattrs: ?*anyopaque, inherit: BOOL, flags: DWORD, env: ?*anyopaque, cwd: ?[*:0]const u16, startup: *STARTUPINFOEXW, info: *PROCESS_INFORMATION) callconv(.winapi) BOOL;
+extern "advapi32" fn CreateProcessAsUserW(token: HANDLE, app: ?[*:0]const u16, cmd: [*:0]u16, pattrs: ?*anyopaque, tattrs: ?*anyopaque, inherit: BOOL, flags: DWORD, env: ?*anyopaque, cwd: ?[*:0]const u16, startup: *STARTUPINFOEXW, info: *PROCESS_INFORMATION) callconv(.winapi) BOOL;
+extern "advapi32" fn OpenProcessToken(process: HANDLE, access: DWORD, out: *HANDLE) callconv(.winapi) BOOL;
+extern "advapi32" fn CreateRestrictedToken(token: HANDLE, flags: DWORD, disable_count: DWORD, disable: ?*const anyopaque, delete_count: DWORD, delete: ?*anyopaque, restrict_count: DWORD, restrict: ?*const anyopaque, out: *HANDLE) callconv(.winapi) BOOL;
+extern "advapi32" fn ConvertStringSidToSidW(s: [*:0]const u16, out: *?*anyopaque) callconv(.winapi) BOOL;
+extern "ntdll" fn NtCreateLowBoxToken(out: *HANDLE, token: HANDLE, access: DWORD, attrs: *const OBJECT_ATTRIBUTES, sid: *anyopaque, capability_count: DWORD, capabilities: ?*anyopaque, handle_count: DWORD, handles: ?*anyopaque) callconv(.winapi) i32;
+extern "kernel32" fn GetCurrentProcess() callconv(.winapi) HANDLE;
+extern "kernel32" fn LocalFree(p: ?*anyopaque) callconv(.winapi) ?*anyopaque;
 extern "kernel32" fn InitializeProcThreadAttributeList(list: ?*anyopaque, count: DWORD, flags: DWORD, size: *usize) callconv(.winapi) BOOL;
 extern "kernel32" fn UpdateProcThreadAttribute(list: *anyopaque, flags: DWORD, attribute: usize, value: *const anyopaque, size: usize, prev: ?*anyopaque, ret: ?*usize) callconv(.winapi) BOOL;
 extern "kernel32" fn DeleteProcThreadAttributeList(list: *anyopaque) callconv(.winapi) void;
@@ -89,6 +96,42 @@ const JobObjectExtendedLimitInformation: c_int = 9;
 const STILL_ACTIVE: DWORD = 259;
 const FILE_SHARE_WRITE: DWORD = 0x2;
 
+const DISABLE_MAX_PRIVILEGE: DWORD = 0x1;
+const TOKEN_ALL_ACCESS: DWORD = 0xF01FF;
+const OBJECT_ATTRIBUTES = extern struct { length: u32 = @sizeOf(OBJECT_ATTRIBUTES), root: ?HANDLE = null, name: ?*anyopaque = null, attributes: u32 = 0, security: ?*anyopaque = null, quality: ?*anyopaque = null };
+
+/// A token for a process in an app container of its own, with no capabilities: it has no network, and
+/// of files only those Windows shows to every app. CreateProcess's own way leaves a profile behind.
+fn containedToken() !HANDLE
+{
+    var own: HANDLE = undefined;
+    if (OpenProcessToken(GetCurrentProcess(), TOKEN_ALL_ACCESS, &own) == 0)
+    {
+        return error.NoToken;
+    }
+    defer _ = win32.CloseHandle(own);
+    var plain: HANDLE = undefined;
+    if (CreateRestrictedToken(own, DISABLE_MAX_PRIVILEGE, 0, null, 0, null, 0, null, &plain) == 0)
+    {
+        return error.NoToken;
+    }
+    defer _ = win32.CloseHandle(plain);
+    // Any name in the app containers' range will do; this one is random.
+    var sid: ?*anyopaque = null;
+    if (ConvertStringSidToSidW(std.unicode.utf8ToUtf16LeStringLiteral("S-1-15-2-3251537155-1984446955-2931258699-841473695-1938553385-924012148-2839372144"), &sid) == 0)
+    {
+        return error.NoToken;
+    }
+    defer _ = LocalFree(sid);
+    const attrs: OBJECT_ATTRIBUTES = .{};
+    var out: HANDLE = undefined;
+    if (NtCreateLowBoxToken(&out, plain, TOKEN_ALL_ACCESS, &attrs, sid.?, 0, null, 0, null) != 0)
+    {
+        return error.NoToken;
+    }
+    return out;
+}
+
 pub const Child = struct {
     pid: i32,
     log_path: []u8,
@@ -100,6 +143,17 @@ pub const Child = struct {
 
     /// Starts `argv` with output going to `log_path`. It ends if this process exits.
     pub fn spawn(gpa: std.mem.Allocator, argv: []const []const u8, log_path: []const u8) !Child
+    {
+        return start(gpa, argv, null, log_path);
+    }
+
+    /// The same, but in an app container, with the file `input` as its standard input.
+    pub fn spawnConfined(gpa: std.mem.Allocator, argv: []const []const u8, input: []const u8, log_path: []const u8) !Child
+    {
+        return start(gpa, argv, input, log_path);
+    }
+
+    fn start(gpa: std.mem.Allocator, argv: []const []const u8, input: ?[]const u8, log_path: []const u8) !Child
     {
         var arena: std.heap.ArenaAllocator = .init(gpa);
         defer arena.deinit();
@@ -114,7 +168,7 @@ pub const Child = struct {
             return error.LogUnwritable;
         }
         defer _ = win32.CloseHandle(log);
-        const nul_w = std.unicode.utf8ToUtf16LeStringLiteral("NUL");
+        const nul_w = try std.unicode.utf8ToUtf16LeAllocZ(a, input orelse "NUL");
         const nul = CreateFileW(nul_w, win32.GENERIC_READ, win32.FILE_SHARE_READ | FILE_SHARE_WRITE, &sa, win32.OPEN_EXISTING, 0, null);
         if (nul == win32.INVALID_HANDLE_VALUE)
         {
@@ -150,7 +204,15 @@ pub const Child = struct {
             return error.SystemResources;
         }
         var pi: PROCESS_INFORMATION = undefined;
-        if (CreateProcessW(null, cmd.ptr, null, null, 1, EXTENDED_STARTUPINFO_PRESENT | CREATE_SUSPENDED | CREATE_NO_WINDOW, null, null, &si, &pi) == 0)
+        // A confined process may not make a console, even a hidden one.
+        const flags = EXTENDED_STARTUPINFO_PRESENT | CREATE_SUSPENDED | (if (input != null) DETACHED_PROCESS else CREATE_NO_WINDOW);
+        const token: ?HANDLE = if (input != null) try containedToken() else null;
+        defer if (token) |t|
+        {
+            _ = win32.CloseHandle(t);
+        };
+        const made = if (token) |t| CreateProcessAsUserW(t, null, cmd.ptr, null, null, 1, flags, null, null, &si, &pi) else CreateProcessW(null, cmd.ptr, null, null, 1, flags, null, null, &si, &pi);
+        if (made == 0)
         {
             return error.SpawnFailed;
         }

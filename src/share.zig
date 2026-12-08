@@ -619,6 +619,7 @@ pub const UnitHash = struct { key: u32, sha256: [32]u8 };
 ///   revision COMMIT
 ///   folder 0|1
 ///   nodes NAME...          (rank 1 first)
+///   routes 1               (only if rank 0 was to hold no experts)
 ///   file NAME BYTES HASH BASE HEADER PATH   (BASE is - for a small file)
 ///   unit KEY SHA256
 pub const Map = struct {
@@ -630,6 +631,8 @@ pub const Map = struct {
     files: []MapFile,
     /// Sorted by key.
     units: []UnitHash,
+    /// Rank 0 only routes.
+    routes: bool = false,
 
     pub fn parse(a: std.mem.Allocator, text: []const u8) !Map
     {
@@ -661,6 +664,10 @@ pub const Map = struct {
             else if (std.mem.eql(u8, key, "folder"))
             {
                 m.folder = std.mem.eql(u8, w.next() orelse "", "1");
+            }
+            else if (std.mem.eql(u8, key, "routes"))
+            {
+                m.routes = std.mem.eql(u8, w.next() orelse "", "1");
             }
             else if (std.mem.eql(u8, key, "nodes"))
             {
@@ -710,7 +717,7 @@ pub const Map = struct {
         {
             try w.print(" {s}", .{n});
         }
-        try w.writeAll("\n");
+        try w.writeAll(if (self.routes) "\nroutes 1\n" else "\n");
         for (self.files) |f|
         {
             try w.print("file {s} {d} {f} ", .{ f.entry.name, f.entry.bytes, f.entry.hash });

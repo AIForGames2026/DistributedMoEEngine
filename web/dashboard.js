@@ -70,7 +70,7 @@ async function api(path, body) {
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
     const msg = typeof data.error === "string" ? data.error : data.error && data.error.message;
-    throw new Error(msg || res.statusText);
+    throw Object.assign(new Error(msg || res.statusText), { code: data.code });
   }
   return data;
 }
@@ -193,7 +193,8 @@ async function showApp() {
 const views = { "": "app", "#chat": "chatview", "#models": "modelsview", "#search": "searchview", "#nodes": "nodesview", "#live": "liveview", "#logs": "logsview", "#settings": "settingsview" };
 
 function showView() {
-  const hash = views[location.hash] ? location.hash : "";
+  const barred = last && last.node && (location.hash === "#search" || location.hash === "#live");
+  const hash = views[location.hash] && !barred ? location.hash : "";
   for (const id of Object.values(views)) {
     $(id).hidden = id !== views[hash];
   }
@@ -205,7 +206,9 @@ function showView() {
     }
   }
   if (hash === "#settings") {
-    loadSettings();
+    if (!(last && last.node)) {
+      loadSettings();
+    }
   } else if (hash === "#logs") {
     loadLogs();
   } else if (hash === "#chat") {
@@ -233,13 +236,66 @@ function useModel(name, nodes) {
   $("load").focus();
 }
 
-// The nodes a model was last shared with, which it must load on.
+// The share of a model that a node says it holds.
+const shareOf = (n, name) => ((n.report && n.report.shares) || []).find((x) => x.model === name && x.state === "verified");
+
+// This machine's own node agent: the machine takes part already, so it is never picked.
+const isSelf = (s, n) => n.name === s.local.name && (n.addr || "").startsWith("127.");
+
+// The nodes that hold every share of a model but this machine's, or those it was last shared with.
 function sharedNodes(name) {
+  const held = [];
+  for (const n of last ? last.nodes : []) {
+    const share = n.approved && n.online && shareOf(n, name);
+    if (share && share.rank > 0) {
+      held.push([n.name, share]);
+    }
+  }
+  const ranks = held.length > 0 ? held[0][1].ranks : 1;
+  const whole = held.length === ranks - 1 && new Set(held.map(([, x]) => x.rank)).size === held.length && held.every(([, x]) => x.ranks === ranks);
+  if (whole && held.length > 0) {
+    return inShareOrder(held.map(([node]) => node), name);
+  }
   const run = last && last.share;
   return run && run.model === name && !run.busy && !run.failed ? run.nodes : [];
 }
 
+// False when a shared model was split so that this machine only routes.
+function holdsHere(model) {
+  const m = last && last.local.models.find((x) => x.name === model);
+  return !(m && m.routes);
+}
+
+// Whether this machine is ticked in a list of machines, where it is first.
+const selfTicked = (box) => {
+  const input = box.querySelector("input[data-self]");
+  return !input || input.checked;
+};
+
+function selfPick(on) {
+  const input = el("input", { type: "checkbox", "data-self": "" });
+  input.checked = on;
+  return el("label", { class: "pick" }, input, last.local.name, el("span", { class: "hint" }, "this machine"));
+}
+
+// True if a node holds a share of the model that does not fit a load on these machines.
+function unbalanced(names, model, here) {
+  const shared = names.some((name) => shareOf(last.nodes.find((n) => n.name === name) || {}, model));
+  return (shared && here !== holdsHere(model)) || inShareOrder(names, model).some((name, i) => {
+    const share = shareOf(last.nodes.find((n) => n.name === name) || {}, model);
+    return share && (share.rank !== i + 1 || share.ranks !== names.length + 1);
+  });
+}
+
+// A shared model loads on its nodes in the order it was shared, with any others after them.
+function inShareOrder(names, model) {
+  const rank = (name) => (shareOf(last.nodes.find((n) => n.name === name) || {}, model) || { rank: 0 }).rank || 1000;
+  return last ? [...names].sort((a, b) => rank(a) - rank(b)) : names;
+}
+
 function pickNodes(names) {
+  delete $("picks").dataset.touched;
+  $("picks").dataset.here = holdsHere($("model").value) ? "1" : "0";
   $("picks").dataset.want = JSON.stringify(names);
   $("picks").dataset.sig = "";
   if (last) {
@@ -248,6 +304,12 @@ function pickNodes(names) {
 }
 
 $("model").addEventListener("change", () => pickNodes(sharedNodes($("model").value)));
+
+$("picks").addEventListener("change", () => {
+  $("picks").dataset.touched = "1";
+  $("picks").dataset.here = selfTicked($("picks")) ? "1" : "0";
+  renderShareNote(last);
+});
 
 let secrets = {};
 
@@ -407,18 +469,96 @@ $("restart").addEventListener("click", async () => {
   }
 });
 
+let missed = 0;
+
 async function refresh() {
   let s;
   try {
     s = await api("/api/state");
   } catch (e) {
-    return; // A failed poll keeps the last view; the next one retries.
+    // A failed poll keeps the last view, and the next one retries.
+    if (last && last.node && ++missed > 2) {
+      $("nodelinkdot").className = "dot bad";
+      setText($("nodelinktext"), "TFSwarm is not running on this machine");
+    }
+    return;
+  }
+  missed = 0;
+  if (s.node) {
+    if (s.node.operator_port) {
+      location.replace(`http://127.0.0.1:${s.node.operator_port}/`);
+      return;
+    }
+    s = nodeState(s);
   }
   render(s);
 }
 
+// A node's page (TASK-82): the cluster as the operator last sent it, in the operator's own shape.
+function nodeState(d) {
+  const none = { local: { name: "", models: [], indexing: [], rdma: [], models_dir: "" }, nodes: [], share: null, rebalance: null, run: { state: "idle", since_s: 0, message: "" } };
+  return { ...none, ...d.cluster, node: { ...d.node, known: !!d.cluster }, api_key: false, handoff: null, downloads: [] };
+}
+
+// Why a node knows nothing of the cluster, or "".
+function nodeNote(s) {
+  return !s.node.linked ? "Not linked to the operator. Trying again..." : s.node.known ? "" : "Waiting for the operator to approve this machine.";
+}
+
+function renderNode(s) {
+  document.body.classList.toggle("asnode", !!s.node);
+  if (!s.node) {
+    return;
+  }
+  document.title = `TFSwarm Node ${s.node.name}`;
+  $("nodelinkdot").className = "dot " + (!s.node.linked ? "bad" : s.node.known ? "ok" : "warn");
+  $("nodelink").title = nodeNote(s) || `Linked to ${s.local.name}`;
+  setText($("nodelinktext"), nodeNote(s) || `Linked to ${s.local.name}`);
+  const i = s.node.info;
+  const keep = [[i.keep_vram_mb, "VRAM"], [i.keep_ram_mb, "RAM"], [i.keep_disk_mb, "storage"]].filter(([mb]) => mb).map(([mb, what]) => `${gb(mb)} of ${what}`);
+  const not = [i.no_hdd && "hard drives", i.no_stream && "streaming experts from storage"].filter(Boolean);
+  const rows = [["Name", i.name], ["Version", i.version], ["Operator", s.local.name ? `${s.local.name} (${s.node.operator_host})` : s.node.operator_host], ["Models folder", i.models],
+    ["Keeps free", keep.join(", ") || "Nothing"], ["Does not use", not.join(", ") || "No limits"], ["Peer port", i.peer_port || "Off"], ["Logs folder", i.log_dir], ["Settings file", i.settings_file || "None (started from the command line)"]];
+  const sig = JSON.stringify(rows);
+  if ($("nodesettings").dataset.sig !== sig) {
+    $("nodesettings").dataset.sig = sig;
+    $("nodesettings").replaceChildren(...rows.flatMap(([k, v]) => [el("dt", {}, k), el("dd", {}, v || "Unknown")]));
+  }
+  renderMine(s);
+}
+
+// What a node's own machine holds and is taking in.
+function renderMine(s) {
+  const n = s.nodes.find((x) => x.name === s.node.name);
+  const r = n && n.report;
+  const sig = JSON.stringify(r ? [r.models, r.shares, r.share_job, r.move_job] : null);
+  const box = $("mymodels");
+  if (box.dataset.sig === sig) {
+    return;
+  }
+  box.dataset.sig = sig;
+  const lines = [];
+  const job = (what, j) => {
+    lines.push(el("div", {}, el("div", {}, what), j.total > 0 ? el("progress", { max: j.total, value: j.done, "aria-label": what }) : null, j.message ? el("div", { class: "muted small" }, j.message) : null));
+  };
+  if (r && r.share_job && r.share_job.phase !== "verified") {
+    job(`Taking in part ${r.share_job.rank} of a share (${r.share_job.phase})`, r.share_job);
+  }
+  if (r && r.move_job && r.move_job.phase === "moving") {
+    job(`Moving parts of a share (step ${r.move_job.step})`, r.move_job);
+  }
+  for (const m of (r && r.models) || []) {
+    lines.push(el("div", {}, el("b", {}, m.name), el("span", { class: "muted" }, ` ${size(m.bytes)}`)));
+  }
+  for (const x of (r && r.shares) || []) {
+    lines.push(el("div", { class: "muted" }, `Part ${x.rank} of ${x.ranks} of ${x.model} (${x.state})`));
+  }
+  box.replaceChildren(el("h2", {}, "On this machine"), ...(lines.length ? lines : [el("div", { class: "muted" }, "No models yet.")]));
+}
+
 function render(s) {
   last = s;
+  renderNode(s);
   renderNodes(s);
   renderModelForm(s);
   renderRun(s);
@@ -478,23 +618,23 @@ function onlinePicks(box, checked) {
 }
 
 function onlineNodes() {
-  return last ? last.nodes.filter((n) => n.approved && n.online).map((n) => n.name) : [];
+  return last ? last.nodes.filter((n) => n.approved && n.online && !isSelf(last, n)).map((n) => n.name) : [];
 }
 
-const ticked = (box) => [...box.querySelectorAll("input:checked")].map((i) => i.value);
+const ticked = (box) => [...box.querySelectorAll("input:checked:not([data-self])")].map((i) => i.value);
 
 // The machines that hold a model, this one included.
 function holders(s, m) {
-  const names = s.nodes.filter((n) => n.report && n.report.models.some((x) => x.name === m.name && x.bytes === m.bytes)).map((n) => n.name);
+  const names = s.nodes.filter((n) => n.report && !isSelf(s, n) && n.report.models.some((x) => x.name === m.name && x.bytes === m.bytes)).map((n) => n.name);
   return [s.local.name, ...names];
 }
 
 let modelsSig = "";
 
 function renderModels(s) {
-  $("modelsdir").textContent = s.local.models_dir ? `Models folder: ${s.local.models_dir}` : "";
+  $("modelsdir").textContent = s.local.models_dir && !s.node ? `Models folder: ${s.local.models_dir}` : "";
   const indexing = s.local.indexing || [];
-  const sig = JSON.stringify([s.local.models.map((m) => [m, holders(s, m)]), indexing, s.run.state, s.run.model, onlineNodes()]);
+  const sig = JSON.stringify([s.local.models.map((m) => [m, holders(s, m)]), indexing, s.run.state, s.run.model, onlineNodes(), s.node && nodeNote(s)]);
   if (sig === modelsSig) {
     return;
   }
@@ -505,8 +645,8 @@ function renderModels(s) {
     return el("tr", {},
       el("td", {}, el("div", { class: "name" }, m.name), m.name === loaded ? el("span", { class: "badge" }, el("span", { class: "dot ok" }), "Loaded") : null),
       el("td", {}, size(m.bytes)),
-      el("td", { title: on.join(", ") }, on.length === 1 ? "This machine" : plural(on.length, "machine")),
-      el("td", { class: "actions" },
+      el("td", { title: on.join(", ") }, on.length === 1 ? (s.node ? s.local.name : "This machine") : plural(on.length, "machine")),
+      el("td", { class: "actions op" },
         el("button", { type: "button", class: "small", onclick: () => useModel(m.name) }, "Load"),
         on.length > 1 ? moreButton(`More for ${m.name}`, () => [["Rebalance across nodes", () => openRebalance(m)]]) : null));
   });
@@ -514,8 +654,8 @@ function renderModels(s) {
     rows.push(el("tr", {}, el("td", { class: "muted", colspan: 4 }, indexNote(f))));
   }
   $("modellist").replaceChildren(rows.length ? el("div", { class: "scroll" }, el("table", {},
-    el("thead", {}, el("tr", {}, ...["Model", "Size", "Stored on", ""].map((h) => el("th", {}, h)))),
-    el("tbody", {}, ...rows))) : el("div", { class: "empty" }, el("p", {}, "No models yet."), el("div", { class: "row" }, el("a", { class: "button", href: "#search" }, "Find a model"))));
+    el("thead", {}, el("tr", {}, ...["Model", "Size", "Stored on"].map((h) => el("th", {}, h)), el("th", { class: "op" }))),
+    el("tbody", {}, ...rows))) : s.node ? el("div", { class: "empty" }, nodeNote(s) || "The operator has no models yet.") : el("div", { class: "empty" }, el("p", {}, "No models yet."), el("div", { class: "row" }, el("a", { class: "button", href: "#search" }, "Find a model"))));
 }
 
 // A share's progress from 0 to 1, or null when there is none to show.
@@ -568,27 +708,130 @@ function renderRebalance(s) {
   $("rbplan").disabled = busy;
   $("rbgo").disabled = busy;
   $("rbcard").hidden = !rb;
+  const fresh = rb && !busy && rb.ended_s < 1800 && s.run.state !== "running";
+  $("runrb").hidden = !rb || (!busy && !rb.failed && !fresh);
+  if (rbWasBusy && rb && !busy) {
+    toast(rb.failed ? `Could not rebalance ${rb.model}. ${rb.message}` : `Rebalanced ${rb.model}.`, !rb.failed);
+  }
+  rbWasBusy = busy;
   if (!rb) {
     return;
   }
-  const steps = rb.steps > 1 ? ` (step ${rb.step} of ${rb.steps})` : "";
-  $("rbtitle").textContent = `${busy ? "Rebalancing" : rb.failed ? "Could not rebalance" : "Rebalanced"} ${rb.model}${steps}`;
-  $("rbmsg").textContent = rb.message;
-  $("rbmsg").className = rb.failed ? "error" : "muted";
+  const steps = busy && rb.steps > 1 ? ` (part ${rb.step} of ${rb.steps})` : "";
+  const title = `${busy ? "Rebalancing" : rb.failed ? "Could not rebalance" : "Rebalanced"} ${rb.model}${steps}`;
+  const look = rebalanceLook(rb, s.run);
+  for (const at of ["", "run"]) {
+    setText($(at + "rbtitle"), title);
+    setText($(at + "rbstage"), look.stage);
+    $(at + "rbstage").hidden = !look.stage;
+    setBar($(at + "rbbar"), busy ? look : null);
+    setText($(at + "rbmsg"), look.text);
+    $(at + "rbmsg").className = rb.failed ? "error" : "muted";
+  }
 }
 
+const lasted = (secs) => secs < 90 ? `${secs} s` : `${Math.round(secs / 60)} min`;
+
+// A rebalance's stage, how far along it is (null when that cannot be measured), and the rest to say.
+function rebalanceLook(rb, run) {
+  if (!rb.busy) {
+    return { stage: "", part: null, text: rb.failed ? rb.message : `Finished in ${lasted(rb.took_s)}, ${lasted(rb.ended_s)} ago. ${run.state === "running" && run.model === rb.model ? "The model is loaded." : "The model is ready to load."}` };
+  }
+  const stages = [["copying", "Copying experts"], ["checking", "Checking the copies"], ...(rb.reloads ? [["stopping", "Stopping the model"]] : []), ["switching", "Switching to the new split"], ...(rb.reloads ? [["loading", "Loading the model again"]] : [])];
+  const at = Math.max(0, stages.findIndex(([id]) => id === rb.stage));
+  const left = rb.machines.filter((m) => m.waiting).map((m) => m.name);
+  const text = [];
+  let part = null;
+  let amount = "";
+  if (rb.stage === "copying" && rb.total > 0) {
+    part = Math.min(100, Math.round(100 * rb.done / rb.total));
+    amount = `, ${size(rb.done)} of ${size(rb.total)}`;
+    if (rb.done > 0 && rb.stage_s >= 10) {
+      text.push(`About ${lasted(Math.ceil(rb.stage_s * (rb.total - rb.done) / rb.done))} left to copy.`);
+    }
+  } else if (rb.stage === "loading") {
+    const load = loadLook(run);
+    part = load && load.part;
+  } else if ((rb.stage === "switching" || rb.stage === "checking") && rb.machines.length > 0) {
+    part = Math.round(100 * (rb.machines.length - left.length) / rb.machines.length);
+    amount = `, ${rb.machines.length - left.length} of ${plural(rb.machines.length, "machine")} done`;
+  }
+  if (left.length > 0 && rb.stage !== "loading" && rb.stage !== "stopping") {
+    text.push(`Waiting for ${new Intl.ListFormat("en").format(left)}.`);
+  }
+  if (rb.stage === "switching" && rb.stage_s > 60) {
+    text.push("This is taking longer than usual; it stops by itself after 10 minutes.");
+  }
+  text.push(`Running for ${lasted(rb.took_s)}.`);
+  return { stage: `Stage ${at + 1} of ${stages.length}: ${stages[at][1]}${amount}`, part: part === 0 ? null : part, text: text.join(" ") };
+}
+
+let rbWasBusy = false;
 let rbName = "";
 let rbBefore = "";
 
-function openRebalance(m) {
+// Opens the dialog; `nodes` and `here` are what a load wanted but the model is not split across.
+function openRebalance(m, nodes, here) {
   rbName = m.name;
+  const now = sharedNodes(m.name);
+  $("rbdlgtitle").textContent = nodes ? "Rebalance before loading?" : "Rebalance";
+  $("rbwhy").hidden = !nodes;
+  $("rbwhy").textContent = `${splitText(m.name)} To load it on the machines ticked below, it must be rebalanced first. Load it once that finishes.`;
+  $("rbold").hidden = !nodes || now.length === 0;
   $("rbmodel").textContent = `${m.name}: only what moves is copied, mostly from node to node.`;
   $("rbplanmsg").hidden = true;
   $("rberror").textContent = "";
-  onlinePicks($("rbpicks"), holders(last, m).slice(1));
-  rbBefore = ticked($("rbpicks")).join("|");
+  onlinePicks($("rbpicks"), nodes && nodes.length ? nodes : now.length ? now : holders(last, m).slice(1));
+  $("rbpicks").prepend(selfPick(nodes ? here : holdsHere(m.name)));
+  $("rbpicks").dataset.sig = "";
+  // Left as they are, the share keeps its nodes; a load's choice is always sent.
+  rbBefore = nodes ? null : ticked($("rbpicks")).join("|");
   $("rbdlg").showModal();
 }
+
+function splitText(name) {
+  const now = sharedNodes(name);
+  if (now.length === 0) {
+    return `${name} is split across a different set of machines.`;
+  }
+  const list = new Intl.ListFormat("en").format(holdsHere(name) ? ["this machine", ...now] : now);
+  return now.length === 1 && !holdsHere(name) ? `${name} is on ${list}.` : `${name} is split across ${list}.`;
+}
+
+// On Run: a way to rebalance a shared model, and a note when the ticked nodes need it.
+function renderShareNote(s) {
+  const name = $("model").value;
+  const busy = !!(s.rebalance && s.rebalance.busy);
+  const off = !busy && unbalanced(ticked($("picks")), name, selfTicked($("picks")));
+  $("sharenote").hidden = !off;
+  $("runrebalance").hidden = off || busy || !s.nodes.some((n) => shareOf(n, name));
+  if (off) {
+    const text = `${splitText(name)} To load it on the machines you ticked, rebalance it first.`;
+    if ($("sharenotetext").textContent !== text) {
+      $("sharenotetext").textContent = text;
+    }
+    $("sharenoteold").hidden = sharedNodes(name).length === 0;
+  }
+}
+
+function rebalanceFromRun(nodes, here) {
+  const m = last.local.models.find((x) => x.name === $("model").value);
+  if (m) {
+    openRebalance(m, nodes, here);
+  }
+}
+$("runrebalance").addEventListener("click", () => rebalanceFromRun());
+$("sharenotego").addEventListener("click", () => rebalanceFromRun(ticked($("picks")), selfTicked($("picks"))));
+$("sharenoteold").addEventListener("click", () => {
+  pickNodes(sharedNodes($("model").value));
+  $("load").focus();
+});
+$("rbold").addEventListener("click", () => {
+  $("rbdlg").close();
+  $("model").value = rbName;
+  pickNodes(sharedNodes(rbName));
+  loadModel($("loaderror"));
+});
 
 function planText(p) {
   const cost = p.cost_now >= 0 ? "; expected cost per expert call " + p.cost_now.toFixed(2) + " now, " + p.cost_new.toFixed(2) + " after" : "";
@@ -599,9 +842,9 @@ function planText(p) {
 
 async function rebalanceAct(dry) {
   $("rberror").textContent = "";
-  const nodes = ticked($("rbpicks"));
-  const body = { model: rbName, dry };
-  if (nodes.join("|") !== rbBefore) {
+  const nodes = inShareOrder(ticked($("rbpicks")), rbName);
+  const body = { model: rbName, dry, experts_here: selfTicked($("rbpicks")) };
+  if (ticked($("rbpicks")).join("|") !== rbBefore) {
     if (nodes.length === 0) {
       $("rberror").textContent = "Choose at least one node.";
       return;
@@ -614,6 +857,10 @@ async function rebalanceAct(dry) {
     $("rbplanmsg").hidden = false;
     if (!dry) {
       $("rbdlg").close();
+      // A pop-up over another page leads to Run, which shows the progress.
+      if (rbBefore === null) {
+        location.hash = "";
+      }
     }
   } catch (e) {
     $("rberror").textContent = e.message;
@@ -643,7 +890,7 @@ function renderNodes(s) {
   const body = $("nodes");
   // Rebuilt only when what it shows changes, so buttons stay put under the pointer;
   // free memory and indexing progress move often, so they are updated in place.
-  const sig = JSON.stringify([s.local.name, s.local.models.length, indexSig(s.local.indexing), s.run.state, s.node_port,
+  const sig = JSON.stringify([s.local.name, s.local.models.length, indexSig(s.local.indexing), s.run.state, s.node_port, s.node && [s.node.name, nodeNote(s)],
     s.build && s.build.sha256, s.nodes.map((n) => [n.name, n.approved, n.trusted, n.passphrase, n.online, n.addr, n.updating, n.update, n.report && n.report.build && n.report.build.sha256, n.report && [n.report.mem_total_mb, n.report.gpu,
       n.report.models.length, indexSig(n.report.indexing), n.report.rdma.map((d) => d.dev).join(","), n.report.rank && [n.report.rank.rank, n.report.rank.state, n.report.rank.exit]]])]);
   if (sig === nodesSig) {
@@ -660,8 +907,8 @@ function renderNodes(s) {
   nodesSig = sig;
   const local = s.local;
   const routing = s.run.state === "running" || s.run.state === "starting";
-  const cards = [el("section", { class: "card node" },
-    el("div", { class: "head" }, el("span", { class: "dot ok" }), el("b", {}, local.name), el("span", { class: "badge" }, "This machine")),
+  const cards = s.node && !s.node.known ? [el("section", { class: "card node" }, el("div", { class: "empty" }, nodeNote(s)))] : [el("section", { class: "card node" },
+    el("div", { class: "head" }, el("span", { class: "dot ok" }), el("b", {}, local.name), el("span", { class: "badge" }, s.node ? "Operator" : "This machine")),
     el("div", { class: "meta" }, s.build ? el("span", { title: buildTitle(s.build) }, s.build.version) : "Operator"),
     ...machineBody("", local, routing ? el("span", { class: "badge" }, el("span", { class: "dot ok" }), "Router") : null))];
   let online = 0;
@@ -678,11 +925,11 @@ function renderNodes(s) {
     const sameBuild = r && r.build && s.build && r.build.sha256 === s.build.sha256;
     const status = !n.online ? ["", "Offline"] : n.approved ? ["ok", "Online"] : ["warn", "Waiting for approval"];
     const buttons = [];
-    if (!n.approved) {
+    if (!n.approved && !s.node) {
       buttons.push(el("button", { type: "button", class: "small primary", onclick: () => act("/api/nodes/approve", { name: n.name }) }, "Approve"),
         el("button", { type: "button", class: "small", onclick: () => act("/api/nodes/forget", { name: n.name }) }, "Ignore"));
     }
-    if (newer) {
+    if (newer && !s.node) {
       buttons.push(el("button", { type: "button", class: "small", title: `Send this dashboard's build (${s.build.version}) to ${n.name}, which restarts on it`, onclick: () => updateNodes([n.name]) }, "Update"));
     }
     const menu = () => [
@@ -693,19 +940,20 @@ function renderNodes(s) {
     ];
     cards.push(el("section", { class: "card node" + (n.online ? "" : " offline") },
       el("div", { class: "head" }, el("span", { class: "dot " + status[0] }), el("b", { title: n.name }, n.name), el("span", { class: "badge" }, status[1]), el("span", { class: "grow" }),
-        n.approved || n.online ? moreButton(`More for ${n.name}`, menu) : null),
+        s.node && n.name === s.node.name ? el("span", { class: "badge" }, "This machine") : null,
+        (n.approved || n.online) && !s.node ? moreButton(`More for ${n.name}`, menu) : null),
       el("div", { class: "meta" }, n.addr, r ? el("span", { title: r.build ? buildTitle(r.build) + (sameBuild ? "\nthe operator's build" : "\nnot the operator's build") : "a build from before updates from the operator" }, " · " + (r.build ? r.build.version : "older build")) : null,
         r && r.rdma.length ? " · RDMA " + r.rdma.map((d) => d.dev).join(", ") : null),
       ...(r ? machineBody(n.name, r, r.rank ? rankBadge(r.rank) : null, n.trusted ? el("span", { class: "badge" }, "Trusted") : null, n.passphrase ? el("span", { class: "badge" }, "Joined by passphrase") : null) : []),
       n.update && (n.updating || !sameBuild) ? el("div", { class: "small " + (n.update.startsWith("update failed") ? "error" : "muted") }, n.update) : null,
       buttons.length ? el("div", { class: "row" }, ...buttons) : null));
   }
-  if (s.nodes.length === 0) {
+  if (s.nodes.length === 0 && !s.node) {
     cards.push(el("section", { class: "card node" }, el("div", { class: "empty" }, el("p", {}, "Add another machine to run larger models."), el("div", { class: "row" }, el("button", { type: "button", onclick: () => $("adddlg").showModal() }, "Add a node")))));
   }
   body.replaceChildren(...cards);
   $("nodecount").textContent = s.nodes.length ? `${online} of ${s.nodes.length} online` : "";
-  $("waiting").textContent = waiting || "";
+  $("waiting").textContent = s.node ? "" : waiting || "";
   $("updateall").hidden = behind.length < 2;
   $("updateall").onclick = () => updateNodes(behind);
   $("agentcmd").textContent = `tfswarm node --dashboard ${location.hostname || "DASHBOARD_IP"}:${s.node_port} --models /path/to/models --secret-file node.secret`;
@@ -824,23 +1072,41 @@ function renderModelForm(s) {
   let checked = new Set(ticked(box));
   if (box.dataset.init !== "1") {
     checked = new Set(s.run.nodes || sharedNodes(sel.value));
+    const st = s.run.settings;
+    box.dataset.here = (st && s.run.model === sel.value && st.experts_here != null ? st.experts_here : holdsHere(sel.value)) ? "1" : "0";
     box.dataset.init = "1";
   }
   if (box.dataset.want) {
     checked = new Set(JSON.parse(box.dataset.want));
     delete box.dataset.want;
   }
-  const usable = s.nodes.filter((n) => n.approved).map((n) => {
+  const usable = s.nodes.filter((n) => n.approved && !isSelf(s, n)).map((n) => {
     const has = n.report && model && n.report.models.some((m) => m.name === model.name && m.bytes === model.bytes);
     const pending = n.report && model && (n.report.indexing || []).find((f) => f.name === model.name && f.bytes === model.bytes);
     return [n.name, !n.online ? "offline" : pending ? (pending.state === "failed" ? "cannot index this model" : "still indexing this model") : !has ? "no copy of this model" : ""];
   });
-  $("picksfield").hidden = usable.length === 0;
+  $("picksfield").hidden = usable.length === 0 && box.dataset.here !== "0";
+  // When a rebalance moves the model, its new nodes are ticked.
+  const held = [sel.value, holdsHere(sel.value), ...sharedNodes(sel.value)];
+  const heldBefore = JSON.parse(box.dataset.held || "[]");
+  if (held.length > 2 && held.join("|") !== heldBefore.join("|")) {
+    if (heldBefore[0] === sel.value) {
+      checked = new Set(held.slice(2));
+      box.dataset.here = held[1] ? "1" : "0";
+      box.dataset.sig = "";
+    }
+    box.dataset.held = JSON.stringify(held);
+  }
   const sig = JSON.stringify(usable);
   if (sig !== box.dataset.sig) {
     box.dataset.sig = sig;
+    // A share's nodes are ticked as they come online, unless the user has chosen.
+    if (checked.size === 0 && !box.dataset.touched) {
+      checked = new Set(sharedNodes(sel.value));
+    }
     renderPicks(usable, checked);
   }
+  renderShareNote(s);
   const busy = s.run.state === "starting" || s.run.state === "stopping";
   $("load").disabled = busy || !model;
   $("load").textContent = s.run.state === "running" ? (model && model.name === s.run.model ? "Reload" : "Switch to this model") : "Load";
@@ -865,7 +1131,7 @@ function renderModelForm(s) {
 }
 
 function renderPicks(usable, checked) {
-  $("picks").replaceChildren(...usable.map(([name, why]) => {
+  $("picks").replaceChildren(selfPick($("picks").dataset.here !== "0"), ...usable.map(([name, why]) => {
     const box = el("input", { type: "checkbox", value: name, disabled: why !== "" });
     box.checked = why === "" && checked.has(name);
     return el("label", { class: "pick" + (why ? " off" : "") }, box, name, why ? el("span", { class: "hint" }, why) : null);
@@ -901,7 +1167,7 @@ function renderRun(s) {
   $("run").className = "card " + run.state;
   $("rundot").className = "dot " + look;
   $("runtitle").textContent = run.state === "idle" || !run.model ? "No model loaded" : run.model;
-  $("runmsg").textContent = (run.message || "Choose a model and press Load.") + when;
+  $("runmsg").textContent = ((s.node && nodeNote(s)) || run.message || (s.node ? "The operator has not loaded a model." : "Choose a model and press Load.")) + when;
   const load = loadLook(run);
   if (load) {
     setText($("statusstate"), load.text);
@@ -962,7 +1228,7 @@ function renderEndpoint(s) {
   const base = `${location.origin}/v1`;
   const running = s.run.state === "running";
   $("endpointsub").textContent = s.api_key ? "API key required" : "No key needed";
-  if (running && modelId === null) {
+  if (running && modelId === null && (!s.node || s.node.chat)) {
     modelId = "";
     fetch("/v1/models").then((r) => r.json()).then((d) => {
       modelId = d.data[0].id;
@@ -1027,7 +1293,7 @@ async function loadLogs() {
   logsBusy = true;
   const asked = $("logsnode").value + "\n" + $("logsfile").value;
   try {
-    const r = await api("/api/nodes/logs", { node: $("logsnode").value, file: $("logsfile").value, bytes: 65536 });
+    const r = await api("/api/nodes/logs", { node: $("logsnode").value, file: $("logsfile").value || (last && last.node ? "agent.log" : ""), bytes: 65536 });
     if (asked !== $("logsnode").value + "\n" + $("logsfile").value) {
       return;
     }
@@ -1090,10 +1356,13 @@ $("logout").addEventListener("click", async () => {
   showLogin();
 });
 
-function loadModel(where) {
-  return act("/api/load", {
+async function loadModel(where) {
+  const nodes = ticked($("picks"));
+  const here = selfTicked($("picks"));
+  const body = {
+    experts_here: here,
     model: $("model").value,
-    nodes: ticked($("picks")),
+    nodes: inShareOrder(nodes, $("model").value),
     transport: $("transport").value,
     ctx: Number($("ctx").value),
     payload: $("payload").value,
@@ -1101,7 +1370,23 @@ function loadModel(where) {
     cache: Number($("cache").value),
     gpu: $("gpu").checked,
     reuse: $("reuse").checked,
-  }, where);
+  };
+  if (where) {
+    where.textContent = "";
+  }
+  try {
+    await api("/api/load", body);
+  } catch (e) {
+    const m = last && last.local.models.find((x) => x.name === body.model);
+    if (e.code === "rebalance" && m) {
+      openRebalance(m, nodes, here);
+    } else if (where) {
+      where.textContent = e.message;
+    } else {
+      toast(e.message);
+    }
+  }
+  await refresh();
 }
 
 $("load").addEventListener("click", () => loadModel($("loaderror")));

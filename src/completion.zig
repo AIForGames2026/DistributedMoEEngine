@@ -12,6 +12,8 @@ const std = @import("std");
 const olmoe = @import("olmoe.zig");
 const tokenizer = @import("tokenizer.zig");
 const openai = @import("openai.zig");
+const toolcall = @import("toolcall.zig");
+const vision = @import("vision.zig");
 
 /// The model, behind its KV cache.
 pub const Engine = struct {
@@ -23,6 +25,18 @@ pub const Engine = struct {
     truncate: *const fn (ctx: *anyopaque, len: usize) usize,
     /// Runs `tokens` after the cached positions, adding them; `logits` gets the last one's row.
     step: *const fn (ctx: *anyopaque, tokens: []const u32, logits: []f32) anyerror!void,
+    /// For a model with a vision encoder (TASK-75).
+    eyes: ?Eyes = null,
+};
+
+/// How a model sees images.
+pub const Eyes = struct {
+    /// The token that stands for each of an image's embeddings.
+    token: u32,
+    /// Encodes a PNG or JPEG file. The embeddings stay valid for `openai.max_images` more calls.
+    look: *const fn (ctx: *anyopaque, file: []const u8) anyerror!vision.Encoded,
+    /// Sets the images the next steps see, or none.
+    show: *const fn (ctx: *anyopaque, scene: ?*const vision.Scene) void,
 };
 
 pub const Sink = struct {
@@ -46,6 +60,11 @@ pub const Params = struct {
     harmony: ?Harmony = null,
     /// Prefill this many positions per engine call.
     chunk: usize = 2048,
+    /// The request offers tools, so tool calls in the reply are taken out of its text (TASK-75).
+    tools: bool = false,
+    /// What to compare with the cache's tokens instead of the prompt's ids: image tokens all have
+    /// one id, so theirs are made from the picture.
+    keys: ?[]const u32 = null,
     /// Start from the longest prefix the cache shares with the prompt.
     reuse: bool = true,
     /// Monotonic nanoseconds, for the timings.
@@ -97,11 +116,12 @@ pub fn run(gpa: std.mem.Allocator, engine: Engine, session: *Session, tok: *cons
     defer gpa.free(row);
     const logits = row[0..engine.vocab];
 
+    const keys = p.keys orelse prompt;
     var common: usize = 0;
     if (p.reuse)
     {
         const held = session.tokens.items;
-        while (common < held.len and common < prompt.len and held[common] == prompt[common])
+        while (common < held.len and common < prompt.len and held[common] == keys[common])
         {
             common += 1;
         }
@@ -115,7 +135,7 @@ pub fn run(gpa: std.mem.Allocator, engine: Engine, session: *Session, tok: *cons
     {
         const e = @min(pos + p.chunk, prompt.len);
         try engine.step(engine.ctx, prompt[pos..e], logits);
-        try session.tokens.appendSlice(gpa, prompt[pos..e]);
+        try session.tokens.appendSlice(gpa, keys[pos..e]);
         pos = e;
         if (sink.read) |read|
         {
@@ -127,9 +147,10 @@ pub fn run(gpa: std.mem.Allocator, engine: Engine, session: *Session, tok: *cons
     }
 
     var stats: openai.Stats = .{ .prompt_tokens = prompt.len, .cached_tokens = common, .ttft_ns = p.clock() - t0 };
-    var text: Text = .{ .sink = sink, .stop = p.stop, .channel = if (p.reasoning_first and p.think != null) .reasoning else .content, .trim = p.reasoning_first and p.think != null };
+    var text: Text = .{ .sink = sink, .stop = p.stop, .channel = if (p.reasoning_first and p.think != null) .reasoning else .content, .trim = p.reasoning_first and p.think != null, .tools = p.tools };
     defer text.pending.deinit(gpa);
     defer text.name.deinit(gpa);
+    defer text.target.deinit(gpa);
     var sampler = p.sampler;
     const budget = @min(p.max_tokens orelse std.math.maxInt(usize), engine.cap - prompt.len);
     var finish: openai.Finish = .length;
@@ -180,6 +201,12 @@ const Text = struct {
     /// A harmony header being read, and its text so far.
     header: enum { none, role, channel } = .none,
     name: std.ArrayList(u8) = .empty,
+    /// Take tool calls out of the text.
+    tools: bool = false,
+    /// Inside a tool call: its closing marker.
+    call: ?[]const u8 = null,
+    /// The tool a harmony header names.
+    target: std.ArrayList(u8) = .empty,
 
     /// Adds token `id`; true if a stop string ended the reply.
     fn take(self: *Text, gpa: std.mem.Allocator, tok: *const tokenizer.Tokenizer, id: u32, think: anytype, harmony: ?Harmony) !bool {
@@ -188,9 +215,22 @@ const Text = struct {
             if (id == hm.start or id == hm.channel or id == hm.message or id == hm.end)
             {
                 try self.flush(gpa);
+                if (id == hm.start)
+                {
+                    self.target.clearRetainingCapacity();
+                }
+                if (self.header != .none and self.tools)
+                {
+                    const mark = "to=functions.";
+                    if (std.mem.indexOf(u8, self.name.items, mark)) |at|
+                    {
+                        const rest = self.name.items[at + mark.len ..];
+                        try self.target.appendSlice(gpa, rest[0 .. std.mem.indexOfAny(u8, rest, " <") orelse rest.len]);
+                    }
+                }
                 if (id == hm.message and self.header == .channel)
                 {
-                    self.channel = if (std.mem.eql(u8, self.name.items, "analysis")) .reasoning else .content;
+                    self.channel = if (self.target.items.len > 0) .tool else if (std.mem.startsWith(u8, self.name.items, "analysis")) .reasoning else .content;
                 }
                 self.header = if (id == hm.start) .role else if (id == hm.channel) .channel else .none;
                 self.name.clearRetainingCapacity();
@@ -212,12 +252,22 @@ const Text = struct {
                 return false;
             }
         }
-        if (tok.isSpecial(id))
+        const marker = self.tools and toolcall.isMarker(tok.piece(id));
+        if (tok.isSpecial(id) and !marker)
         {
             return false;
         }
         const start = self.pending.items.len;
-        try self.stream.push(gpa, tok, id, &self.pending);
+        if (marker)
+        {
+            // Some tokenizers make these special tokens.
+            try self.stream.finish(gpa, &self.pending);
+            try self.pending.appendSlice(gpa, tok.piece(id));
+        }
+        else
+        {
+            try self.stream.push(gpa, tok, id, &self.pending);
+        }
         if (self.trim)
         {
             var i = start;
@@ -227,6 +277,15 @@ const Text = struct {
             }
             try self.pending.replaceRange(gpa, start, i - start, "");
             self.trim = self.pending.items.len == start;
+        }
+        if (self.channel == .tool)
+        {
+            return false;
+        }
+        var hold: usize = 0;
+        if (self.tools and self.channel == .content)
+        {
+            hold = try self.takeCalls(gpa) orelse return false;
         }
         const buf = self.pending.items;
         var first: ?usize = null;
@@ -243,7 +302,6 @@ const Text = struct {
             self.stopped = true;
             return true;
         }
-        var hold: usize = 0;
         for (self.stop) |s|
         {
             var n = @min(s.len - 1, buf.len);
@@ -261,9 +319,78 @@ const Text = struct {
         return false;
     }
 
+    /// Sends the finished tool calls in the held text. Null inside an unfinished one, else how many
+    /// bytes at the end may start another.
+    fn takeCalls(self: *Text, gpa: std.mem.Allocator) !?usize {
+        while (true)
+        {
+            if (self.call) |close|
+            {
+                const end = std.mem.indexOf(u8, self.pending.items, close) orelse return null;
+                try self.sink.emit(self.sink.ctx, .tool, self.pending.items[0..end]);
+                try self.pending.replaceRange(gpa, 0, end + close.len, "");
+                self.call = null;
+                // Line breaks between calls are not part of the reply.
+                var i: usize = 0;
+                while (i < self.pending.items.len and self.pending.items[i] == '\n')
+                {
+                    i += 1;
+                }
+                try self.pending.replaceRange(gpa, 0, i, "");
+                self.trim = self.pending.items.len == 0;
+            }
+            const buf = self.pending.items;
+            var hold: usize = 0;
+            for (toolcall.markers) |m|
+            {
+                if (std.mem.indexOf(u8, buf, m.open)) |at|
+                {
+                    try self.send(gpa, std.mem.trimEnd(u8, buf[0..at], " \r\n").len);
+                    const skip = std.mem.indexOf(u8, self.pending.items, m.open).? + m.open.len;
+                    try self.pending.replaceRange(gpa, 0, skip, "");
+                    self.call = m.close;
+                    break;
+                }
+                for (1..@min(m.open.len, buf.len + 1)) |n|
+                {
+                    if (std.mem.endsWith(u8, buf, m.open[0..n]))
+                    {
+                        hold = @max(hold, n);
+                    }
+                }
+            }
+            if (self.call == null)
+            {
+                // Spaces before a call are dropped with it, so they wait too.
+                const rest = buf[0 .. buf.len - hold];
+                return buf.len - std.mem.trimEnd(u8, rest, " \r\n").len;
+            }
+        }
+    }
+
     /// Sends everything still held, including an unfinished character.
     fn flush(self: *Text, gpa: std.mem.Allocator) !void {
         try self.stream.finish(gpa, &self.pending);
+        if (self.channel == .tool)
+        {
+            var whole: std.ArrayList(u8) = .empty;
+            defer whole.deinit(gpa);
+            try whole.appendSlice(gpa, "{\"name\":");
+            try openai.writeString(gpa, &whole, self.target.items);
+            try whole.print(gpa, ",\"arguments\":{s}}}", .{self.pending.items});
+            self.pending.clearRetainingCapacity();
+            self.channel = .content;
+            self.target.clearRetainingCapacity();
+            return self.sink.emit(self.sink.ctx, .tool, whole.items);
+        }
+        if (self.call != null)
+        {
+            // The reply ended inside a call.
+            self.call = null;
+            try self.sink.emit(self.sink.ctx, .tool, self.pending.items);
+            self.pending.clearRetainingCapacity();
+            return;
+        }
         try self.send(gpa, self.pending.items.len);
     }
 
@@ -307,12 +434,22 @@ const Collect = struct {
     gpa: std.mem.Allocator,
     content: std.ArrayList(u8) = .empty,
     reasoning: std.ArrayList(u8) = .empty,
+    tool: std.ArrayList(u8) = .empty,
     pieces: usize = 0,
 
     fn emit(ctx: *anyopaque, channel: openai.Channel, text: []const u8) anyerror!void {
         const self: *Collect = @ptrCast(@alignCast(ctx));
         self.pieces += 1;
-        try (if (channel == .content) &self.content else &self.reasoning).appendSlice(self.gpa, text);
+        const to = switch (channel) {
+            .content => &self.content,
+            .reasoning => &self.reasoning,
+            .tool => &self.tool,
+        };
+        try to.appendSlice(self.gpa, text);
+        if (channel == .tool)
+        {
+            try to.append(self.gpa, '|');
+        }
     }
 
     fn sink(self: *Collect) Sink {
@@ -322,6 +459,7 @@ const Collect = struct {
     fn deinit(self: *Collect) void {
         self.content.deinit(self.gpa);
         self.reasoning.deinit(self.gpa);
+        self.tool.deinit(self.gpa);
     }
 };
 
@@ -410,6 +548,45 @@ test "stop strings end the reply before them, and a partial one is sent at the e
     const script = [_]u32{ 'a', 'b', 'S', 'T', 'O', 'P', 'c' };
     try expectRun(&script, .{ .stop = &.{"STOP"}, .clock = fakeClock }, "ab", "", .stop, 6);
     try expectRun(&script, .{ .stop = &.{"STOP"}, .max_tokens = 3, .clock = fakeClock }, "abS", "", .length, 3);
+}
+
+fn expectTools(text: []const u8, p: Params, want_content: []const u8, want_tools: []const u8) !void {
+    const gpa = std.testing.allocator;
+    var tok = try testTokenizer(gpa);
+    defer tok.deinit();
+    var script: std.ArrayList(u32) = .empty;
+    defer script.deinit(gpa);
+    for (text) |ch|
+    {
+        // The test tokenizer's added tokens, as single characters.
+        try script.append(gpa, if (ch >= '\x01' and ch <= '\x04') 255 + @as(u32, ch) else ch);
+    }
+    var fake: Fake = .{ .script = script.items, .base = 1 };
+    var session: Session = .{};
+    defer session.deinit(gpa);
+    var got: Collect = .{ .gpa = gpa };
+    defer got.deinit();
+    var ids: std.ArrayList(u32) = .empty;
+    defer ids.deinit(gpa);
+    var engine = fake.engine();
+    engine.cap = 256;
+    _ = try run(gpa, engine, &session, &tok, &.{'h'}, p, got.sink(), &ids);
+    try std.testing.expectEqualStrings(want_content, got.content.items);
+    try std.testing.expectEqualStrings(want_tools, got.tool.items);
+}
+
+test "tool calls come out of the text whole" {
+    const p: Params = .{ .stop_ids = &.{'Z'}, .tools = true, .clock = fakeClock };
+    try expectTools("Hi\n\n<tool_call>{a}</tool_call>\n<tool_call>{b}</tool_call>Z", p, "Hi", "{a}|{b}|");
+    try expectTools("a <tool_cat> b <Z", p, "a <tool_cat> b <", "");
+    try expectTools("x<tool_call>{aZ", p, "x", "{a|");
+    var off = p;
+    off.tools = false;
+    try expectTools("<tool_call>{a}</tool_call>Z", off, "<tool_call>{a}</tool_call>", "");
+    // gpt-oss: <|channel|>commentary to=functions.f <|message|>{"x":1}, then the stop token.
+    var harmony = p;
+    harmony.harmony = .{ .start = 259, .channel = 256, .message = 257, .end = 258 };
+    try expectTools("\x01commentary to=functions.f json\x02{\"x\":1}Z", harmony, "", "{\"name\":\"f\",\"arguments\":{\"x\":1}}|");
 }
 
 test "a second request reuses the shared prefix" {

@@ -251,7 +251,8 @@ if ($Package) {
     if (Test-Path $stage) { Remove-Item -Recurse -Force $stage }
     New-Item -ItemType Directory -Force (Join-Path $stage 'bin') | Out-Null
     Copy-Item zig-out\bin\*.exe (Join-Path $stage 'bin')
-    Copy-Item README.md, POC.md, LICENSE $stage
+    Copy-Item README.md, POC.md, LICENSE, THIRD_PARTY.md $stage
+    Copy-Item csrc/python/LICENSE (Join-Path $stage PYTHON-LICENSE.txt)
     $zip = "$stage.zip"
     if (Test-Path $zip) { Remove-Item -Force $zip }
     Compress-Archive -Path $stage -DestinationPath $zip

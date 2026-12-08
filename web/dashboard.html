@@ -168,8 +168,8 @@
             <div id="chatfiles"></div>
             <textarea id="chatinput" rows="1" placeholder="Send a message to the model..." aria-label="Message"></textarea>
             <div class="row">
-              <button id="chatattach" class="ghost" type="button" title="Attach text files" aria-label="Attach text files"><svg class="icon" aria-hidden="true"><use href="#i-clip"/></svg></button>
-              <input id="chatfile" type="file" multiple hidden accept="text/*,application/json,.md,.markdown,.txt,.log,.csv,.tsv,.json,.jsonl,.yaml,.yml,.toml,.ini,.cfg,.conf,.xml,.html,.css,.js,.mjs,.ts,.jsx,.tsx,.py,.ipynb,.c,.h,.cpp,.hpp,.cu,.cc,.cs,.java,.kt,.go,.rs,.rb,.php,.swift,.zig,.lua,.r,.sql,.sh,.bat,.ps1,.cmake,.tex,.srt,.svg,.diff,.patch">
+              <button id="chatattach" class="ghost" type="button" title="Attach files" aria-label="Attach files"><svg class="icon" aria-hidden="true"><use href="#i-clip"/></svg></button>
+              <input id="chatfile" type="file" multiple hidden accept="image/*,.pdf,.docx,.xlsx,.pptx,.odt,.ods,.odp,.epub,text/*,application/json,.md,.markdown,.txt,.log,.csv,.tsv,.json,.jsonl,.yaml,.yml,.toml,.ini,.cfg,.conf,.xml,.html,.css,.js,.mjs,.ts,.jsx,.tsx,.py,.ipynb,.c,.h,.cpp,.hpp,.cu,.cc,.cs,.java,.kt,.go,.rs,.rb,.php,.swift,.zig,.lua,.r,.sql,.sh,.bat,.ps1,.cmake,.tex,.srt,.svg,.diff,.patch">
               <span class="grow"></span>
               <span id="chatmeter" hidden><i></i><span id="chatmetertext"></span></span>
               <button id="chatsend" class="primary" type="button"></button>
@@ -189,6 +189,9 @@
         <label class="field"><span class="line"><span>Top P</span><output id="c-topp-now"></output></span><input id="c-topp" type="range" min="0.05" max="1" step="0.05"></label>
         <label class="field">Top K<input id="c-topk" type="number" min="0" max="100000" step="1"><span class="hint">0 considers every token.</span></label>
         <label class="field">Seed<input id="c-seed" type="number" min="0" max="9007199254740991" step="1" placeholder="Random"></label>
+        <h3>Tools</h3>
+        <label class="field">Python<select id="c-code"><option value="">Off</option><option value="on">Let the model run it</option></select><span class="hint">Runs in a sandbox on the operator, without its files or network.</span></label>
+        <label class="field">Long files<select id="c-files"><option value="">Let the model search them</option><option value="whole">Send them whole</option></select></label>
         <h3>Output</h3>
         <label class="field">Longest reply (tokens)<input id="c-max" type="number" min="1" step="1" placeholder="Until the context is full"></label>
         <label class="field">Stop at<textarea id="c-stop" rows="2" placeholder="One per line, up to 4"></textarea></label>

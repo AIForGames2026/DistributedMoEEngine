@@ -26,13 +26,27 @@ pub const Format = enum { tulu, qwen3, qwen3_release, qwen38, glm };
 /// GLM-5.3-Flash takes low or high, and anything else is its default, max; Qwen4 takes xhigh, high, low or off.
 pub const Effort = enum { xhigh, high, medium, low, max, off };
 
-pub const Role = enum { system, user, assistant };
+pub const Role = enum { system, user, assistant, tool };
 
 pub const Message = struct {
     role: Role,
     content: []const u8,
     /// Qwen3 only: an assistant turn's reasoning, if the client sent it apart from the content.
     reasoning: ?[]const u8 = null,
+    /// The content in order when it holds images (TASK-75), which `content` leaves out.
+    parts: []const Part = &.{},
+    /// An assistant turn's tool calls, and the call a tool turn answers.
+    tool_calls: []const ToolCall = &.{},
+    tool_call_id: ?[]const u8 = null,
+
+    pub const Part = union(enum) { text: []const u8, image };
+};
+
+pub const ToolCall = struct {
+    id: []const u8,
+    name: []const u8,
+    /// A JSON object, parsed.
+    arguments: std.json.Value,
 };
 
 pub const Options = struct {
@@ -42,6 +56,8 @@ pub const Options = struct {
     thinking: ?bool = null,
     /// `reasoning_effort`, when the client set it; each template has its own default.
     effort: ?Effort = null,
+    /// The tools the model may call (TASK-75), as the request gives them.
+    tools: ?std.json.Value = null,
 };
 
 /// Whether the prompt itself opens the reply's reasoning, so generation starts inside it.
@@ -115,6 +131,13 @@ pub fn render(gpa: std.mem.Allocator, format: Format, messages: []const Message,
     {
         return error.NoMessages;
     }
+    for (messages) |m|
+    {
+        if (m.role == .tool or m.tool_calls.len > 0 or opts.tools != null)
+        {
+            return error.NoToolTemplate;
+        }
+    }
     switch (format)
     {
         .tulu => try renderTulu(gpa, messages, opts, out),
@@ -137,6 +160,8 @@ pub const Chat = struct {
     specials: jinja.Dict = .empty,
     /// Whether replies may hold reasoning between <think> and </think>.
     thinks: bool = false,
+    /// The template mentions tools.
+    tools: bool = false,
 
     /// From the tokenizer's chat template and special tokens.
     pub fn init(gpa: std.mem.Allocator, tok: *const Tokenizer) !Chat {
@@ -187,6 +212,7 @@ pub const Chat = struct {
 
     fn useTemplate(self: *Chat, text: []const u8) !void {
         const a = self.arena.allocator();
+        self.tools = std.mem.indexOf(u8, text, "tools") != null;
         var diag: jinja.Diag = .{};
         self.template = jinja.Template.parse(a, try a.dupe(u8, text), &diag) catch |err| switch (err) {
             error.OutOfMemory => return error.OutOfMemory,
@@ -195,6 +221,11 @@ pub const Chat = struct {
                 break :blk null;
             },
         };
+    }
+
+    /// Whether the template shows the model tools it may call (TASK-75).
+    pub fn takesTools(self: *const Chat) bool {
+        return self.template != null and self.tools;
     }
 
     /// Whether a prompt can be made at all.
@@ -224,7 +255,15 @@ pub const Chat = struct {
             const d = try a.create(jinja.Dict);
             d.* = .empty;
             try d.put(a, "role", .{ .string = @tagName(m.role) });
-            try d.put(a, "content", .{ .string = m.content });
+            try d.put(a, "content", if (m.parts.len > 0) try partsValue(a, m.parts) else .{ .string = m.content });
+            if (m.tool_calls.len > 0)
+            {
+                try d.put(a, "tool_calls", try callsValue(a, m.tool_calls));
+            }
+            if (m.tool_call_id) |id|
+            {
+                try d.put(a, "tool_call_id", .{ .string = id });
+            }
             if (m.reasoning) |r|
             {
                 try d.put(a, "reasoning_content", .{ .string = r });
@@ -244,7 +283,7 @@ pub const Chat = struct {
             try vars.put(a, e.key_ptr.*, e.value_ptr.*);
         }
         try vars.put(a, "messages", messages);
-        try vars.put(a, "tools", .none);
+        try vars.put(a, "tools", if (opts.tools) |t2| try jinja.fromJson(a, t2) else .none);
         try vars.put(a, "documents", .none);
         try vars.put(a, "add_generation_prompt", .{ .boolean = opts.add_generation_prompt });
         if (opts.thinking) |th|
@@ -281,6 +320,38 @@ pub const Chat = struct {
     }
 };
 
+fn dictOf(a: std.mem.Allocator, pairs: []const struct { []const u8, jinja.Value }) !jinja.Value {
+    const d = try a.create(jinja.Dict);
+    d.* = .empty;
+    for (pairs) |p|
+    {
+        try d.put(a, p[0], p[1]);
+    }
+    return .{ .dict = d };
+}
+
+fn partsValue(a: std.mem.Allocator, parts: []const Message.Part) !jinja.Value {
+    const list = try a.alloc(jinja.Value, parts.len);
+    for (parts, list) |p, *v|
+    {
+        v.* = switch (p) {
+            .text => |t| try dictOf(a, &.{ .{ "type", .{ .string = "text" } }, .{ "text", .{ .string = t } } }),
+            .image => try dictOf(a, &.{.{ "type", .{ .string = "image" } }}),
+        };
+    }
+    return .{ .list = list };
+}
+
+fn callsValue(a: std.mem.Allocator, calls: []const ToolCall) !jinja.Value {
+    const list = try a.alloc(jinja.Value, calls.len);
+    for (calls, list) |c, *v|
+    {
+        const f = try dictOf(a, &.{ .{ "name", .{ .string = c.name } }, .{ "arguments", try jinja.fromJson(a, c.arguments) } });
+        v.* = try dictOf(a, &.{ .{ "id", .{ .string = c.id } }, .{ "type", .{ .string = "function" } }, .{ "function", f } });
+    }
+    return .{ .list = list };
+}
+
 /// Whether a rendered prompt opens the reply's reasoning, so generation starts inside it.
 pub fn promptOpensReasoning(prompt: []const u8) bool {
     return std.mem.endsWith(u8, std.mem.trimEnd(u8, prompt, " \t\r\n"), "<think>");
@@ -304,6 +375,7 @@ fn renderGlm(gpa: std.mem.Allocator, messages: []const Message, opts: Options, o
         {
             .system => try appendAll(gpa, out, &.{ "<|system|>", m.content }),
             .user => try appendAll(gpa, out, &.{ "<|user|>", m.content }),
+            .tool => unreachable,
             .assistant => {
                 var content = m.content;
                 var reasoning: ?[]const u8 = m.reasoning;
@@ -373,6 +445,7 @@ fn renderQwen38(gpa: std.mem.Allocator, messages: []const Message, opts: Options
                 }
             },
             .user => try appendAll(gpa, out, &.{ "<|im_start|>user\n", content, "<|im_end|>\n" }),
+            .tool => unreachable,
             .assistant => try appendAll(gpa, out, &.{ "<|im_start|>assistant\n<think>\n", pyTrim(m.reasoning orelse ""), "\n</think>\n\n", content, "<|im_end|>\n" }),
         }
     }
@@ -426,6 +499,7 @@ fn renderTulu(gpa: std.mem.Allocator, messages: []const Message, opts: Options, 
         {
             .system => try appendAll(gpa, out, &.{ "<|system|>\n", m.content, "\n" }),
             .user => try appendAll(gpa, out, &.{ "<|user|>\n", m.content, "\n" }),
+            .tool => unreachable,
             .assistant => try appendAll(gpa, out, &.{ "<|assistant|>\n", m.content, "<|endoftext|>\n" }),
         }
         if (i + 1 == messages.len and opts.add_generation_prompt)
@@ -492,6 +566,7 @@ fn renderQwen3(gpa: std.mem.Allocator, messages: []const Message, opts: Options,
                 }
                 try out.appendSlice(gpa, "<|im_end|>\n");
             },
+            .tool => unreachable,
         }
     }
     if (opts.add_generation_prompt)

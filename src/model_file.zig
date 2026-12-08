@@ -392,7 +392,7 @@ pub const ModelState = struct {
 };
 
 /// Reads a GGUF header from the start of `file`, reading more until it fits.
-fn readGgufHeader(gpa: std.mem.Allocator, file: File) !struct { h: gguf.Header, prefix: []u8 } {
+pub fn readGgufHeader(gpa: std.mem.Allocator, file: File) !struct { h: gguf.Header, prefix: []u8 } {
     var want: u64 = 4 << 20;
     while (true) {
         const n = @min(want, file.bytes);

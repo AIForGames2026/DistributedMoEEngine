@@ -3,5 +3,7 @@
 *.mp4 binary
 *.gguf binary
 *.safetensors binary
+*.pack binary
+src/image_tests/* binary
 # Fixture inputs are compared byte for byte by tools/ref/ref_quant.py --check
 tests/golden/*.json text eol=lf

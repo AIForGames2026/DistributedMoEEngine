@@ -34,6 +34,7 @@
 //!   POST /api/nodes/trust        {"name", "trusted"}: a trusted node skips slow checks (signed in)
 //!   POST /api/nodes/update       {"name"}: sends this dashboard's own build to the node, which restarts on it (signed in)
 //!   POST /api/passphrase         {"passphrase"}: the cluster passphrase new nodes may link with (signed in)
+//!   POST /api/sandbox            {"code", "files"}: runs Python in the sandbox (signed in)
 //!   POST /api/handoff            {"node"}: that node becomes the operator, and this machine one of its nodes (signed in)
 //!   GET  /live, /telemetry       the router's live diagram       (signed in)
 //!   GET  /api/settings, POST /api/settings, POST /api/restart  (signed in, TASK-44)
@@ -61,6 +62,7 @@ const share = @import("share.zig");
 const share_node = @import("share_node.zig");
 const fetch = @import("fetch.zig");
 const hub = @import("hub.zig");
+const sandbox = @import("sandbox.zig");
 const mf = @import("model_file.zig");
 const loader = @import("loader.zig");
 const placement = @import("placement.zig");
@@ -76,6 +78,7 @@ const page_js = @embedFile("dashboard.js");
 const page_css = @embedFile("dashboard.css");
 const chat_js = @embedFile("chat.js");
 const search_js = @embedFile("search.js");
+const filework_js = @embedFile("filework.js");
 
 const max_nodes = 32;
 const max_conns = 64;
@@ -1036,6 +1039,10 @@ fn handle(a: std.mem.Allocator, fd: sock.Fd) !void
     {
         return sendSimple(fd, 200, "text/javascript; charset=utf-8", chat_js, "");
     }
+    if (std.mem.eql(u8, path, "/filework.js") and get)
+    {
+        return sendSimple(fd, 200, "text/javascript; charset=utf-8", filework_js, "");
+    }
     if (std.mem.eql(u8, path, "/search.js") and get)
     {
         return sendSimple(fd, 200, "text/javascript; charset=utf-8", search_js, "");
@@ -1169,6 +1176,10 @@ fn handle(a: std.mem.Allocator, fd: sock.Fd) !void
     {
         return saveSettings(a, fd, body);
     }
+    if (std.mem.eql(u8, path, "/api/sandbox"))
+    {
+        return sandboxRequest(a, fd, body);
+    }
     if (std.mem.startsWith(u8, path, "/api/hub/"))
     {
         return hubRequest(a, fd, path["/api/hub/".len..], body);
@@ -1222,6 +1233,21 @@ fn handle(a: std.mem.Allocator, fd: sock.Fd) !void
         return sendSimple(fd, 202, "application/json", "{\"ok\":true}", "");
     }
     return apiError(fd, 404, "Not found.");
+}
+
+/// Runs a program for the chat page (TASK-75).
+fn sandboxRequest(a: std.mem.Allocator, fd: sock.Fd, body: []const u8) !void
+{
+    const out = sandbox.run(a, body, engine_path, opts_global.log_dir) catch |err|
+    {
+        if (err == error.Busy)
+        {
+            return apiError(fd, 409, "Other programs are running in the sandbox. Try again in a moment.");
+        }
+        std.debug.print("dashboard: sandbox: {t}\n", .{err});
+        return apiError(fd, 500, "The sandbox could not be started.");
+    };
+    return sendSimple(fd, 200, "application/json", try std.json.Stringify.valueAlloc(a, .{ .output = out }, .{}), "");
 }
 
 /// Model Search's requests (TASK-79).
@@ -1452,7 +1478,7 @@ fn saveSettings(a: std.mem.Allocator, fd: sock.Fd, body: []const u8) !void
     return sendSimple(fd, 200, "application/json", try settingsJson(a), "");
 }
 
-const page_headers = "Content-Security-Policy: default-src 'self'; style-src 'self' 'unsafe-inline'; frame-ancestors 'self'; base-uri 'none'; form-action 'none'\r\nX-Frame-Options: SAMEORIGIN\r\n";
+const page_headers = "Content-Security-Policy: default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; frame-ancestors 'self'; base-uri 'none'; form-action 'none'\r\nX-Frame-Options: SAMEORIGIN\r\n";
 
 fn signedIn(head: http.Head) bool
 {

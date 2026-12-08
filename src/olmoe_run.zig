@@ -99,6 +99,9 @@ const hf_model = @import("hf_model.zig");
 const chat = @import("chat.zig");
 const completion = @import("completion.zig");
 const serve = @import("serve.zig");
+const vision = @import("vision.zig");
+const openai = @import("openai.zig");
+const image = @import("image.zig");
 const telemetry = @import("telemetry.zig");
 const budget = @import("budget.zig");
 const gpu =if (build_options.gpu) @import("gpu.zig") else struct {
@@ -173,6 +176,8 @@ const Options = struct {
     compare: ?[]const u8 = null,
     swarm: ?*const Swarm = null,
     serve: ?[]const u8 = null,
+    /// The vision file for `--serve` (TASK-75), instead of the one found beside the model.
+    mmproj: ?[]const u8 = null,
     ctx: usize = 4096,
     reuse: bool = true,
     record: ?[]const u8 = null,
@@ -249,6 +254,10 @@ pub fn main(init: std.process.Init) !void {
         {
             return @import("hub.zig").checkMain(all.items[2..]);
         }
+        if (all.items.len >= 2 and std.mem.eql(u8, all.items[1], "sandbox-run"))
+        {
+            return @import("sandbox.zig").childMain(all.items[2..]);
+        }
         if (all.items.len >= 2 and std.mem.eql(u8, all.items[1], "setup"))
         {
             return @import("setup.zig").main(init.gpa, all.items[2..]);
@@ -283,6 +292,7 @@ pub fn main(init: std.process.Init) !void {
             \\         --lookahead H  --extra E  --cache N  --pin L  --loaders N  --mispredict P
             \\         --tracker IP[:PORT]  --advertise IP  (a router with --tracker needs no --host; --ranks N waits for N-1 experts)
             \\         --serve [IP:]PORT  --ctx N  --no-reuse  (an OpenAI-compatible server instead of --golden)
+            \\         --mmproj FILE  (the server's vision file, if not the one beside the model)
             \\         --no-verify  (skip the CRC32C pass over loaded experts; agents pass it on trusted nodes)
             \\         --record FILE  (rank 0 records every step for the page to replay)
             \\         --placement FILE  (tfplace 1: each (layer, expert)'s rank and tier, vram|ram|nvme|hdd; TASK-56)
@@ -295,6 +305,10 @@ pub fn main(init: std.process.Init) !void {
     };
     const mode = opts.mode;
     mf.show_load = opts.serve != null;
+    if (std.mem.eql(u8, mode, "vision"))
+    {
+        return runVision(gpa, opts);
+    }
     if (std.mem.eql(u8, mode, "local")) {
         if (opts.gpu) try gpu.open();
         defer if (opts.gpu) gpu.stop();
@@ -504,6 +518,8 @@ fn parseArgs(init: std.process.Init) !Options {
             yarn_factor = try std.fmt.parseFloat(f32, value);
         } else if (std.mem.eql(u8, arg, "--kv-format")) {
             opts.kv_format = olmoe.KvFormat.parse(value) orelse return error.Usage;
+        } else if (std.mem.eql(u8, arg, "--mmproj")) {
+            opts.mmproj = value;
         } else if (std.mem.eql(u8, arg, "--serve")) {
             opts.serve = value;
         } else if (std.mem.eql(u8, arg, "--record")) {
@@ -1866,6 +1882,12 @@ fn runServe(gpa: std.mem.Allocator, l: *Loaded, moe: olmoe.Moe, opts: Options, n
     defer cache.deinit(gpa);
     const model_id = modelId(opts.model);
     var eng: ServeEngine = .{ .gpa = gpa, .w = w, .moe = moe, .cache = &cache };
+    defer eng.deinit();
+    if (tok.addedId("<|image_pad|>")) |id|
+    {
+        eng.image_token = id;
+        eng.mmproj = try findVision(gpa, opts, w.cfg, if (l.state.gguf_header) |h| h.getString("general.name") else null, name);
+    }
     return serve.run(gpa, eng.engine(opts.ctx), &tok, &prompts, .{
         .addr = addr,
         .port = port,
@@ -1877,6 +1899,90 @@ fn runServe(gpa: std.mem.Allocator, l: *Loaded, moe: olmoe.Moe, opts: Options, n
         .page = live_page,
         .live = bc,
     });
+}
+
+/// The model's vision file: `--mmproj`, or the one beside the model made for it.
+fn findVision(gpa: std.mem.Allocator, opts: Options, cfg: olmoe.Config, model_name: ?[]const u8, name: []const u8) !?[:0]u8
+{
+    if (cfg.rope_sections[0] == 0)
+    {
+        return null;
+    }
+    var arena: std.heap.ArenaAllocator = .init(gpa);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const given = opts.mmproj != null;
+    var paths: std.ArrayList([]const u8) = .empty;
+    if (opts.mmproj) |p|
+    {
+        try paths.append(a, p);
+    }
+    else
+    {
+        const dir = std.fs.path.dirname(opts.model) orelse ".";
+        for (try proc_util.fileNames(a, dir)) |f|
+        {
+            if (std.mem.endsWith(u8, f, ".gguf") and std.ascii.findIgnoreCase(f, "mmproj") != null)
+            {
+                try paths.append(a, try std.fmt.allocPrint(a, "{s}/{s}", .{ dir, f }));
+            }
+        }
+    }
+    for (paths.items) |p|
+    {
+        const path = try a.dupeSentinel(u8, p, 0);
+        const about = vision.Encoder.about(gpa, path) catch |err|
+        {
+            std.debug.print("{s}: {s} could not be read as a vision file: {t}\n", .{ name, p, err });
+            continue;
+        };
+        const same = if (model_name) |m| std.ascii.eqlIgnoreCase(m, about.name[0..about.name_len]) else false;
+        if (about.supported and about.dim == cfg.d_model and (same or given))
+        {
+            std.debug.print("{s}: images through {s}\n", .{ name, p });
+            return try gpa.dupeSentinel(u8, p, 0);
+        }
+        if (given)
+        {
+            std.debug.print("{s}: {s} does not fit this model, so it takes no images\n", .{ name, p });
+        }
+    }
+    return null;
+}
+
+/// `tfswarm vision MMPROJ --tokens IMAGE --save FILE` (TASK-75): writes an image's embeddings as
+/// f32, after their rows and columns, to check them against another engine's.
+fn runVision(gpa: std.mem.Allocator, opts: Options) !void
+{
+    if (opts.gpu)
+    {
+        try gpu.open();
+    }
+    defer if (opts.gpu) gpu.stop();
+    const path = try gpa.dupeSentinel(u8, opts.model, 0);
+    defer gpa.free(path);
+    var enc = try vision.Encoder.open(gpa, path);
+    defer enc.deinit();
+    const bytes = try mf.readWhole(gpa, opts.tokens orelse return error.Usage);
+    defer gpa.free(bytes);
+    var arena: std.heap.ArenaAllocator = .init(gpa);
+    defer arena.deinit();
+    const t0 = mf.nowNs();
+    const img = try image.decode(arena.allocator(), bytes);
+    const t1 = mf.nowNs();
+    const out = try enc.encode(arena.allocator(), img);
+    const t2 = mf.nowNs();
+    std.debug.print("vision: {d} x {d} pixels to {d} x {d} tokens; decoded in {d:.0} ms, encoded in {d:.0} ms\n", .{
+        img.width, img.height, out.cols, out.rows, @as(f64, @floatFromInt(t1 - t0)) / 1e6, @as(f64, @floatFromInt(t2 - t1)) / 1e6,
+    });
+    if (opts.save) |save|
+    {
+        var file: std.ArrayList(u8) = .empty;
+        const grid = [2]u32{ @intCast(out.rows), @intCast(out.cols) };
+        try file.appendSlice(arena.allocator(), std.mem.asBytes(&grid));
+        try file.appendSlice(arena.allocator(), std.mem.sliceAsBytes(out.embeds));
+        try writeFile(save, file.items);
+    }
 }
 
 /// The model's file name without its directory and `.gguf`.
@@ -2101,10 +2207,95 @@ const ServeEngine = struct {
     w: *const olmoe.Weights,
     moe: olmoe.Moe,
     cache: *olmoe.KvCache,
+    /// The vision file, opened when the first image comes (TASK-75), and the token images use.
+    mmproj: ?[:0]u8 = null,
+    image_token: u32 = 0,
+    encoder: ?vision.Encoder = null,
+    /// Images lately encoded, so a conversation's are not encoded again each turn.
+    seen: [openai.max_images + 1]?Seen = @splat(null),
+    looks: u64 = 0,
+
+    const Seen = struct { hash: [2]u64, image: vision.Encoded, used: u64 };
 
     fn engine(self: *ServeEngine, cap: usize) completion.Engine
     {
-        return .{ .ctx = self, .vocab = self.w.cfg.vocab, .cap = cap, .truncate = truncate, .step = step };
+        return .{
+            .ctx = self,
+            .vocab = self.w.cfg.vocab,
+            .cap = cap,
+            .truncate = truncate,
+            .step = step,
+            .eyes = if (self.mmproj != null) .{ .token = self.image_token, .look = look, .show = show } else null,
+        };
+    }
+
+    fn deinit(self: *ServeEngine) void
+    {
+        for (self.seen) |s|
+        {
+            if (s) |e|
+            {
+                self.gpa.free(e.image.embeds);
+            }
+        }
+        if (self.encoder) |*e|
+        {
+            e.deinit();
+        }
+        if (self.mmproj) |p|
+        {
+            self.gpa.free(p);
+        }
+    }
+
+    fn show(ctx: *anyopaque, scene: ?*const vision.Scene) void
+    {
+        const self: *ServeEngine = @ptrCast(@alignCast(ctx));
+        self.cache.scene = scene;
+    }
+
+    fn look(ctx: *anyopaque, file: []const u8) anyerror!vision.Encoded
+    {
+        const self: *ServeEngine = @ptrCast(@alignCast(ctx));
+        self.looks += 1;
+        const hash = [2]u64{ std.hash.Wyhash.hash(1, file), std.hash.Wyhash.hash(2, file) };
+        var oldest: usize = 0;
+        for (&self.seen, 0..) |*s, i|
+        {
+            if (s.*) |*e|
+            {
+                if (e.hash[0] == hash[0] and e.hash[1] == hash[1])
+                {
+                    e.used = self.looks;
+                    return e.image;
+                }
+            }
+            const used = if (s.*) |e| e.used else 0;
+            if (used < if (self.seen[oldest]) |e| e.used else 0)
+            {
+                oldest = i;
+            }
+        }
+        var arena: std.heap.ArenaAllocator = .init(self.gpa);
+        defer arena.deinit();
+        const img = try image.decode(arena.allocator(), file);
+        if (self.encoder == null)
+        {
+            self.encoder = vision.Encoder.open(self.gpa, self.mmproj.?) catch |err|
+            {
+                std.debug.print("serve: {s} could not be loaded: {t}\n", .{ self.mmproj.?, err });
+                return err;
+            };
+        }
+        const t0 = mf.nowNs();
+        const out = try self.encoder.?.encode(self.gpa, img);
+        std.debug.print("serve: an image of {d} x {d} pixels became {d} tokens in {d:.1} s\n", .{ img.width, img.height, out.rows * out.cols, @as(f64, @floatFromInt(mf.nowNs() - t0)) / 1e9 });
+        if (self.seen[oldest]) |e|
+        {
+            self.gpa.free(e.image.embeds);
+        }
+        self.seen[oldest] = .{ .hash = hash, .image = out, .used = self.looks };
+        return out;
     }
 
     fn truncate(ctx: *anyopaque, len: usize) usize

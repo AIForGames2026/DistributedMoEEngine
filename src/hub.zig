@@ -10,6 +10,7 @@ const gguf = @import("gguf.zig");
 const safetensors = @import("safetensors.zig");
 const olmoe = @import("olmoe.zig");
 const tokenizer = @import("tokenizer.zig");
+const vision = @import("vision.zig");
 const chat = @import("chat.zig");
 const share = @import("share.zig");
 const mf = @import("model_file.zig");
@@ -1002,6 +1003,10 @@ pub fn download(a: std.mem.Allocator, body: []const u8, models: []const u8, toke
     if (req.file.len > 0)
     {
         const parts = mf.splitCount(req.file) orelse 1;
+        addVision(a, da, &items, info, req, models, token) catch |err|
+        {
+            std.debug.print("dashboard: {s} is downloading without its vision file ({t})\n", .{ name, err });
+        };
         // The first part goes last, so nothing opens the model before all of it is there.
         var p: u32 = parts;
         while (p >= 1) : (p -= 1)
@@ -1071,8 +1076,12 @@ pub fn download(a: std.mem.Allocator, body: []const u8, models: []const u8, toke
 fn addItem(a: std.mem.Allocator, items: *std.ArrayList(Item), info: fetch.RepoInfo, req: ModelRequest, file: []const u8, dir: []const u8) !void
 {
     const f = fileNamed(info.files, file) orelse return error.MissingFile;
+    return addItemAs(a, items, f, try fetch.resolveUrl(a, req.repo, req.commit, file), std.fs.path.basename(file), dir);
+}
+
+fn addItemAs(a: std.mem.Allocator, items: *std.ArrayList(Item), f: fetch.RepoFile, url: []const u8, base: []const u8, dir: []const u8) !void
+{
     const hash: share.Hash = if (f.sha256) |h| .{ .sha256 = h } else if (f.git) |g| .{ .git = g } else return error.NoHash;
-    const base = std.fs.path.basename(file);
     if (!proc.validModelName(base))
     {
         return error.BadName;
@@ -1084,12 +1093,51 @@ fn addItem(a: std.mem.Allocator, items: *std.ArrayList(Item), info: fetch.RepoIn
         .git => |h| std.mem.readInt(u64, h[0..8], .big),
     };
     try items.append(a, .{
-        .url = try fetch.resolveUrl(a, req.repo, req.commit, file),
+        .url = url,
         .path = try std.fmt.allocPrintSentinel(a, "{s}/{s}", .{ dir, base }, 0),
         .part = try std.fmt.allocPrintSentinel(a, "{s}/{s}.{x:0>16}.part", .{ dir, base, tag }, 0),
         .bytes = f.bytes,
         .hash = hash,
     });
+}
+
+/// Adds the file a model sees images with, if the repository has one the engine reads. It is named
+/// for the repository, since they are nearly all called the same.
+fn addVision(a: std.mem.Allocator, da: std.mem.Allocator, items: *std.ArrayList(Item), info: fetch.RepoInfo, req: ModelRequest, dir: []const u8, token: ?[]const u8) !void
+{
+    const found = visionFile(info.files) orelse return;
+    const base = try std.fmt.allocPrint(a, "mmproj-{s}.gguf", .{std.fs.path.basename(req.repo)});
+    if (mf.exists(try std.fmt.allocPrintSentinel(a, "{s}/{s}", .{ dir, base }, 0)))
+    {
+        return;
+    }
+    const url = try fetch.resolveUrl(da, req.repo, req.commit, found.name);
+    var client = try fetch.Client.init();
+    defer client.deinit();
+    const h = try gguf.parse(a, try ggufHead(a, &client, url, found.bytes, token, 1 << 20), found.bytes);
+    if (vision.Encoder.supports(h))
+    {
+        try addItemAs(da, items, found, url, base, dir);
+    }
+}
+
+/// A repository's vision file, half precision if there is a choice.
+fn visionFile(files: []const fetch.RepoFile) ?fetch.RepoFile
+{
+    var best: ?fetch.RepoFile = null;
+    for (files) |f|
+    {
+        const base = std.fs.path.basename(f.name);
+        if (!std.mem.endsWith(u8, base, ".gguf") or std.ascii.findIgnoreCase(base, "mmproj") == null or !fetch.validRepoFile(f.name))
+        {
+            continue;
+        }
+        if (best == null or std.ascii.findIgnoreCase(base, "bf16") != null or (std.ascii.findIgnoreCase(base, "f16") != null and std.ascii.findIgnoreCase(best.?.name, "bf16") == null))
+        {
+            best = f;
+        }
+    }
+    return best;
 }
 
 /// Pauses, resumes or cancels a download; canceling a finished one only clears it from the list.
@@ -1419,6 +1467,9 @@ test "helper files are not models"
     try std.testing.expect(modelGguf("a/Qwen4-UD-Q4_K_M-00001-of-00002.gguf"));
     try std.testing.expect(!modelGguf("a/Qwen4-UD-Q4_K_M-00002-of-00002.gguf"));
     try std.testing.expect(!modelGguf("mmproj-F16.gguf"));
+    const sees = [_]fetch.RepoFile{ .{ .name = "a.gguf", .bytes = 1, .sha256 = null, .git = null }, .{ .name = "mmproj-F32.gguf", .bytes = 1, .sha256 = null, .git = null }, .{ .name = "mmproj-BF16.gguf", .bytes = 1, .sha256 = null, .git = null }, .{ .name = "mmproj-F16.gguf", .bytes = 1, .sha256 = null, .git = null } };
+    try std.testing.expectEqualStrings("mmproj-BF16.gguf", visionFile(&sees).?.name);
+    try std.testing.expectEqual(null, visionFile(sees[0..1]));
     try std.testing.expect(!modelGguf("model.imatrix.gguf"));
     try std.testing.expect(!modelGguf("config.json"));
 }

@@ -1,6 +1,18 @@
 const std = @import("std");
 
 const c_sources = [_][]const u8{ "csrc/tf_version.c", "csrc/tf_wire.c", "csrc/tf_crc32c.c" };
+const wasm3_sources = [_][]const u8{
+    "csrc/wasm3/m3_bind.c",     "csrc/wasm3/m3_code.c",          "csrc/wasm3/m3_compile.c",  "csrc/wasm3/m3_core.c",
+    "csrc/wasm3/m3_env.c",      "csrc/wasm3/m3_deterministic.c", "csrc/wasm3/m3_exec.c",     "csrc/wasm3/m3_function.c",
+    "csrc/wasm3/m3_info.c",     "csrc/wasm3/m3_module.c",        "csrc/wasm3/m3_parse.c",    "csrc/wasm3/m3_snapshot.c",
+    "csrc/wasm3/m3_validate.c", "csrc/wasm3/m3_xxh64.c",
+};
+// Only what Python needs is built in, and always optimized: it is an interpreter.
+const wasm3_flags = [_][]const u8{
+    "-O3",                          "-fno-sanitize=undefined", "-Dd_m3HasSnapshots=0", "-Dd_m3HasStackSwitching=0",
+    "-Dd_m3HasMemory64=0",          "-Dd_m3HasMultiMemory=0",  "-Dd_m3HasAtomics=0",   "-Dd_m3HasWideArithmetic=0",
+    "-Dd_m3GuardedMemory=0",        "-Dd_m3HasExceptionHandling=0", "-Dd_m3HasTypedRefs=0",    "-Dd_m3HasGasMetering=0",
+};
 const c_flags = [_][]const u8{ "-std=c11", "-Wall", "-Wextra", "-Werror" };
 
 pub fn build(b: *std.Build) void {
@@ -254,6 +266,10 @@ fn addIo(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.builtin.
     olmoe_mod.addAnonymousImport("dashboard.css", .{ .root_source_file = b.path("web/dashboard.css") });
     olmoe_mod.addAnonymousImport("chat.js", .{ .root_source_file = b.path("web/chat.js") });
     olmoe_mod.addAnonymousImport("search.js", .{ .root_source_file = b.path("web/search.js") });
+    olmoe_mod.addAnonymousImport("filework.js", .{ .root_source_file = b.path("web/filework.js") });
+    // The chat page's code sandbox (TASK-75): Python, and the interpreter that runs it.
+    olmoe_mod.addAnonymousImport("python.pack", .{ .root_source_file = b.path("csrc/python/python.pack") });
+    olmoe_mod.addCSourceFiles(.{ .files = &wasm3_sources, .flags = &wasm3_flags });
     // A node's own read-only view of the cluster.
     olmoe_mod.addAnonymousImport("node.html", .{ .root_source_file = b.path("web/node.html") });
     olmoe_mod.addAnonymousImport("node.js", .{ .root_source_file = b.path("web/node.js") });

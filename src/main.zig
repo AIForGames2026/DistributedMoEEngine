@@ -79,6 +79,10 @@ test {
     _ = @import("tokenizer.zig");
     _ = @import("chat.zig");
     _ = @import("jinja.zig");
+    _ = @import("image.zig");
+    _ = @import("vision.zig");
+    _ = @import("toolcall.zig");
+    _ = @import("sandbox.zig");
     _ = @import("http.zig");
     _ = @import("openai.zig");
     _ = @import("completion.zig");

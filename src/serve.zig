@@ -22,6 +22,8 @@ const jinja = @import("jinja.zig");
 const completion = @import("completion.zig");
 const tokenizer = @import("tokenizer.zig");
 const olmoe = @import("olmoe.zig");
+const vision = @import("vision.zig");
+const toolcall = @import("toolcall.zig");
 const telemetry = @import("telemetry.zig");
 
 pub const Options = struct {
@@ -53,6 +55,9 @@ const Job = struct {
 const Shared = struct {
     /// Positions the context holds.
     cap: usize,
+    /// What requests may hold besides text.
+    images: bool,
+    tools: bool,
     opts: Options,
     listen_fd: sock.Fd,
     pipe: sock.Pipe,
@@ -65,7 +70,7 @@ pub fn run(gpa: std.mem.Allocator, engine: completion.Engine, tok: *const tokeni
     defer sock.close(lfd);
     const pipe = try sock.Pipe.open();
     defer sock.close(pipe.read_end);
-    var shared: Shared = .{ .cap = engine.cap, .opts = opts, .listen_fd = lfd, .pipe = pipe };
+    var shared: Shared = .{ .cap = engine.cap, .images = engine.eyes != null, .tools = prompts.takesTools(), .opts = opts, .listen_fd = lfd, .pipe = pipe };
     if (opts.live) |b|
     {
         try b.start();
@@ -203,7 +208,7 @@ fn route(shared: *Shared, fd: sock.Fd) !bool {
             return false;
         }
         var out: std.ArrayList(u8) = .empty;
-        try openai.writeModels(a, &out, opts.model_id, unixTime(), shared.cap);
+        try openai.writeModels(a, &out, opts.model_id, unixTime(), shared.cap, shared.images, shared.tools);
         try sendBody(fd, 200, "application/json", out.items);
         return false;
     }
@@ -226,6 +231,16 @@ fn route(shared: *Shared, fd: sock.Fd) !bool {
         }
         return err;
     };
+    if (req.images.len > 0 and !shared.images)
+    {
+        try sendError(fd, 400, "This model cannot see images, or its vision file (mmproj) is not beside it.", "invalid_request_error", "messages");
+        return false;
+    }
+    if (req.tools != null and !shared.tools)
+    {
+        try sendError(fd, 400, "This model's chat template does not take tools.", "invalid_request_error", "tools");
+        return false;
+    }
     if (shared.waiting.fetchAdd(1, .acq_rel) > opts.queue)
     {
         _ = shared.waiting.fetchSub(1, .acq_rel);
@@ -269,13 +284,14 @@ fn answer(gpa: std.mem.Allocator, engine: completion.Engine, session: *completio
     const fd = job.fd;
 
     var text: std.ArrayList(u8) = .empty;
-    const chat_opts: chat.Options = .{ .thinking = req.thinking, .effort = req.effort };
+    const chat_opts: chat.Options = .{ .thinking = req.thinking, .effort = req.effort, .tools = req.tools };
     var diag: jinja.Diag = .{};
     prompts.render(a, req.messages, chat_opts, &diag, &text) catch |err| switch (err) {
         error.TemplateRefused => return sendError(fd, 400, try std.fmt.allocPrint(a, "The chat template refused these messages: {s}", .{diag.msg}), "invalid_request_error", "messages"),
         error.TemplateFailed => return sendError(fd, 400, try std.fmt.allocPrint(a, "The chat template failed on these messages: {s}", .{diag.msg}), "invalid_request_error", "messages"),
         error.SystemNotFirst => return sendError(fd, 400, "A system message must come first.", "invalid_request_error", "messages"),
         error.NoUserQuery => return sendError(fd, 400, "The messages need a user turn that is not a tool response.", "invalid_request_error", "messages"),
+        error.NoToolTemplate => return sendError(fd, 400, "This model's chat template does not take tools.", "invalid_request_error", "messages"),
         error.UnsupportedEffort => return sendError(fd, 400, "This model does not take that reasoning_effort.", "invalid_request_error", "chat_template_kwargs"),
         else => return err,
     };
@@ -287,13 +303,53 @@ fn answer(gpa: std.mem.Allocator, engine: completion.Engine, session: *completio
         }
         return err;
     };
+    var keys: ?[]const u32 = null;
+    var scene: vision.Scene = .{};
+    if (req.images.len > 0)
+    {
+        const eyes = engine.eyes.?;
+        const spans = try a.alloc(vision.Scene.Span, req.images.len);
+        for (req.images, spans, 1..) |file, *s, i|
+        {
+            const e = eyes.look(engine.ctx, file) catch |err| {
+                if (err == error.OutOfMemory)
+                {
+                    return err;
+                }
+                return sendError(fd, 400, try std.fmt.allocPrint(a, "Image {d} could not be read: {s}", .{ i, imageError(err) }), "invalid_request_error", "messages");
+            };
+            s.* = .{ .at = 0, .rows = e.rows, .cols = e.cols, .embeds = e.embeds };
+        }
+        const placed = try vision.placeImages(a, prompt.items, eyes.token, req.images, spans) orelse
+            return sendError(fd, 400, "The chat template did not place every image, or a message holds the model's image token as text.", "invalid_request_error", "messages");
+        prompt = placed.prompt;
+        keys = placed.keys.items;
+        scene.spans = spans;
+    }
     if (prompt.items.len >= engine.cap)
     {
         const msg = try std.fmt.allocPrint(a, "The prompt is {d} tokens; this server's context holds {d} (start it with a larger --ctx).", .{ prompt.items.len, engine.cap });
         return sendErrorCode(fd, 400, msg, "invalid_request_error", "messages", "context_length_exceeded");
     }
 
+    if (engine.eyes) |eyes|
+    {
+        eyes.show(engine.ctx, if (scene.spans.len > 0) &scene else null);
+    }
+    defer if (engine.eyes) |eyes| eyes.show(engine.ctx, null);
+
     var stop_buf: [4]u32 = undefined;
+    var stop_ids: std.ArrayList(u32) = .empty;
+    try stop_ids.appendSlice(a, prompts.stopIds(tok, &stop_buf));
+    const harmony = completion.harmonyOf(tok);
+    if (harmony != null and req.tools != null)
+    {
+        // gpt-oss ends a tool call with a token of its own.
+        if (tok.addedId("<|call|>")) |id|
+        {
+            try stop_ids.append(a, id);
+        }
+    }
     var sampler = olmoe.Sampler.seeded(req.temperature, req.top_k, req.seed orelse opts.clock());
     sampler.top_p = req.top_p;
     const think_open = tok.addedId("<think>");
@@ -302,17 +358,19 @@ fn answer(gpa: std.mem.Allocator, engine: completion.Engine, session: *completio
         .max_tokens = req.max_tokens,
         .sampler = sampler,
         .stop = req.stop,
-        .stop_ids = prompts.stopIds(tok, &stop_buf),
+        .stop_ids = stop_ids.items,
+        .tools = req.tools != null,
+        .keys = keys,
         .think = if (prompts.thinks and think_open != null and think_close != null) .{ .open = think_open.?, .close = think_close.? } else null,
         .reasoning_first = chat.promptOpensReasoning(text.items),
-        .harmony = completion.harmonyOf(tok),
+        .harmony = harmony,
         .chunk = opts.chunk,
         .reuse = opts.reuse,
         .clock = opts.clock,
     };
     const ids: openai.Ids = .{ .id = try std.fmt.allocPrint(a, "chatcmpl-tf{x}{d}", .{ opts.clock() & 0xffffff, count }), .created = unixTime(), .model = opts.model_id };
 
-    var out: Out = .{ .fd = fd, .a = a, .ids = ids, .stream = req.stream, .live = opts.live };
+    var out: Out = .{ .fd = fd, .a = a, .ids = ids, .stream = req.stream, .live = opts.live, .tools = req.tools };
     if (opts.live) |b|
     {
         var n: std.ArrayList(u8) = .empty;
@@ -352,6 +410,7 @@ fn answer(gpa: std.mem.Allocator, engine: completion.Engine, session: *completio
         }
         return err;
     };
+    const finish: openai.Finish = if (out.calls.items.len > 0 and r.finish == .stop) .tool_calls else r.finish;
     var stats = r.stats;
     if (req.return_tokens)
     {
@@ -361,21 +420,21 @@ fn answer(gpa: std.mem.Allocator, engine: completion.Engine, session: *completio
     var tail: std.ArrayList(u8) = .empty;
     if (req.stream)
     {
-        try openai.writeChunk(a, &tail, ids, .{ .finish = r.finish });
+        try openai.writeChunk(a, &tail, ids, .{ .finish = finish });
         try openai.writeUsageChunk(a, &tail, ids, stats, req.include_usage);
         out.send(tail.items) catch {};
     }
     else
     {
         var body: std.ArrayList(u8) = .empty;
-        try openai.writeCompletion(a, &body, ids, out.content.items, out.reasoning.items, r.finish, stats);
+        try openai.writeCompletion(a, &body, ids, out.content.items, out.reasoning.items, out.calls.items, finish, stats);
         try sendBody(fd, 200, "application/json", body.items);
     }
     const decode_rate = if (stats.decode_ns > 0) @as(f64, @floatFromInt(stats.decode_steps)) / (@as(f64, @floatFromInt(stats.decode_ns)) / 1e9) else 0;
     if (opts.live) |b|
     {
         const n = try std.fmt.allocPrint(a, "{{\"t\":\"done\",\"id\":{d},\"finish\":\"{t}\",\"prompt_tokens\":{d},\"cached_tokens\":{d},\"completion_tokens\":{d},\"ttft_ms\":{d:.1},\"decode_tokens_per_s\":{d:.2}}}", .{
-            count, r.finish, stats.prompt_tokens, stats.cached_tokens, stats.completion_tokens, @as(f64, @floatFromInt(stats.ttft_ns)) / 1e6, decode_rate,
+            count, finish, stats.prompt_tokens, stats.cached_tokens, stats.completion_tokens, @as(f64, @floatFromInt(stats.ttft_ns)) / 1e6, decode_rate,
         });
         b.note(n);
     }
@@ -389,7 +448,7 @@ fn answer(gpa: std.mem.Allocator, engine: completion.Engine, session: *completio
         secs,
         @as(f64, @floatFromInt(stats.ttft_ns)) / 1e6,
         decode_rate,
-        r.finish,
+        finish,
     });
 }
 
@@ -404,9 +463,15 @@ const Out = struct {
     content: std.ArrayList(u8) = .empty,
     reasoning: std.ArrayList(u8) = .empty,
     scratch: std.ArrayList(u8) = .empty,
+    tools: ?std.json.Value = null,
+    calls: std.ArrayList(openai.ReplyCall) = .empty,
 
     fn emit(ctx: *anyopaque, channel: openai.Channel, text: []const u8) anyerror!void {
         const self: *Out = @ptrCast(@alignCast(ctx));
+        if (channel == .tool)
+        {
+            return self.call(text);
+        }
         if (self.live) |b|
         {
             if (b.recording)
@@ -428,6 +493,27 @@ const Out = struct {
         try self.send(self.scratch.items);
     }
 
+    /// A tool call's text; one that makes no sense goes out as it is.
+    fn call(self: *Out, text: []const u8) anyerror!void {
+        const found = try toolcall.parse(self.a, try self.a.dupe(u8, text), self.tools);
+        if (found.len == 0)
+        {
+            return emit(self, .content, text);
+        }
+        for (found) |c|
+        {
+            const i = self.calls.items.len;
+            const rc: openai.ReplyCall = .{ .index = i, .id = try std.fmt.allocPrint(self.a, "call_{s}_{d}", .{ self.ids.id[@min(self.ids.id.len, "chatcmpl-".len)..], i }), .call = c };
+            try self.calls.append(self.a, rc);
+            if (self.stream)
+            {
+                self.scratch.clearRetainingCapacity();
+                try openai.writeChunk(self.a, &self.scratch, self.ids, .{ .call = rc });
+                try self.send(self.scratch.items);
+            }
+        }
+    }
+
     /// How much of the prompt is read, as an event-stream comment, which other clients skip.
     fn read(ctx: *anyopaque, done: usize, total: usize) anyerror!void {
         const self: *Out = @ptrCast(@alignCast(ctx));
@@ -439,6 +525,17 @@ const Out = struct {
         sendAll(self.fd, bytes) catch return error.ClientGone;
     }
 };
+
+fn imageError(err: anyerror) []const u8 {
+    return switch (err) {
+        error.NotAnImage => "it is not a PNG or a JPEG.",
+        error.BadImage => "the file is damaged.",
+        error.UnsupportedImage => "it is a kind of JPEG that is not supported.",
+        error.ImageTooLarge => "it has too many pixels.",
+        error.ImageTooNarrow => "it is far longer than it is wide.",
+        else => "the vision file (mmproj) could not be loaded.",
+    };
+}
 
 fn unixTime() i64 {
     return plat.unixNow();

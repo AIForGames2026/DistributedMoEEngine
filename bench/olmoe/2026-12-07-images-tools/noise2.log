@@ -1,0 +1,6 @@
+noise 3e-6
+token 29: the engine picked 279, the reference 1070, 0.1703 higher
+63 of 64 tokens are the reference's choice
+noise 1e-5
+64 of 64 tokens are the reference's choice
+NOISE_DONE

@@ -326,6 +326,12 @@ button.chatpick:hover:not(:disabled) { background: none; }
 .filechip { display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px; border: 1px solid var(--line); border-radius: 8px; font-size: 12px; overflow-wrap: anywhere; }
 .filechip .icon { width: 14px; height: 14px; }
 .filechip button { padding: 0; }
+.filechip img { width: 32px; height: 32px; object-fit: cover; border-radius: 4px; }
+.files .shot { max-width: min(320px, 100%); max-height: 320px; width: auto; height: auto; border-radius: 8px; border: 1px solid var(--line); }
+.steps { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.steps:empty { display: none; }
+.steps summary { overflow-wrap: anywhere; }
+.steps .result { max-height: 320px; overflow: auto; margin: 6px 0; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 12px; color: var(--muted); }
 
 .prose { font-size: 15px; line-height: 1.65; overflow-wrap: anywhere; min-width: 0; }
 .prose > * { margin-block: 12px; }

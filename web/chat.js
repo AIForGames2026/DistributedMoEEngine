@@ -1,8 +1,11 @@
 // The dashboard's Chat page: conversations with the loaded model, kept in this browser.
 "use strict";
 
-const DEFAULTS = { system: "", think: "", effort: "", temperature: 0.7, top_p: 0.95, top_k: 40, max_tokens: "", seed: "", stop: "" };
-const MAX_FILE = 512 * 1024;
+const DEFAULTS = { system: "", think: "", effort: "", temperature: 0.7, top_p: 0.95, top_k: 40, max_tokens: "", seed: "", stop: "", files: "", code: "" };
+const MAX_TEXT_FILE = 8 * 1024 * 1024;
+const MAX_DOCUMENT = 64 * 1024 * 1024;
+// The most times in a row a model may use its tools before it must answer.
+const MAX_ROUNDS = 16;
 
 const talk = {
   db: null, chats: new Map(), ready: null, current: null, live: null, editing: null, files: [],
@@ -243,9 +246,9 @@ function cleanChat(raw) {
   const messages = [];
   for (const m of Array.isArray(raw.messages) ? raw.messages : []) {
     if (m.role === "user") {
-      messages.push({ id: newId(), role: "user", content: str(m.content), files: (Array.isArray(m.files) ? m.files : []).map((f) => ({ name: str(f.name, "file"), text: str(f.text) })) });
+      messages.push({ id: newId(), role: "user", content: str(m.content), files: (Array.isArray(m.files) ? m.files : []).map(cleanFile), found: str(m.found) });
     } else if (m.role === "assistant" && Array.isArray(m.alts) && m.alts.length > 0) {
-      const alts = m.alts.map((x) => ({ content: str(x.content), reasoning: str(x.reasoning), model: str(x.model), thought: Number(x.thought) || 0, error: str(x.error), stats: cleanStats(x.stats) }));
+      const alts = m.alts.map((x) => ({ content: str(x.content), reasoning: str(x.reasoning), model: str(x.model), thought: Number(x.thought) || 0, error: str(x.error), stats: cleanStats(x.stats), steps: (Array.isArray(x.steps) ? x.steps : []).map((s) => ({ content: str(s.content), reasoning: str(s.reasoning), calls: (Array.isArray(s.calls) ? s.calls : []).map((k) => ({ id: str(k.id), name: str(k.name), arguments: str(k.arguments, "{}"), result: str(k.result) })) })) }));
       messages.push({ id: newId(), role: "assistant", alts, pick: Math.min(alts.length - 1, Math.max(0, Number(m.pick) | 0)) });
     }
   }
@@ -257,6 +260,14 @@ function cleanChat(raw) {
     }
   }
   return { id: newId(), title: str(raw.title, "Imported chat").slice(0, 120), named: true, created: num(raw.created), updated: num(raw.updated), settings, messages };
+}
+
+function cleanFile(f) {
+  const name = typeof f.name === "string" ? f.name : "file";
+  if (typeof f.image === "string" && /^data:image\/(png|jpeg);base64,[\w+/=]+$/.test(f.image)) {
+    return { name, image: f.image, width: Number(f.width) || 0, height: Number(f.height) || 0 };
+  }
+  return { name, text: typeof f.text === "string" ? f.text : "" };
 }
 
 function cleanStats(s) {
@@ -368,7 +379,7 @@ function messageNode(m, i) {
   }
   if (mine) {
     if (m.files && m.files.length) {
-      node.append(el("div", { class: "files" }, ...m.files.map((f) => el("span", { class: "filechip" }, icon("clip"), f.name))));
+      node.append(el("div", { class: "files" }, ...m.files.map((f) => f.image ? el("img", { class: "shot", src: f.image, alt: f.name, title: f.name, width: f.width, height: f.height }) : el("span", { class: "filechip" }, icon("clip"), f.name))));
     }
     if (m.content) {
       node.append(el("div", { class: "bubble" }, m.content));
@@ -377,7 +388,7 @@ function messageNode(m, i) {
     const think = el("details", { class: "think" }, el("summary"), el("div", { class: "prose" }));
     think.open = talk.opened.get(m.id) || false;
     think.addEventListener("toggle", () => talk.opened.set(m.id, think.open));
-    node.append(think, el("div", { class: "reading muted small" }), el("div", { class: "prose answer" }), el("div", { class: "msgerror error" }), el("div", { class: "stats" }));
+    node.append(el("div", { class: "steps" }), think, el("div", { class: "reading muted small" }), el("div", { class: "prose answer" }), el("div", { class: "msgerror error" }), el("div", { class: "stats" }));
     fillReply(node, m);
   }
   const tools = el("div", { class: "tools" });
@@ -456,6 +467,7 @@ function editor(m, i) {
     now.content = box.value;
     if (m.role === "user") {
       m.files = files;
+      delete m.found;
     }
     talk.editing = null;
     keep(c);
@@ -491,7 +503,8 @@ function editor(m, i) {
 function fillReply(node, m) {
   const r = pickOf(m);
   const busy = !!talk.live && talk.live.m === m;
-  const think = node.querySelector(".think");
+  drawSteps(node.querySelector(".steps"), r.steps || []);
+  const think = node.querySelector(":scope > .think");
   think.hidden = !r.reasoning;
   if (r.reasoning) {
     const going = busy && !r.content;
@@ -511,6 +524,68 @@ function fillReply(node, m) {
   const s = !busy && r.stats;
   const parts = s ? [s.rate ? `${s.rate.toFixed(1)} tokens/s` : "", s.tokens ? plural(s.tokens, "token") : "", s.first ? `${(s.first / 1000).toFixed(2)} s to first token` : "", s.end] : [];
   node.querySelector(".stats").replaceChildren(...parts.filter(Boolean).map((t) => el("span", { class: "badge" }, t)));
+}
+
+// What the model did with its tools on the way to its answer.
+function drawSteps(box, steps) {
+  const look = steps.map((s) => s.calls.map((k) => k.result === undefined ? "." : "x").join("")).join(" ");
+  if (box.dataset.look === look) {
+    return;
+  }
+  box.dataset.look = look;
+  const fold = (title, going, fill) => {
+    const d = el("details", { class: "think" + (going ? " going" : "") }, el("summary", {}, title));
+    d.addEventListener("toggle", () => d.append(fill()), { once: true });
+    return d;
+  };
+  const kids = [];
+  for (const s of steps) {
+    if (s.reasoning) {
+      kids.push(fold("Thoughts", false, () => {
+        const p = el("div", { class: "prose" });
+        prose(p, s.reasoning);
+        return p;
+      }));
+    }
+    if (s.content.trim()) {
+      const p = el("div", { class: "prose" });
+      prose(p, s.content);
+      kids.push(p);
+    }
+    for (const k of s.calls) {
+      kids.push(fold(callTitle(k), k.result === undefined, () => el("div", {},
+        k.name === "run_python" ? codeBlock(String(callArgs(k).code ?? ""), "python") : null,
+        el("pre", { class: "mono result", tabindex: "0" }, k.result === undefined ? "Not finished." : k.result))));
+    }
+  }
+  box.replaceChildren(...kids);
+}
+
+function callTitle(k) {
+  const a = callArgs(k);
+  const where = a.file ? ` in ${a.file}` : "";
+  if (k.name === "grep") {
+    return `Looked for ${a.pattern}${where}`;
+  }
+  if (k.name === "search_files") {
+    return `Searched for "${a.query}"${where}`;
+  }
+  if (k.name === "read_file") {
+    return `Read ${a.file}${a.start ? ` from line ${a.start}` : ""}`;
+  }
+  if (k.name === "run_python") {
+    return "Ran Python";
+  }
+  return `Used ${k.name}`;
+}
+
+function callArgs(k) {
+  try {
+    const a = JSON.parse(k.arguments);
+    return a && typeof a === "object" ? a : {};
+  } catch (e) {
+    return {};
+  }
 }
 
 function toEnd(force) {
@@ -624,22 +699,123 @@ $("chatmodel").addEventListener("click", modelMenu);
 $("chatemptyload").addEventListener("click", modelMenu);
 $("chateject").addEventListener("click", () => act("/api/stop", {}));
 
+const TOOLS = [
+  ["search_files", "Finds the passages of the attached files that best match some words. Good for questions about what a file says.", { query: ["string", "The words to look for"], file: ["string", "Search only this file"] }, ["query"]],
+  ["grep", "Lists the lines of the attached files that match a regular expression, with their line numbers.", { pattern: ["string", "A JavaScript regular expression"], file: ["string", "Look only in this file"], ignore_case: ["boolean", "Ignore case (the default is true)"], context: ["integer", "How many lines to show around each match"] }, ["pattern"]],
+  ["read_file", "Reads lines of an attached file.", { file: ["string", "The file's name"], start: ["integer", "The first line, counting from 1"], lines: ["integer", "How many lines (the default is 200)"] }, ["file"]],
+  ["run_python", "Runs a Python 3 program and returns what it prints. It has the standard library only (no numpy or other packages), no network, and 20 seconds. Nothing is kept between runs. The chat's attached text files are in its current folder.", { code: ["string", "The program"] }, ["code"]],
+].map(([name, description, args, required]) => ({ type: "function", function: { name, description, parameters: { type: "object", properties: Object.fromEntries(Object.entries(args).map(([k, [type, about]]) => [k, { type, description: about }])), required } } }));
+
+const contextSize = () => (last && last.run.settings && last.run.settings.ctx) || 8192;
+// About 3.5 characters a token; the server counts exactly when it is sent.
+const guessTokens = (f) => f.image ? Math.ceil(f.width * f.height / 1024) : Math.ceil(f.text.length / 3.5);
+const isLong = (f, c) => !f.image && c.settings.files !== "whole" && guessTokens(f) > Math.min(8000, contextSize() / 4);
+
+// The text files of a chat's messages up to `end`, and whether any is too long to send whole.
+function chatFiles(c, end) {
+  const files = c.messages.slice(0, end).flatMap((m) => m.files || []).filter((f) => !f.image);
+  return { files: files.map((f) => ({ name: f.name, text: f.text })), long: files.some((f) => isLong(f, c)) };
+}
+
+// Runs a job in a worker, which is stopped if it takes too long or `signal` says so.
+function fileWork(job, seconds, signal) {
+  return new Promise((resolve, reject) => {
+    const w = new Worker("/filework.js");
+    const end = (run, v) => {
+      clearTimeout(timer);
+      w.terminate();
+      run(v);
+    };
+    const timer = setTimeout(() => end(reject, new Error("it took too long")), seconds * 1000);
+    if (signal) {
+      signal.addEventListener("abort", () => end(reject, new Error("stopped")), { once: true });
+    }
+    w.onmessage = (ev) => ev.data.error ? end(reject, new Error(ev.data.error)) : end(resolve, ev.data.text);
+    w.onerror = (ev) => end(reject, new Error(ev.message || "the page's file reader did not load"));
+    w.postMessage(job);
+  });
+}
+
+// How many characters of a file one tool call may return.
+const toolRoom = () => Math.max(2000, Math.min(24000, contextSize() * 3.5 / 8));
+
+async function runTool(k, files, signal) {
+  try {
+    if (k.name === "run_python") {
+      return await runPython(String(callArgs(k).code ?? ""), files, signal);
+    }
+    return await fileWork({ kind: "tool", name: k.name, args: callArgs(k), files, room: toolRoom() }, 8, signal);
+  } catch (e) {
+    return `The tool failed: ${e.message}.`;
+  }
+}
+
+// Files past what a request may hold are left out.
+async function runPython(code, files, signal) {
+  let room = 6e6 - code.length;
+  const fit = files.filter((f) => (room -= f.text.length * 1.2) > 0);
+  const res = await fetch("/api/sandbox", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ code, files: fit }), signal });
+  const d = await res.json();
+  if (!res.ok) {
+    throw new Error(d.error && d.error.message || d.error || res.statusText);
+  }
+  return d.output.length > toolRoom() ? d.output.slice(0, toolRoom()) + "\n(more output was cut)" : d.output;
+}
+
+// A model without tools is given the passages of long files that match each message instead.
+async function findPassages(c, end, signal) {
+  const m = c.messages.slice(0, end).findLast((x) => x.role === "user");
+  if (!m || m.found || modelTools || !m.content.trim()) {
+    return;
+  }
+  const files = c.messages.slice(0, end).flatMap((x) => x.files || []).filter((f) => isLong(f, c));
+  if (files.length) {
+    m.found = await runTool({ name: "search_files", arguments: JSON.stringify({ query: m.content }) }, files, signal);
+  }
+}
+
+function fileText(f, c) {
+  if (f.image) {
+    return modelInputs.includes("image") ? "" : `[Image: ${f.name}. You cannot see it.]\n\n`;
+  }
+  if (isLong(f, c)) {
+    const lines = f.text.split("\n").length;
+    return `File: ${f.name} (${lines} lines, too long to show here. ${modelTools ? "Use the search_files, grep and read_file tools to look in it." : "Passages that match the question are below."})\n\n`;
+  }
+  const f3 = fence(f.text);
+  return `File: ${f.name}\n${f3}\n${f.text}\n${f3}\n\n`;
+}
+
+// A reply's tool calls and what they returned, as the model is sent them.
+function stepMessages(r) {
+  return (r.steps || []).flatMap((s) => [
+    { role: "assistant", content: s.content, ...(s.reasoning ? { reasoning_content: s.reasoning } : {}), tool_calls: s.calls.map((k) => ({ id: k.id, type: "function", function: { name: k.name, arguments: k.arguments } })) },
+    ...s.calls.map((k) => ({ role: "tool", tool_call_id: k.id, content: k.result || "Stopped." })),
+  ]);
+}
+
+const asParts = (content) => typeof content === "string" ? [{ type: "text", text: content }] : content;
+
 // What the model is sent: the system prompt, then the messages, with two in a row from one side joined.
-function chatMessages(c, end) {
+function chatMessages(c, end, tools) {
   const out = [];
   if (c.settings.system.trim()) {
     out.push({ role: "system", content: c.settings.system });
   }
   for (const m of c.messages.slice(0, end)) {
     const r = pickOf(m);
-    const files = (m.files || []).map((f) => `File: ${f.name}\n${fence(f.text)}\n${f.text}\n${fence(f.text)}\n\n`).join("");
-    const content = files + r.content;
-    if (!content) {
+    if (tools) {
+      out.push(...stepMessages(r));
+    }
+    const images = (m.files || []).filter((f) => f.image && modelInputs.includes("image"));
+    const text = (m.files || []).map((f) => fileText(f, c)).join("") + r.content + (m.found && !modelTools ? `\n\nFrom the attached files:\n\n${m.found}` : "");
+    if (!text && !images.length) {
       continue;
     }
+    const content = images.length ? [...images.map((f) => ({ type: "image_url", image_url: { url: f.image } })), { type: "text", text }] : text;
     const before = out[out.length - 1];
-    if (before && before.role === m.role) {
-      before.content += "\n\n" + content;
+    if (before && before.role === m.role && !before.tool_calls) {
+      before.content = typeof before.content === "string" && typeof content === "string" ? before.content + "\n\n" + content : [...asParts(before.content), ...asParts(content)];
     } else {
       out.push({ role: m.role, content, ...(r.reasoning ? { reasoning_content: r.reasoning } : {}) });
     }
@@ -650,9 +826,18 @@ function chatMessages(c, end) {
 // Backticks longer than any run of them in the text.
 const fence = (text) => "`".repeat(Math.max(3, ...[...text.matchAll(/`{3,}/g)].map((x) => x[0].length + 1)));
 
-function requestBody(c, end) {
+function requestBody(c, end, r) {
   const s = c.settings;
-  const body = { model: modelId || "default", messages: chatMessages(c, end), stream: true, stream_options: { include_usage: true }, temperature: Number(s.temperature), top_p: Number(s.top_p), top_k: Number(s.top_k) };
+  const long = chatFiles(c, end).long;
+  const code = s.code === "on";
+  const tools = modelTools && (long || code);
+  const body = { model: modelId || "default", messages: [...chatMessages(c, end, tools), ...(tools ? stepMessages(r) : [])], stream: true, stream_options: { include_usage: true }, temperature: Number(s.temperature), top_p: Number(s.top_p), top_k: Number(s.top_k) };
+  if (tools) {
+    body.tools = TOOLS.filter((t) => t.function.name === "run_python" ? code : long);
+    if (r.steps && r.steps.length >= MAX_ROUNDS) {
+      body.tool_choice = "none";
+    }
+  }
   if (s.max_tokens) {
     body.max_tokens = Number(s.max_tokens);
   }
@@ -713,7 +898,7 @@ function regenerate(c, m) {
   if (!canSend()) {
     return;
   }
-  m.alts = m.alts.filter((x) => x.content || x.reasoning);
+  m.alts = m.alts.filter((x) => x.content || x.reasoning || (x.steps && x.steps.length));
   m.alts.push({ content: "", reasoning: "" });
   m.pick = m.alts.length - 1;
   generate(c, m);
@@ -753,7 +938,6 @@ function tooLong(message) {
 async function generate(c, m, draft) {
   const r = pickOf(m);
   const live = { chat: c, m, abort: new AbortController() };
-  const body = requestBody(c, c.messages.indexOf(m));
   talk.live = live;
   r.model = modelId || last.run.model;
   const start = performance.now();
@@ -785,7 +969,14 @@ async function generate(c, m, draft) {
     }
   };
   const stats = { tokens: 0, total: 0, rate: 0, first: 0, end: "" };
-  try {
+  // One request, whose text goes into `r`. Returns the tools the model wants run.
+  const round = async () => {
+    const at = c.messages.indexOf(m);
+    const body = requestBody(c, at, r);
+    const calls = [];
+    const before = stats.tokens;
+    let thinkingAt = 0;
+    live.read = null;
     const res = await fetch("/v1/chat/completions", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body), signal: live.abort.signal });
     if (res.status === 401) {
       showLogin();
@@ -825,7 +1016,7 @@ async function generate(c, m, draft) {
         }
         const d = JSON.parse(line.slice(6));
         if (d.usage) {
-          stats.tokens = d.usage.completion_tokens;
+          stats.tokens = before + d.usage.completion_tokens;
           stats.total = d.usage.total_tokens;
         }
         if (d.tfswarm) {
@@ -842,11 +1033,18 @@ async function generate(c, m, draft) {
         if (delta.reasoning_content || delta.content) {
           pieces++;
           firstAt ||= performance.now();
+          thinkingAt ||= performance.now();
+        }
+        for (const t of delta.tool_calls || []) {
+          const k = calls[t.index || 0] ||= { id: "", name: "", arguments: "" };
+          k.id += t.id || "";
+          k.name += (t.function && t.function.name) || "";
+          k.arguments += (t.function && t.function.arguments) || "";
         }
         r.reasoning += delta.reasoning_content || "";
         if (delta.content) {
           if (r.reasoning && !r.content) {
-            r.thought = performance.now() - firstAt;
+            r.thought = performance.now() - thinkingAt;
           }
           r.content += delta.content;
         }
@@ -856,11 +1054,35 @@ async function generate(c, m, draft) {
     if (!ended) {
       throw new Error("The connection closed before the reply was finished.");
     }
+    if (r.reasoning && !r.content && thinkingAt) {
+      r.thought = performance.now() - thinkingAt;
+    }
+    return calls.filter(Boolean);
+  };
+  try {
+    await findPassages(c, c.messages.indexOf(m), live.abort.signal);
+    for (;;) {
+      const calls = await round();
+      if (!calls.length || (r.steps && r.steps.length >= MAX_ROUNDS)) {
+        break;
+      }
+      (r.steps ||= []).push({ content: r.content, reasoning: r.reasoning, calls });
+      r.content = "";
+      r.reasoning = "";
+      r.thought = 0;
+      draw();
+      const { files } = chatFiles(c, c.messages.indexOf(m));
+      for (const k of calls) {
+        k.result = await runTool(k, files, live.abort.signal);
+        live.abort.signal.throwIfAborted();
+        draw();
+      }
+    }
   } catch (e) {
     if (live.abort.signal.aborted) {
       stats.end = "Stopped";
       stats.tokens = pieces;
-    } else if (e.long && draft) {
+    } else if (e.long && draft && !r.steps) {
       talk.live = null;
       return takeBack(c, draft, e.message);
     } else {
@@ -869,9 +1091,6 @@ async function generate(c, m, draft) {
   }
   clearTimeout(timer);
   stats.first = firstAt ? firstAt - start : 0;
-  if (r.reasoning && !r.content && firstAt) {
-    r.thought = performance.now() - firstAt;
-  }
   r.stats = stats;
   talk.live = null;
   if (talk.chats.has(c.id)) {
@@ -911,12 +1130,12 @@ $("chatinput").addEventListener("input", () => {
 });
 
 // Files that are not text, by what the model would need to read to use them.
+const IMAGE = /\.(png|jpe?g|gif|webp|bmp|ico|tiff?|heic|avif|psd)$/i;
+const DOCUMENT = /\.(pdf|docx|xlsx|pptx|od[tsp]|epub)$/i;
 const MEDIA = [
-  ["image", /^image\/(?!svg)/, /\.(png|jpe?g|gif|webp|bmp|ico|tiff?|heic|avif|psd)$/i, "an image"],
   ["audio", /^audio\//, /\.(mp3|wav|flac|ogg|m4a|aac)$/i, "audio"],
   ["video", /^video\/(?!mp2t|vnd\.dlna)/, /\.(mp4|mov|mkv|avi|webm)$/i, "a video"],
-  ["file", /^application\/pdf$/, /\.pdf$/i, "a PDF"],
-  ["file", /officedocument|msword|ms-excel|ms-powerpoint|opendocument/, /\.(docx?|xlsx?|pptx?|od[tsp]|rtf|epub)$/i, "a document"],
+  ["file", /msword|ms-excel|ms-powerpoint|rtf$/, /\.(doc|xls|ppt|rtf)$/i, "an old kind of document"],
   ["file", /zip|x-tar|gzip|x-7z|x-rar/, /\.(zip|tar|t?gz|7z|rar|xz|zst|gguf|safetensors|exe|dll|iso)$/i, "not text"],
 ];
 
@@ -933,13 +1152,57 @@ function decodeText(bytes) {
   return /[\0-\x08\x0e-\x1a\x1c-\x1f]/.test(text) ? null : text.replace(/\r\n?/g, "\n");
 }
 
-async function readFile(f) {
-  const kind = MEDIA.find(([, type, name]) => type.test(f.type) || name.test(f.name));
-  if (kind && !modelInputs.includes(kind[0])) {
-    return { why: `${f.name} is ${kind[3]}, and this model reads only text.${kind[0] === "file" && kind[3] !== "not text" ? " Save it as plain text to attach it." : ""}` };
+// An image as the model sees one: at most about a million pixels, as PNG or JPEG.
+async function readImage(f) {
+  if (!modelInputs.includes("image")) {
+    return { why: `${f.name} is an image, and this model cannot see images.` };
   }
-  if (f.size > MAX_FILE) {
-    return { why: `${f.name} is too large: the limit is ${MAX_FILE / 1024} KB.` };
+  let bitmap;
+  try {
+    bitmap = await createImageBitmap(f);
+  } catch (e) {
+    return { why: `${f.name} is not a kind of image this browser can open.` };
+  }
+  const scale = Math.min(1, Math.sqrt(2 ** 20 / (bitmap.width * bitmap.height)));
+  const canvas = el("canvas", { width: Math.max(1, Math.round(bitmap.width * scale)), height: Math.max(1, Math.round(bitmap.height * scale)) });
+  const g = canvas.getContext("2d");
+  g.fillStyle = "#fff";
+  g.fillRect(0, 0, canvas.width, canvas.height);
+  g.imageSmoothingQuality = "high";
+  g.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+  bitmap.close();
+  const png = canvas.toDataURL("image/png");
+  return { image: png.length < 400000 ? png : canvas.toDataURL("image/jpeg", 0.92), width: canvas.width, height: canvas.height };
+}
+
+async function readDocument(f) {
+  if (f.size > MAX_DOCUMENT) {
+    return { why: `${f.name} is too large: the limit is ${MAX_DOCUMENT >> 20} MB.` };
+  }
+  try {
+    const text = await fileWork({ kind: "extract", bytes: await f.arrayBuffer() }, 60);
+    if (!text.trim()) {
+      return { why: `${f.name} has no text in it. Its pages may be pictures.` };
+    }
+    return text.length > MAX_TEXT_FILE ? { why: `${f.name} has too much text in it.` } : { text };
+  } catch (e) {
+    return { why: `${f.name} could not be read: ${e.message}.` };
+  }
+}
+
+async function readFile(f) {
+  if (/^image\/(?!svg)/.test(f.type) || IMAGE.test(f.name)) {
+    return readImage(f);
+  }
+  if (f.type === "application/pdf" || DOCUMENT.test(f.name)) {
+    return readDocument(f);
+  }
+  const kind = MEDIA.find(([, type, name]) => type.test(f.type) || name.test(f.name));
+  if (kind) {
+    return { why: `${f.name} is ${kind[3]}, which cannot be read here.${kind[0] === "file" && kind[3] !== "not text" ? " Save it as a newer kind, or as plain text." : ""}` };
+  }
+  if (f.size > MAX_TEXT_FILE) {
+    return { why: `${f.name} is too large: the limit is ${MAX_TEXT_FILE >> 20} MB.` };
   }
   let text;
   try {
@@ -948,7 +1211,7 @@ async function readFile(f) {
     return { why: `${f.name} could not be read.` };
   }
   if (text === null) {
-    return { why: `${f.name} is not a text file, and this model reads only text.` };
+    return { why: `${f.name} is not a kind of file that can be read here.` };
   }
   return text.trim() ? { text } : { why: `${f.name} is empty.` };
 }
@@ -957,11 +1220,13 @@ async function addFiles(files) {
   const c = talk.current;
   const refused = [];
   for (const f of files) {
+    const slow = setTimeout(() => note(`Reading ${f.name}...`), 400);
     const got = await readFile(f);
+    clearTimeout(slow);
     if (got.why) {
       refused.push(got.why);
     } else if (c === talk.current) {
-      talk.files.push({ name: f.name, text: got.text });
+      talk.files.push({ name: f.name, ...got });
     }
   }
   if (c === talk.current) {
@@ -976,11 +1241,11 @@ function note(text) {
 }
 
 function fileChip(f, remove) {
-  // About 3.5 characters a token; the server counts exactly when it is sent.
-  const tokens = Math.ceil(f.text.length / 3.5);
+  const tokens = guessTokens(f);
   const ctx = last && last.run.settings && last.run.settings.ctx;
-  return el("span", { class: "filechip" + (ctx && tokens > ctx ? " over" : "") }, icon("clip"), f.name,
-    el("span", { class: "muted" }, `about ${plural(tokens, "token")}`), iconButton("close", `Remove ${f.name}`, remove));
+  const long = isLong(f, talk.current);
+  return el("span", { class: "filechip" + (ctx && tokens > ctx && !long ? " over" : "") }, f.image ? el("img", { src: f.image, alt: "" }) : icon("clip"), f.name,
+    el("span", { class: "muted" }, long ? "long, so the model searches it" : `about ${plural(tokens, "token")}`), iconButton("close", `Remove ${f.name}`, remove));
 }
 
 function drawFiles() {
@@ -1025,11 +1290,11 @@ $("chatinput").addEventListener("paste", (ev) => {
   }
 });
 
-const chatFields = { "c-system": "system", "c-think": "think", "c-effort": "effort", "c-temp": "temperature", "c-topp": "top_p", "c-topk": "top_k", "c-max": "max_tokens", "c-seed": "seed", "c-stop": "stop" };
+const chatFields = { "c-system": "system", "c-think": "think", "c-effort": "effort", "c-temp": "temperature", "c-topp": "top_p", "c-topk": "top_k", "c-max": "max_tokens", "c-seed": "seed", "c-stop": "stop", "c-files": "files", "c-code": "code" };
 
 function fillChatSettings() {
   for (const [id, key] of Object.entries(chatFields)) {
-    $(id).value = talk.current.settings[key];
+    $(id).value = talk.current.settings[key] ?? DEFAULTS[key];
   }
   setText($("c-temp-now"), Number(talk.current.settings.temperature).toFixed(2));
   setText($("c-topp-now"), Number(talk.current.settings.top_p).toFixed(2));
@@ -1046,6 +1311,7 @@ for (const [id, key] of Object.entries(chatFields)) {
   });
   $(id).addEventListener("change", () => {
     fillChatSettings();
+    drawFiles();
     save(talk.current);
   });
 }

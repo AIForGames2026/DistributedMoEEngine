@@ -188,6 +188,10 @@ fn qwen35Config(h: gguf.Header) anyerror!Config
 fn qwen35Parts(h: gguf.Header, cfg: *Config) !void
 {
     var g: Keys = .init(h);
+    for (&cfg.rope_sections, 0..) |*s, i|
+    {
+        s.* = @intCast(@max(0, h.intAt(g.key("rope.dimension_sections"), i) orelse 0));
+    }
     // Blocks for multi-token prediction come last and are not run.
     cfg.layers -= g.opt("nextn_predict_layers") orelse 0;
     cfg.rope_dim = g.opt("rope.dimension_count") orelse 0;

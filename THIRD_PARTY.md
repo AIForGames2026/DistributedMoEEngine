@@ -49,6 +49,38 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
+## wasm3, MIT
+
+From [wasm3](https://github.com/wasm3/wasm3) at commit `28ecb9af6d2040e474a70f7cb7f43666740141fb` (Sep 29, 2026), TASK-75: the interpreter that runs the chat page's Python. `csrc/wasm3/` holds its core files unchanged; its own WASI is left out, and `src/sandbox.zig` takes its place.
+
+```
+MIT License
+
+Copyright (c) 2019 Steven Massey, Volodymyr Shymanskyy
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
+
+## Python, PSF License
+
+[Python 3.14.9](https://www.python.org/) compiled to WebAssembly, TASK-75, from [cpython-wasi-build](https://github.com/brettcannon/cpython-wasi-build/releases/tag/v3.14.9) (`python-3.14.9-wasi_sdk-24.zip`). `tools/sandbox/pack.py` packs it into `csrc/python/python.pack`: the module without its debug data, and most of the standard library, compiled. Its license is `csrc/python/LICENSE`, installed as `PYTHON-LICENSE.txt`.
+
 ## Inno Setup, Inno Setup License
 
 The Windows installer, `TFSwarm-Setup-VERSION.exe` (TASK-45), is built with [Inno Setup](https://jrsoftware.org/isinfo.php) from `installer/tfswarm.iss`. Its setup and uninstall programs are Inno Setup's, copyright Jordan Russell and Martijn Laan, under the [Inno Setup License](https://jrsoftware.org/files/is/license.txt). They are separate programs from the engine and launcher they install.

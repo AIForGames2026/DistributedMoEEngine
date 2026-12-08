@@ -59,6 +59,7 @@ Source: "{#CudaBin}\tfswarm.exe"; DestDir: "{app}"; Check: UseCuda; Flags: ignor
 Source: "..\README.md"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\LICENSE"; DestDir: "{app}"; DestName: "LICENSE.txt"; Flags: ignoreversion
 Source: "..\THIRD_PARTY.md"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\csrc\python\LICENSE"; DestDir: "{app}"; DestName: "PYTHON-LICENSE.txt"; Flags: ignoreversion
 
 [Icons]
 Name: "{autoprograms}\TFSwarm"; Filename: "{app}\tfswarm-operator.exe"

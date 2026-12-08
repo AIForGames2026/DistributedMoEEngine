@@ -8,6 +8,7 @@ let liveShown = false;
 let modelId = null;
 // What the loaded model can be given, from /v1/models.
 let modelInputs = ["text"];
+let modelTools = false;
 
 function el(tag, attrs, ...kids) {
   const e = document.createElement(tag);
@@ -966,6 +967,7 @@ function renderEndpoint(s) {
     fetch("/v1/models").then((r) => r.json()).then((d) => {
       modelId = d.data[0].id;
       modelInputs = d.data[0].input_modalities || ["text"];
+      modelTools = d.data[0].tools === true;
     }).catch(() => { modelId = null; });
   }
   const id = modelId || "MODEL";

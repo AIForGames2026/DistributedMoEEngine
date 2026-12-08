@@ -42,6 +42,7 @@ const loader = @import("loader.zig");
 const pool = @import("pool.zig");
 const kv_format = @import("kv_format.zig");
 const qwen38 = @import("qwen38.zig");
+const vision = @import("vision.zig");
 const glm53 = @import("glm53.zig");
 const deepseek = @import("deepseek.zig");
 const gptoss = @import("gptoss.zig");
@@ -105,6 +106,8 @@ pub const Config = struct {
     vocab: usize,
     eps: f32,
     rope_theta: f32,
+    /// How many of a head's rotary pairs follow an image token's time, row and column (TASK-75); 0 for text-only models.
+    rope_sections: [3]usize = @splat(0),
     /// YaRN rope scaling (TASK-12): 0 for none, else the factor over `rope_original` positions.
     yarn: f32 = 0,
     rope_original: usize = 0,
@@ -1406,6 +1409,9 @@ pub const Rope = struct {
     scale: f32,
     /// Pairs are (2i, 2i + 1) rather than (i, i + half).
     adjacent: bool = false,
+    /// Images in the conversation (TASK-75), whose tokens turn by their row and column.
+    scene: ?*const vision.Scene = null,
+    sections: [3]usize = @splat(0),
 
     pub const max_half = 256;
 
@@ -1480,9 +1486,25 @@ pub const Rope = struct {
     /// The scaled cos and sin for position `pos`, `half` of each.
     pub fn angles(self: *const Rope, pos: usize, cs: []f32, sn: []f32) void
     {
+        if (self.scene) |scene|
+        {
+            return self.anglesAt(scene.place(pos), cs, sn);
+        }
         for (0..self.half) |i|
         {
             const angle = @as(f32, @floatFromInt(pos)) * self.inv_freq[i];
+            cs[i] = @cos(angle) * self.scale;
+            sn[i] = @sin(angle) * self.scale;
+        }
+    }
+
+    /// `angles` for a time, row and column, whose pairs alternate.
+    fn anglesAt(self: *const Rope, place: [3]usize, cs: []f32, sn: []f32) void
+    {
+        for (0..self.half) |i|
+        {
+            const axis: usize = if (i < 3 * self.sections[i % 3]) i % 3 else 0;
+            const angle = @as(f32, @floatFromInt(place[axis])) * self.inv_freq[i];
             cs[i] = @cos(angle) * self.scale;
             sn[i] = @sin(angle) * self.scale;
         }
@@ -2622,6 +2644,8 @@ pub const KvCache = struct {
     ple_conv: []f32 = &.{},
     /// LongCat's n-gram embedding (TASK-53): every position's token, which its n-grams read back over.
     tokens: []u32 = &.{},
+    /// The conversation's images (TASK-75), whose embeddings replace their tokens' own.
+    scene: ?*const vision.Scene = null,
 
     /// Where a tiered cache keeps its positions (`kv_tier.zig`). Attention
     /// on it runs on the GPU only.
@@ -3063,6 +3087,8 @@ pub fn step(gpa: std.mem.Allocator, w: *const Weights, moe: Moe, cache: *KvCache
         // The long factors serve a cache longer than the original context, as llama.cpp chooses them.
         rope.longRope(cfg, if (cache.cap > cfg.rope_original) w.rope_long else w.rope_short);
     }
+    rope.scene = cache.scene;
+    rope.sections = cfg.rope_sections;
     // With hyper-connections, each token's residual is several streams, and `inj` weighs a block's output per stream.
     const R = cfg.residual();
     var h = try a.alloc(f32, n * R);
@@ -3147,6 +3173,13 @@ pub fn step(gpa: std.mem.Allocator, w: *const Weights, moe: Moe, cache: *KvCache
                 for (ht[0..d]) |*v|
                 {
                     v.* *= cfg.embed_scale;
+                }
+            }
+            if (cache.scene) |scene|
+            {
+                if (scene.embed(pos0 + t, d)) |e|
+                {
+                    @memcpy(ht[0..d], e);
                 }
             }
             for (1..cfg.streams) |s|

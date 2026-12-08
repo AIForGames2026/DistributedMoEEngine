@@ -252,6 +252,7 @@ fn adopt(buf: []u8) bool
     extra_len[extras] = buf.len;
     extra_dev[extras] = dev;
     extras += 1;
+    olmoe.gpu_matmul = matmul;
     return true;
 }
 

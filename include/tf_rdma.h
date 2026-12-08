@@ -3,7 +3,8 @@
  * IBV_WR_RDMA_WRITE_WITH_IMM of one packet into a slot of the peer's
  * registered receive ring; credits and control are zero-length writes with an
  * immediate. The receiver learns of each write from the immediate in its
- * receive completion, after the data has landed. */
+ * receive completion, after the data has landed.
+ * Internal to the engine: may change in any release (docs/API.md). */
 #ifndef TF_RDMA_H
 #define TF_RDMA_H
 

@@ -124,8 +124,8 @@ test {
     }
 }
 
-test "C ABI reports version 0.1.0" {
-    try std.testing.expectEqual(@as(c_uint, 0x000100), tf_version());
+test "C ABI reports version 1.1.0" {
+    try std.testing.expectEqual(@as(c_uint, 0x010100), tf_version());
 }
 
 test "tiled GEMM matches naive within 1e-5" {

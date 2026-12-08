@@ -1,5 +1,6 @@
 /* GPU matmuls (TASK-10) and attention (TASK-12) for the engine, on the CUDA
- * driver API. Kernels come from csrc/cuda/kernels.cu as an embedded fatbin. */
+ * driver API. Kernels come from csrc/cuda/kernels.cu as an embedded fatbin.
+ * Internal to the engine: may change in any release (docs/API.md). */
 #ifndef TF_GPU_H
 #define TF_GPU_H
 

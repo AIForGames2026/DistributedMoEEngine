@@ -2050,7 +2050,7 @@ function startReplay(name, trace, label) {
   rp = { ...trace, name, label, i: 0, clock: 0, speed, playing: true, dragging: false, reply: null, shown: 0 };
   fillSpeeds();
   const ranks = label && Array.isArray(label.ranks) && label.ranks.length === trace.hello.ranks.length ? label.ranks : trace.hello.ranks;
-  topo = { ...trace.hello, ranks };
+  topo = { ...trace.hello, ranks, owners: ownersOf(trace.hello) };
   $("dot").classList.remove("on");
   const date = trace.hello.recorded ? new Date(trace.hello.recorded * 1000) : null;
   if (label) {

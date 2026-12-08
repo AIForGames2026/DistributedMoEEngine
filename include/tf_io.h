@@ -1,6 +1,7 @@
 /* Expert weight reader (TASK-03): io_uring + O_DIRECT reads straight into a
  * page-aligned destination region, registered as a fixed buffer when the
- * locked-memory limit allows. */
+ * locked-memory limit allows.
+ * Internal to the engine: may change in any release (docs/API.md). */
 #ifndef TF_IO_H
 #define TF_IO_H
 

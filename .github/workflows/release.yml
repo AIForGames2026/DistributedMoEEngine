@@ -1,15 +1,14 @@
 name: Release
 
-# A v* tag builds the Windows installer (TASK-45) and attaches it to that tag's
-# GitHub release, where the tray launcher's update check finds it. Running it
-# by hand builds the installer as an artifact only.
+# A v* tag builds the Windows installer (TASK-45) and the Linux packages, then publishes
+# them together. Running it by hand only builds them.
 on:
   push:
     tags: ['v*']
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   windows-installer:
@@ -38,17 +37,62 @@ jobs:
         with:
           name: TFSwarm-Setup
           path: dist/TFSwarm-Setup-*.exe
-      - name: Attach the installer to the release
-        if: github.ref_type == 'tag'
-        shell: pwsh
+          if-no-files-found: error
+
+  linux:
+    name: Linux (${{ matrix.arch }})
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      matrix:
+        include:
+          - { arch: x86_64, runner: ubuntu-24.04, cpu: x86_64_v2 }
+          - { arch: aarch64, runner: ubuntu-24.04-arm, cpu: cortex_a78 }
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: mlugg/setup-zig@v2
+        with:
+          version: 0.17.0
+      - run: sudo apt-get update && sudo apt-get install -y liburing-dev
+      - name: Build, check and package
         env:
-          GH_TOKEN: ${{ github.token }}
-          TAG: ${{ github.ref_name }}
+          NAME: tfswarm-${{ github.ref_type == 'tag' && github.ref_name || 'dev' }}-linux-${{ matrix.arch }}
         run: |
-          $exe = (Get-ChildItem dist\TFSwarm-Setup-*.exe).FullName
-          gh release view $env:TAG *> $null
-          if ($LASTEXITCODE -eq 0) {
-            gh release upload $env:TAG $exe --clobber
-          } else {
-            gh release create $env:TAG $exe --title "TFSwarm $($env:TAG.TrimStart('v'))" --generate-notes
-          }
+          zig build install tfswarm tfload tftok -Doptimize=ReleaseFast -Dcpu=${{ matrix.cpu }} --prefix "$NAME"
+          "$NAME/bin/dispatch" shm --moe
+          cp LICENSE THIRD_PARTY.md CHANGELOG.md "$NAME/"
+          tar -czf "$NAME.tar.gz" "$NAME"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux-${{ matrix.arch }}
+          path: tfswarm-*.tar.gz
+          if-no-files-found: error
+
+  publish:
+    name: Publish the release
+    needs: [windows-installer, linux]
+    if: github.ref_type == 'tag'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TAG: ${{ github.ref_name }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: files
+          merge-multiple: true
+      - name: Publish with the changelog's notes
+        run: |
+          awk -v v="${TAG#v}" '/^## /{on=($2==v); next} on' CHANGELOG.md             | sed "s#](\([a-zA-Z][^):]*\))#](https://github.com/$GITHUB_REPOSITORY/blob/$TAG/\1)#g" > notes.md
+          grep -q . notes.md || { echo "CHANGELOG.md has no section for ${TAG#v}"; exit 1; }
+          cat >> notes.md <<'EOF'
+
+          **Downloads:** `TFSwarm-Setup` is the Windows installer. The Linux packages need Ubuntu 24.04 or newer and `liburing2`: `x86_64` is for PCs and `aarch64` for DGX Spark.
+          EOF
+          (cd files && sha256sum * > SHA256SUMS && cat SHA256SUMS)
+          case "$TAG" in *-*) pre=--prerelease ;; *) pre= ;; esac
+          gh release create "$TAG" files/* --verify-tag --title "TFSwarm ${TAG#v}" --notes-file notes.md $pre

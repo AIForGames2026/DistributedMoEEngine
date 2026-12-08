@@ -1,5 +1,6 @@
 /* TensorFold-Swarm wire format v0 (docs/wire-format.md). Mirrors src/wire.zig;
- * both sides assert the same sizes and offsets at compile time. */
+ * both sides assert the same sizes and offsets at compile time.
+ * Stable: nothing here is removed or changed before 2.0 (docs/API.md). */
 #ifndef TF_WIRE_H
 #define TF_WIRE_H
 

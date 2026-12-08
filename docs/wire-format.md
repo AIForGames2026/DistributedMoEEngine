@@ -1,6 +1,6 @@
 # Wire Format v0
 
-Status: **frozen for the PoC** (TASK-06). Any change bumps `TF_WIRE_VERSION` / `wire.version`.
+Status: **frozen for 1.x** (TASK-20). The packet's size and field offsets stay as they are; changing them bumps `TF_WIRE_VERSION` / `wire.version`. `flags` may gain bits, so every machine in a cluster must run the same build.
 
 The format is defined twice, in [`src/wire.zig`](../src/wire.zig) and [`include/tf_wire.h`](../include/tf_wire.h). Both assert every size and offset below at compile time, and `zig build test` checks that the two agree at run time (`tf_wire_layout`).
 
@@ -28,7 +28,7 @@ One packet carries one token's hidden state to one expert (dispatch) or one expe
 ### Decisions
 
 - **7,552 bytes, not the blueprint's 7,424.** The research blueprint lists `fp8_e8m0[224]` scales but gives them only 208 bytes (`0x1C20` to `0x1CEF`). With 224 scales the packet is 32 + 7,168 + 224 + 16 = 7,440 bytes. That is padded to 7,552 (59 x 128) so every slot starts on a 128-byte boundary. This is the size measured on `gx10-03`: 3.26 us per packet in RDMA loopback ([probe](../bench/platform/gx10-03-2026-10-26.md)).
-- **7,168-byte payload.** This fits DeepSeek-V3-class hidden sizes (7,168) at one byte per element. Smaller models, like OLMoE-1B-7B (2,048), set `payload_len` and leave the rest zero. The engine can shrink the slot size per model later; that becomes v1.
+- **7,168-byte payload.** This fits DeepSeek-V3-class hidden sizes (7,168) at one byte per element. Smaller models, like OLMoE-1B-7B (2,048), set `payload_len` and leave the rest zero. A slot size per model would need a new wire version.
 - **Full 64-bit generation.** An 8-bit epoch wraps after 256 reuses of a slot, which happens within seconds. The full value lives in the header. The tail repeats its low 32 bits and is written last, so a receiver that polls memory (instead of waiting for a completion) can tell a fully placed packet from a stale one.
 - **CRC32C** (Castagnoli, the iSCSI polynomial) covers everything before the tail. Check value: `CRC32C("123456789") = 0xE3069283`.
 
@@ -41,7 +41,9 @@ The packet layout is unchanged; `flags`, reserved until now, says how `payload` 
 | 0 to 1 | encoding | 0: FP8 E4M3 ("e4m3fn") with one E8M0 scale per 32 values in `scales`, up to 7,168 values. 1: bfloat16, up to 3,584. 2: float32, exact, up to 1,792 |
 | 2 to 5 | chunk | For a vector larger than one packet holds: chunk *i* carries values *i* x max to (*i* + 1) x max. The chunks of one vector are sent back to back |
 | 6 | prefetch | 1: a prefetch hint (TASK-11), not an expert call; see below |
-| 7 to 15 | reserved | 0 |
+| 7 | last call | 1: the last expert call of a layer (TASK-56); see below |
+| 8 | marks layers | 1: the router sets bit 7 (TASK-57); see below |
+| 9 to 15 | reserved | 0 |
 
 `payload_len` is the byte count of this packet's values. The FP8 block scale is the smallest power of two that keeps the block within 448, E4M3's largest value; values round to nearest even. Measured on OLMoE-1B-7B (2,048 values): FP8 and BF16 each fit one packet but round the hidden state, while F32 takes two packets and is exact ([`bench/olmoe/2026-11-05.md`](../bench/olmoe/2026-11-05.md)). The code is in `src/wire.zig` (`encodePayload`, `encodeChunk`).
 

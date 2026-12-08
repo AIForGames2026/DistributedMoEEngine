@@ -86,7 +86,7 @@ Design details and verified hardware limits are in [Plan.md, Section 7](../Plan.
 
 ```
 build.zig            Zig build (run, test); .zig-version pins Zig 0.17.0
-include/             Public C ABI (tensorfold.h, tf_wire.h)
+include/             C headers: public (tensorfold.h, tf_wire.h) and internal
 csrc/                C sources behind the ABI (io_uring reader, CRC32C; verbs code lands here)
 src/                 Zig engine core (entry point, arena, wire format, transport, reference GEMM)
 tests/               Plain C tests of the public ABI; golden/ holds PyTorch reference outputs
@@ -95,7 +95,7 @@ tools/ref/           PyTorch reference harness for the golden files (testing onl
 tools/setup/         Zig installers (Linux, Windows) and WSL2 package setup
 web/                 WebGL inspector and guided mission (Vite + Three.js), trace generator
 bench/platform/      Hardware probe results
-docs/                Pitch, wire format, telemetry schema, images, and (later) whitepaper
+docs/                Build guide, operator runbook, API, wire format, pitch, images
 Research/            Source research reports
 .github/workflows/   CI (engine tests, web build) and GitHub Pages deploy
 ```

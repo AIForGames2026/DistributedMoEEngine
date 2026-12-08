@@ -32,4 +32,13 @@ __pycache__/
 *.pem
 *_ed25519
 *_rsa
+# Secrets and logs of a dashboard or node run from here
+dashboard.token
+dashboard.nodes
+dashboard-logs/
+node.secret
+node-logs/
+cluster.passphrase
+api.key
+hf.token
 .env

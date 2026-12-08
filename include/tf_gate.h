@@ -1,5 +1,6 @@
 /* Toolchain gate helpers (TASK-01): the smallest calls that prove liburing
- * and the CUDA runtime link and work on this machine. */
+ * and the CUDA runtime link and work on this machine.
+ * Internal to the engine: may change in any release (docs/API.md). */
 #ifndef TF_GATE_H
 #define TF_GATE_H
 

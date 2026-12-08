@@ -393,7 +393,7 @@ fn answer(gpa: std.mem.Allocator, engine: completion.Engine, session: *completio
     }
     var generated: std.ArrayList(u32) = .empty;
     const t0 = opts.clock();
-    const r = completion.run(gpa, engine, session, tok, prompt.items, p, .{ .ctx = &out, .emit = Out.emit, .read = if (req.stream) Out.read else null }, &generated) catch |err| {
+    const r = completion.run(gpa, engine, session, tok, prompt.items, p, .{ .ctx = &out, .emit = Out.emit, .read = if (req.stream) Out.read else null, .draft = if (req.stream) Out.draft else null }, &generated) catch |err| {
         if (err == error.ClientGone)
         {
             std.debug.print("{s}: request {d}: the client went away after {d} tokens\n", .{ opts.name, count, generated.items.len });
@@ -519,6 +519,16 @@ const Out = struct {
         const self: *Out = @ptrCast(@alignCast(ctx));
         var buf: [64]u8 = undefined;
         try self.send(try std.fmt.bufPrint(&buf, ": prompt {d}/{d}\n\n", .{ done, total }));
+    }
+
+    /// A tool call as it is written, as comments too: a JSON string after `call` for its start, or `more`.
+    fn draft(ctx: *anyopaque, first: bool, text: []const u8) anyerror!void {
+        const self: *Out = @ptrCast(@alignCast(ctx));
+        self.scratch.clearRetainingCapacity();
+        try self.scratch.appendSlice(self.a, if (first) ": call " else ": more ");
+        try openai.writeString(self.a, &self.scratch, text);
+        try self.scratch.appendSlice(self.a, "\n\n");
+        try self.send(self.scratch.items);
     }
 
     fn send(self: *Out, bytes: []const u8) !void {

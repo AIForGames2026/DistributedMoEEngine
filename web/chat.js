@@ -388,7 +388,7 @@ function messageNode(m, i) {
     const think = el("details", { class: "think" }, el("summary"), el("div", { class: "prose" }));
     think.open = talk.opened.get(m.id) || false;
     think.addEventListener("toggle", () => talk.opened.set(m.id, think.open));
-    node.append(el("div", { class: "steps" }), think, el("div", { class: "reading muted small" }), el("div", { class: "prose answer" }), el("div", { class: "msgerror error" }), el("div", { class: "stats" }));
+    node.append(el("div", { class: "steps" }), think, el("div", { class: "reading muted small" }), el("div", { class: "prose answer" }), el("div", { class: "writing" }), el("div", { class: "msgerror error" }), el("div", { class: "stats" }));
     fillReply(node, m);
   }
   const tools = el("div", { class: "tools" });
@@ -503,11 +503,13 @@ function editor(m, i) {
 function fillReply(node, m) {
   const r = pickOf(m);
   const busy = !!talk.live && talk.live.m === m;
-  drawSteps(node.querySelector(".steps"), r.steps || []);
+  const draft = busy ? talk.live.draft : "";
+  drawSteps(node.querySelector(".steps"), r.steps || [], busy);
+  drawDraft(node.querySelector(".writing"), draft);
   const think = node.querySelector(":scope > .think");
   think.hidden = !r.reasoning;
   if (r.reasoning) {
-    const going = busy && !r.content;
+    const going = busy && !r.content && !draft;
     setText(think.querySelector("summary"), going ? "Thinking..." : r.thought ? `Thought for ${(r.thought / 1000).toFixed(1)} seconds` : "Thoughts");
     think.classList.toggle("going", going);
     if (think.open) {
@@ -517,24 +519,57 @@ function fillReply(node, m) {
     }
   }
   prose(node.querySelector(".answer"), r.content);
-  const read = busy && !r.content && !r.reasoning && talk.live.read;
+  const read = busy && !r.content && !r.reasoning && !draft && talk.live.read;
   setText(node.querySelector(".reading"), read ? `Reading the prompt: ${Math.floor(read.done / read.total * 100)}%` : "");
-  node.classList.toggle("waiting", busy && !r.content && !r.reasoning);
+  node.classList.toggle("waiting", busy && !r.content && !r.reasoning && !draft);
   setText(node.querySelector(".msgerror"), r.error || "");
   const s = !busy && r.stats;
   const parts = s ? [s.rate ? `${s.rate.toFixed(1)} tokens/s` : "", s.tokens ? plural(s.tokens, "token") : "", s.first ? `${(s.first / 1000).toFixed(2)} s to first token` : "", s.end] : [];
   node.querySelector(".stats").replaceChildren(...parts.filter(Boolean).map((t) => el("span", { class: "badge" }, t)));
 }
 
-// What the model did with its tools on the way to its answer.
-function drawSteps(box, steps) {
-  const look = steps.map((s) => s.calls.map((k) => k.result === undefined ? "." : "x").join("")).join(" ");
+// The tool call the model is writing.
+function drawDraft(box, draft) {
+  if (!draft) {
+    box.replaceChildren();
+    return;
+  }
+  const code = draftCode(draft);
+  const title = el("div", { class: "muted small" }, code === null ? "Using a tool..." : "Writing Python...");
+  box.replaceChildren(title, ...(code ? [codeBlock(code, "python")] : []));
+}
+
+// The Python in an unfinished tool call, in any of the formats models write; null if it is not Python.
+function draftCode(draft) {
+  if (!draft.slice(0, 200).includes("run_python")) {
+    return null;
+  }
+  const json = /"code"\s*:\s*"((?:[^"\\]|\\u[0-9a-fA-F]{4}|\\[^u])*)/.exec(draft);
+  if (draft.trimStart().startsWith("{")) {
+    try {
+      return json ? JSON.parse(`"${json[1].replace(/[\u0000-\u001f]/g, (ch) => JSON.stringify(ch).slice(1, -1))}"`) : "";
+    } catch (e) {
+      return json[1];
+    }
+  }
+  const tags = /(?:<parameter=code>|<parameter name="code">|<arg_key>\s*code\s*<\/arg_key>\s*<arg_value>)\n?([\s\S]*)/.exec(draft);
+  return tags ? tags[1].replace(/\n?<\/(?:parameter|arg_value)>[\s\S]*$/, "").replace(/\n?<\/[a-z_]*$/, "") : "";
+}
+
+// What the model did with its tools on the way to its answer. Code stays open until the reply ends.
+function drawSteps(box, steps, busy) {
+  const look = (busy ? "busy " : "") + steps.map((s) => s.calls.map((k) => k.result === undefined ? "." : "x").join("")).join(" ");
   if (box.dataset.look === look) {
     return;
   }
   box.dataset.look = look;
-  const fold = (title, going, fill) => {
+  const fold = (title, going, fill, open) => {
     const d = el("details", { class: "think" + (going ? " going" : "") }, el("summary", {}, title));
+    if (open) {
+      d.open = true;
+      d.append(fill());
+      return d;
+    }
     d.addEventListener("toggle", () => d.append(fill()), { once: true });
     return d;
   };
@@ -555,7 +590,7 @@ function drawSteps(box, steps) {
     for (const k of s.calls) {
       kids.push(fold(callTitle(k), k.result === undefined, () => el("div", {},
         k.name === "run_python" ? codeBlock(String(callArgs(k).code ?? ""), "python") : null,
-        el("pre", { class: "mono result", tabindex: "0" }, k.result === undefined ? "Not finished." : k.result))));
+        el("pre", { class: "mono result", tabindex: "0" }, k.result === undefined ? "Not finished." : k.result)), busy && k.name === "run_python"));
     }
   }
   box.replaceChildren(...kids);
@@ -980,6 +1015,7 @@ async function generate(c, m, draft) {
     const before = stats.tokens;
     let thinkingAt = 0;
     live.read = null;
+    live.draft = "";
     const res = await fetch("/v1/chat/completions", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body), signal: live.abort.signal });
     if (res.status === 401) {
       showLogin();
@@ -1007,6 +1043,16 @@ async function generate(c, m, draft) {
         const read = /^: prompt (\d+)\/(\d+)$/.exec(ev);
         if (read) {
           live.read = { done: Number(read[1]), total: Number(read[2]) };
+          continue;
+        }
+        const part = /^: (call|more) ("[^]*")$/.exec(ev);
+        if (part) {
+          live.draft = (part[1] === "call" ? "" : live.draft) + JSON.parse(part[2]);
+          pieces++;
+          firstAt ||= performance.now();
+          if (r.reasoning && !r.content && !r.thought) {
+            r.thought = performance.now() - thinkingAt;
+          }
           continue;
         }
         const line = ev.split("\n").find((l) => l.startsWith("data: "));
@@ -1050,6 +1096,7 @@ async function generate(c, m, draft) {
             r.thought = performance.now() - thinkingAt;
           }
           r.content += delta.content;
+          live.draft = "";
         }
       }
       timer ||= setTimeout(draw, Math.max(0, drawn + Math.max(90, cost * 4) - performance.now()));
@@ -1057,7 +1104,7 @@ async function generate(c, m, draft) {
     if (!ended) {
       throw new Error("The connection closed before the reply was finished.");
     }
-    if (r.reasoning && !r.content && thinkingAt) {
+    if (r.reasoning && !r.content && !r.thought && thinkingAt) {
       r.thought = performance.now() - thinkingAt;
     }
     return calls.filter(Boolean);
@@ -1073,6 +1120,7 @@ async function generate(c, m, draft) {
       r.content = "";
       r.reasoning = "";
       r.thought = 0;
+      live.draft = "";
       draw();
       const { files } = chatFiles(c, c.messages.indexOf(m));
       for (const k of calls) {

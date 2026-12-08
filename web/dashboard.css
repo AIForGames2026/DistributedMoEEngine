@@ -344,7 +344,8 @@ button.shot { padding: 0; border: 0; background: none; cursor: zoom-in; max-widt
 #filebody pre { max-height: none; overflow: visible; }
 #filebody img { display: block; max-width: 100%; height: auto; margin: 0 auto; }
 .steps { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
-.steps:empty { display: none; }
+.steps:empty, .writing:empty { display: none; }
+.writing { min-width: 0; }
 .steps summary { overflow-wrap: anywhere; }
 .steps .result { max-height: 320px; overflow: auto; margin: 6px 0; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 12px; color: var(--muted); }
 

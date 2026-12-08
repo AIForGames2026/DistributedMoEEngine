@@ -45,6 +45,8 @@ pub const Sink = struct {
     emit: *const fn (ctx: *anyopaque, channel: openai.Channel, text: []const u8) anyerror!void,
     /// Hears how much of the prompt has run while more is left; an error stops too.
     read: ?*const fn (ctx: *anyopaque, done: usize, total: usize) anyerror!void = null,
+    /// Hears a tool call's text as it is written, before `emit` gets the whole; an error stops too.
+    draft: ?*const fn (ctx: *anyopaque, first: bool, text: []const u8) anyerror!void = null,
 };
 
 pub const Params = struct {
@@ -207,6 +209,8 @@ const Text = struct {
     call: ?[]const u8 = null,
     /// The tool a harmony header names.
     target: std.ArrayList(u8) = .empty,
+    /// How much of the held tool call the sink has seen as a draft.
+    drafted: usize = 0,
 
     /// Adds token `id`; true if a stop string ended the reply.
     fn take(self: *Text, gpa: std.mem.Allocator, tok: *const tokenizer.Tokenizer, id: u32, think: anytype, harmony: ?Harmony) !bool {
@@ -280,12 +284,17 @@ const Text = struct {
         }
         if (self.channel == .tool)
         {
+            try self.draft(gpa);
             return false;
         }
         var hold: usize = 0;
         if (self.tools and self.channel == .content)
         {
-            hold = try self.takeCalls(gpa) orelse return false;
+            hold = try self.takeCalls(gpa) orelse
+            {
+                try self.draft(gpa);
+                return false;
+            };
         }
         const buf = self.pending.items;
         var first: ?usize = null;
@@ -330,6 +339,7 @@ const Text = struct {
                 try self.sink.emit(self.sink.ctx, .tool, self.pending.items[0..end]);
                 try self.pending.replaceRange(gpa, 0, end + close.len, "");
                 self.call = null;
+                self.drafted = 0;
                 // Line breaks between calls are not part of the reply.
                 var i: usize = 0;
                 while (i < self.pending.items.len and self.pending.items[i] == '\n')
@@ -368,16 +378,44 @@ const Text = struct {
         }
     }
 
+    /// Shows the sink what is new in an unfinished tool call.
+    fn draft(self: *Text, gpa: std.mem.Allocator) !void {
+        const show = self.sink.draft orelse return;
+        const text = self.pending.items[self.drafted..];
+        if (text.len == 0)
+        {
+            return;
+        }
+        var first = self.drafted == 0;
+        if (first and self.channel == .tool)
+        {
+            var head: std.ArrayList(u8) = .empty;
+            defer head.deinit(gpa);
+            try self.callHead(gpa, &head);
+            try show(self.sink.ctx, true, head.items);
+            first = false;
+        }
+        try show(self.sink.ctx, first, text);
+        self.drafted = self.pending.items.len;
+    }
+
+    /// What goes before a harmony call's arguments to make it like Hermes's.
+    fn callHead(self: *Text, gpa: std.mem.Allocator, out: *std.ArrayList(u8)) !void {
+        try out.appendSlice(gpa, "{\"name\":");
+        try openai.writeString(gpa, out, self.target.items);
+        try out.appendSlice(gpa, ",\"arguments\":");
+    }
+
     /// Sends everything still held, including an unfinished character.
     fn flush(self: *Text, gpa: std.mem.Allocator) !void {
+        self.drafted = 0;
         try self.stream.finish(gpa, &self.pending);
         if (self.channel == .tool)
         {
             var whole: std.ArrayList(u8) = .empty;
             defer whole.deinit(gpa);
-            try whole.appendSlice(gpa, "{\"name\":");
-            try openai.writeString(gpa, &whole, self.target.items);
-            try whole.print(gpa, ",\"arguments\":{s}}}", .{self.pending.items});
+            try self.callHead(gpa, &whole);
+            try whole.print(gpa, "{s}}}", .{self.pending.items});
             self.pending.clearRetainingCapacity();
             self.channel = .content;
             self.target.clearRetainingCapacity();
@@ -435,6 +473,7 @@ const Collect = struct {
     content: std.ArrayList(u8) = .empty,
     reasoning: std.ArrayList(u8) = .empty,
     tool: std.ArrayList(u8) = .empty,
+    drafts: std.ArrayList(u8) = .empty,
     pieces: usize = 0,
 
     fn emit(ctx: *anyopaque, channel: openai.Channel, text: []const u8) anyerror!void {
@@ -452,14 +491,21 @@ const Collect = struct {
         }
     }
 
+    fn draft(ctx: *anyopaque, first: bool, text: []const u8) anyerror!void {
+        const self: *Collect = @ptrCast(@alignCast(ctx));
+        try self.drafts.appendSlice(self.gpa, if (first) "|" else "");
+        try self.drafts.appendSlice(self.gpa, text);
+    }
+
     fn sink(self: *Collect) Sink {
-        return .{ .ctx = self, .emit = emit };
+        return .{ .ctx = self, .emit = emit, .draft = draft };
     }
 
     fn deinit(self: *Collect) void {
         self.content.deinit(self.gpa);
         self.reasoning.deinit(self.gpa);
         self.tool.deinit(self.gpa);
+        self.drafts.deinit(self.gpa);
     }
 };
 
@@ -573,6 +619,19 @@ fn expectTools(text: []const u8, p: Params, want_content: []const u8, want_tools
     _ = try run(gpa, engine, &session, &tok, &.{'h'}, p, got.sink(), &ids);
     try std.testing.expectEqualStrings(want_content, got.content.items);
     try std.testing.expectEqualStrings(want_tools, got.tool.items);
+    // Every byte of a call was drafted, though a draft may also show part of a closing marker.
+    var calls = std.mem.splitScalar(u8, want_tools, '|');
+    var drafts = std.mem.splitScalar(u8, got.drafts.items, '|');
+    _ = drafts.next();
+    while (calls.next()) |c|
+    {
+        const whole = if (p.harmony != null and c.len > 0) c[0 .. c.len - 1] else c;
+        if (whole.len > 0)
+        {
+            try std.testing.expect(std.mem.startsWith(u8, drafts.next().?, whole));
+        }
+    }
+    try std.testing.expectEqual(null, drafts.next());
 }
 
 test "tool calls come out of the text whole" {

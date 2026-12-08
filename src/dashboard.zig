@@ -60,12 +60,17 @@ const indexer = @import("indexer.zig");
 const settings_file = @import("settings.zig");
 const share = @import("share.zig");
 const share_node = @import("share_node.zig");
+const tables = @import("tables.zig");
 const fetch = @import("fetch.zig");
 const hub = @import("hub.zig");
 const sandbox = @import("sandbox.zig");
 const mf = @import("model_file.zig");
 const loader = @import("loader.zig");
 const placement = @import("placement.zig");
+const placing = @import("placing.zig");
+const Machine = placing.Machine;
+const Base = placing.Base;
+const roomOf = placing.roomOf;
 const move = @import("move.zig");
 const rebalance = @import("rebalance.zig");
 const udp = @import("udp.zig");
@@ -897,7 +902,9 @@ const Report = struct {
     advertise: ?[]const u8 = null,
     models: []const struct { name: []const u8, bytes: u64 } = &.{},
     rdma: []const struct { dev: []const u8, ips: []const []const u8 } = &.{},
-    shares: []const struct { model: []const u8, rank: u16, ranks: u16, state: []const u8 } = &.{},
+    shares: []const struct { model: []const u8, rank: u16, ranks: u16, state: []const u8, tables: []const [2]u64 = &.{} } = &.{},
+    /// It can send n-gram table rows.
+    table_rows: bool = false,
     rank: ?struct { rank: u16, state: []const u8, exit: ?u8 = null } = null,
     /// The last start command it refused, and why.
     refused: ?struct { seq: u32 = 0, @"error": []const u8 = "" } = null,
@@ -2282,6 +2289,8 @@ fn buildPlan(plan: *Plan, req: LoadRequest, why: *std.ArrayList(u8)) !void
             .tiers = r.tiers,
             .limits = r.limits,
             .rtt_ms = @as(f64, @floatFromInt(n.rtt_us)) / 1000,
+            .table_rows = r.table_rows,
+            .tables = tablesOf(r, req.model),
         });
         shared = shared or for (r.shares) |sh|
         {
@@ -2293,6 +2302,9 @@ fn buildPlan(plan: *Plan, req: LoadRequest, why: *std.ArrayList(u8)) !void
     }
     const model_path = try std.fmt.allocPrintSentinel(a, "{s}/{s}", .{ opts.models, req.model }, 0);
     var placed: ?Placed = null;
+    var argv: std.ArrayList([]const u8) = .empty;
+    const mode: []const u8 = if (names.items.len == 0) "local" else if (rdma) "rdma-router" else "router";
+    try argv.appendSlice(a, &.{ engine_path, mode, model_path });
     if (req.cache == 0)
     {
         const owners = if (shared) try sharedOwners(a, opts.models, req.model, rec_owners, ranks) else null;
@@ -2303,6 +2315,10 @@ fn buildPlan(plan: *Plan, req: LoadRequest, why: *std.ArrayList(u8)) !void
         {
             return unbalanced(why, req.model);
         }
+    }
+    else if (try tablesOnDisk(a, opts, model_path, size, machines.items[0], req.gpu))
+    {
+        try argv.appendSlice(a, &.{ "--tables", "disk" });
     }
     const here = if (placed) |p| p.here else true;
     for (starts.items, 1..) |*s, rank|
@@ -2317,13 +2333,23 @@ fn buildPlan(plan: *Plan, req: LoadRequest, why: *std.ArrayList(u8)) !void
                 try full.appendSlice(a, ",\"placement\":");
                 try proc.jsonString(a, &full, p.text);
             }
+            var first = true;
+            for (p.parts) |t|
+            {
+                if (t.rank == rank)
+                {
+                    try full.print(a, "{s}[{d},{d}]", .{ if (first) ",\"tables\":[" else ",", t.offset, t.len });
+                    first = false;
+                }
+            }
+            if (!first)
+            {
+                try full.print(a, "],\"tables_disk\":{}", .{p.tables_disk[rank]});
+            }
         }
         try full.append(a, '}');
         s.* = full.items;
     }
-    var argv: std.ArrayList([]const u8) = .empty;
-    const mode: []const u8 = if (names.items.len == 0) "local" else if (rdma) "rdma-router" else "router";
-    try argv.appendSlice(a, &.{ engine_path, mode, model_path });
     for (peers.items) |p|
     {
         try argv.appendSlice(a, &.{ "--peer", p });
@@ -2366,6 +2392,14 @@ fn buildPlan(plan: *Plan, req: LoadRequest, why: *std.ArrayList(u8)) !void
             }
             try argv.appendSlice(a, &.{ "--placement", path });
         }
+        if (p.home != .ram)
+        {
+            try argv.appendSlice(a, &.{ "--tables", @tagName(p.home) });
+        }
+        for (p.parts) |t|
+        {
+            try argv.appendSlice(a, &.{ "--table-part", try std.fmt.allocPrint(a, "{d}:{d}:{d}", .{ t.rank, t.offset, t.len }) });
+        }
         if (p.streams[0])
         {
             try argv.appendSlice(a, &.{ "--cache", try std.fmt.allocPrint(a, "{d}", .{opts.placement.cache_slots}) });
@@ -2383,81 +2417,37 @@ fn buildPlan(plan: *Plan, req: LoadRequest, why: *std.ArrayList(u8)) !void
     plan.settings = settings.items;
 }
 
-/// One rank's machine as the planner sees it.
-const Machine = struct {
-    /// Empty for the dashboard's own machine.
-    name: []const u8 = "",
-    mem_available_mb: u64 = 0,
-    gpu: bool = false,
-    tiers: proc.Tiers = .{},
-    limits: node_agent.Limits = .{},
-    rtt_ms: f64 = 0,
-    /// Takes no experts.
-    routes: bool = false,
-};
+fn tablesOf(r: Report, model: []const u8) []const [2]u64
+{
+    for (r.shares) |sh|
+    {
+        if (std.mem.eql(u8, sh.model, model))
+        {
+            return sh.tables;
+        }
+    }
+    return &.{};
+}
+
+/// Whether rank 0 reads its n-gram tables from disk, when nothing plans the load.
+fn tablesOnDisk(a: std.mem.Allocator, opts: Options, model_path: [:0]const u8, size: u64, here: Machine, gpu_run: bool) !bool
+{
+    const file = mf.File.open(model_path) catch return false;
+    defer file.close();
+    var st = mf.openModel(a, model_path, file, null) catch return false;
+    defer st.deinit(a);
+    var base: Base = .{ .bytes = size };
+    for ((try plannerModel(a, st.model)).bytes) |b|
+    {
+        base.bytes -|= b;
+    }
+    base.tables = if (st.gguf_header) |h| tables.total(try tables.find(a, h)) else 0;
+    return !base.fits(here, opts.placement, gpu_run);
+}
 
 fn localMachine(a: std.mem.Allocator, models: []const u8) !Machine
 {
     return .{ .mem_available_mb = proc.memory(a).available_mb, .gpu = proc.gpuName(a) != null, .tiers = proc.tiers(a, models) };
-}
-
-fn capOf(p: settings_file.Placement, name: []const u8) settings_file.Cap
-{
-    for (p.caps) |cp|
-    {
-        if (std.mem.eql(u8, cp.node, name))
-        {
-            return cp;
-        }
-    }
-    return .{};
-}
-
-/// What a machine can give the experts: its free memory less the runtime's reserve, its own limits and the operator's caps.
-fn roomOf(m: Machine, p: settings_file.Placement, gpu_run: bool, base: u64) placement.Room
-{
-    const mb: u64 = 1 << 20;
-    const cap = capOf(p, m.name);
-    const gpu = gpu_run and m.gpu;
-    const unified = gpu and m.tiers.unified;
-    // Rank 0 keeps a host copy of the other weights, and a discrete GPU a device copy too.
-    var ram = ((m.mem_available_mb -| (p.reserve_mb + m.limits.keep_ram_mb)) * mb) -| base;
-    var vram: u64 = 0;
-    if (gpu and !unified)
-    {
-        vram = ((m.tiers.vram_free_mb -| (p.reserve_mb + m.limits.keep_vram_mb)) * mb) -| base;
-    }
-    if (cap.ram_mb) |v|
-    {
-        ram = @min(ram, v * mb);
-    }
-    if (unified)
-    {
-        vram = ram;
-        ram = 0;
-    }
-    if (cap.vram_mb) |v|
-    {
-        vram = @min(vram, v * mb);
-    }
-    // Windows backs VRAM with memory too, and refuses what it cannot back.
-    if (m.tiers.commit_free_mb > 0 and !unified)
-    {
-        const on_gpu = if (vram > 0) vram + base + p.reserve_mb * mb else 0;
-        ram = @min(ram, ((m.tiers.commit_free_mb -| p.reserve_mb) * mb) -| (base + on_gpu));
-    }
-    const stream = !m.limits.no_stream and !(m.limits.no_hdd and m.tiers.hdd);
-    return .{
-        .vram = vram,
-        .ram = ram,
-        .disk = if (cap.disk_mb) |v| v * mb else std.math.maxInt(u64),
-        .disk_kind = if (m.tiers.hdd) .hdd else .nvme,
-        .rtt_ms = m.rtt_ms,
-        .gpu = gpu,
-        .unified = unified,
-        .stream = stream,
-        .routes = m.routes,
-    };
 }
 
 /// Bytes per (layer, expert), and the leading layers without experts.
@@ -2502,6 +2492,10 @@ const Placed = struct {
     owner: []const u8,
     /// Whether this machine holds any experts.
     here: bool,
+    /// Where rank 0 reads n-gram tables, which ranks hold them, and which of those read their disk.
+    home: tables.Home,
+    parts: []const tables.Part,
+    tables_disk: []const bool,
 };
 
 /// Plans where each (layer, expert) goes (TASK-56); `owners` keeps a share's owners and chooses only tiers.
@@ -2517,17 +2511,14 @@ fn placeExperts(a: std.mem.Allocator, opts: Options, model: []const u8, model_pa
     {
         expert_bytes += b;
     }
-    const base = size -| expert_bytes;
-    const rooms = try a.alloc(placement.Room, machines.len);
-    for (rooms, machines, 0..) |*r, mc, i|
-    {
-        r.* = roomOf(mc, opts.placement, gpu_run, if (i == 0) base else 0);
-    }
+    const list: []const tables.Table = if (st.gguf_header) |h| try tables.find(a, h) else &.{};
+    const base: Base = .{ .bytes = size -| expert_bytes, .tables = tables.total(list) };
     const use_text = proc.readSmall(a, try std.fmt.allocPrint(a, "{s}.use", .{model_path}));
     const use: ?[]const u64 = if (use_text) |t| placement.parseUse(a, t, m.layers, m.experts) catch null else null;
     const policy = std.meta.stringToEnum(placement.Policy, opts.placement.policy) orelse .tiered;
     const keep: ?[]const u8 = if (owners) |o| (if (o.len > 0) o else (try placement.Placement.even(a, machines.len, m.layers, m.experts, try placement.sizesOf(a, m))).owner) else null;
-    const p = placement.plan(a, m, rooms, .{ .policy = policy, .latency_weight = opts.placement.latency_weight, .cache_slots = opts.placement.cache_slots, .use = use, .owners = keep }) catch |err|
+    const planner: placing.Placing = .{ .a = a, .model = m, .machines = machines, .base = base, .settings = opts.placement, .gpu_run = gpu_run, .options = .{ .policy = policy, .latency_weight = opts.placement.latency_weight, .cache_slots = opts.placement.cache_slots, .use = use, .owners = keep } };
+    const chosen = planner.best(list, owners != null) catch |err|
     {
         if (err == error.NoRoom)
         {
@@ -2535,6 +2526,8 @@ fn placeExperts(a: std.mem.Allocator, opts: Options, model: []const u8, model_pa
         }
         return err;
     };
+    const p = chosen.p;
+    const rooms = chosen.rooms;
     const streams = try a.alloc(bool, machines.len);
     @memset(streams, false);
     const by = try a.alloc([placement.tiers.len]u64, machines.len);
@@ -2572,8 +2565,31 @@ fn placeExperts(a: std.mem.Allocator, opts: Options, model: []const u8, model_pa
         }
         try json.append(a, '}');
     }
-    try json.appendSlice(a, "]}");
+    try json.append(a, ']');
+    if (list.len > 0)
+    {
+        try json.print(a, ",\"tables\":{{\"home\":\"{t}\",\"mb\":{d},\"hdd\":{},\"parts\":[", .{ chosen.home, base.tables >> 20, machines[0].tiers.hdd });
+        var first = true;
+        for (machines, 0..) |_, r|
+        {
+            var held: u64 = 0;
+            for (chosen.parts) |t|
+            {
+                held += if (t.rank == r) t.len else 0;
+            }
+            if (held > 0)
+            {
+                try json.print(a, "{s}{{\"rank\":{d},\"mb\":{d},\"disk\":{}}}", .{ if (first) "" else ",", r, held >> 20, chosen.disk[r] });
+                first = false;
+            }
+        }
+        try json.appendSlice(a, "]}");
+    }
+    try json.append(a, '}');
     return .{
+        .home = chosen.home,
+        .parts = chosen.parts,
+        .tables_disk = chosen.disk,
         .text = if (default) "" else try p.toText(a, m.dense_layers),
         .streams = streams,
         .json = json.items,
@@ -3344,6 +3360,8 @@ const ShareRun = struct {
     owners: []const u8 = "",
     /// The same, one rank per entry, and every unit of the model with its ranges (TASK-57).
     owner: []const u8 = &.{},
+    /// Copies of n-gram table bytes that nodes hold.
+    parts: []const tables.Part = &.{},
     units: []share.Unit = &.{},
     busy: bool = true,
     failed: bool = false,
@@ -3702,12 +3720,12 @@ fn shareSteps(run: *ShareRun, revision: []const u8, file: []const u8) !void
     };
     defer st.deinit(gpa_global);
     const ranks: u16 = @intCast(run.nodes.len + 1);
-    const owner = try shareOwners(a, run, st.model, local_whole);
+    const owner = try shareOwners(a, run, st, local_whole);
     run.owners = try placement.encodeOwners(a, owner);
     run.owner = owner;
     const owners_path = try std.fmt.allocPrintSentinel(a, "{s}.owners", .{model_path}, 0);
     _ = plat.replaceFile(try std.fmt.allocPrintSentinel(a, "{s}.tmp", .{owners_path}, 0), owners_path, run.owners);
-    const p = share_node.plan(a, run.files, st.model, ranks, owner) catch |err|
+    const p = share_node.plan(a, run.files, st.model, ranks, owner, run.parts) catch |err|
     {
         if (err == error.ConvertedExperts)
         {
@@ -3757,9 +3775,10 @@ fn shareSteps(run: *ShareRun, revision: []const u8, file: []const u8) !void
 }
 
 /// Which rank owns each (layer, expert) in a new share: the planner's choice for the machines' memory and free space.
-fn shareOwners(a: std.mem.Allocator, run: *ShareRun, m: loader.Model, local_whole: bool) ![]const u8
+/// Also chooses the nodes that hold its n-gram tables, when this machine would read them from a hard drive.
+fn shareOwners(a: std.mem.Allocator, run: *ShareRun, st: mf.ModelState, local_whole: bool) ![]const u8
 {
-    const pm = try plannerModel(a, m);
+    const pm = try plannerModel(a, st.model);
     var size: u64 = 0;
     for (run.entries) |e|
     {
@@ -3782,12 +3801,16 @@ fn shareOwners(a: std.mem.Allocator, run: *ShareRun, m: loader.Model, local_whol
         defer state.unlock();
         const n = state.find(name) orelse return error.NodeForgotten;
         const r = parseReport(a, n.report orelse return error.NodeOffline) orelse return error.NodeOffline;
-        try machines.append(a, .{ .name = name, .mem_available_mb = r.mem_available_mb, .gpu = r.gpu != null, .tiers = r.tiers, .limits = r.limits, .rtt_ms = @as(f64, @floatFromInt(n.rtt_us)) / 1000 });
+        try machines.append(a, .{ .name = name, .mem_available_mb = r.mem_available_mb, .gpu = r.gpu != null, .tiers = r.tiers, .limits = r.limits, .rtt_ms = @as(f64, @floatFromInt(n.rtt_us)) / 1000, .table_rows = r.table_rows });
     }
+    const list: []const tables.Table = if (st.gguf_header) |h| try tables.find(a, h) else &.{};
+    const base: Base = .{ .bytes = size -| expert_bytes, .tables = tables.total(list) };
+    const here = machines.items[0];
+    const in_ram = base.fits(here, opts.placement, gpu_run);
     const rooms = try a.alloc(placement.Room, machines.items.len);
     for (rooms, machines.items, 0..) |*r, mc, i|
     {
-        r.* = roomOf(mc, opts.placement, gpu_run, if (i == 0) size -| expert_bytes else 0);
+        r.* = if (i == 0) base.room(mc, opts.placement, gpu_run, in_ram) else roomOf(mc, opts.placement, gpu_run, 0, 0);
         // Each rank stores what it owns, within its free space less what it keeps.
         if (i > 0 or !local_whole)
         {
@@ -3805,6 +3828,33 @@ fn shareOwners(a: std.mem.Allocator, run: *ShareRun, m: loader.Model, local_whol
         }
         return err;
     };
+    if (!in_ram and here.tiers.hdd)
+    {
+        const free = try placing.leftOver(a, rooms, p, pm.bytes, machines.items);
+        const store = try a.alloc(u64, rooms.len);
+        for (store, rooms) |*s, r|
+        {
+            s.* = r.disk;
+        }
+        for (p.owner, pm.bytes) |o, b|
+        {
+            store[o] -|= b;
+        }
+        for (free, store) |*f, s|
+        {
+            f.* = @min(f.*, s);
+        }
+        run.parts = try tables.choose(a, list, free, try placing.rttsOf(a, machines.items));
+        for (run.parts) |t|
+        {
+            // A table made as the model is read has no bytes of its own to send.
+            _ = share_node.fileOf(run.files, t.offset, t.len) catch
+            {
+                run.parts = &.{};
+                break;
+            };
+        }
+    }
     return p.owner;
 }
 
@@ -3901,7 +3951,17 @@ fn commandJson(a: std.mem.Allocator, run: *ShareRun, r: u16, source: []const u8)
     {
         try out.print(a, "{s}[{d},{d},{d}]", .{ if (i == 0) "" else ",", pc.file, pc.offset, pc.len });
     }
-    try out.appendSlice(a, "]");
+    try out.appendSlice(a, "],\"tables\":[");
+    var first = true;
+    for (run.parts) |t|
+    {
+        if (t.rank == r)
+        {
+            try out.print(a, "{s}[{d},{d}]", .{ if (first) "" else ",", t.offset, t.len });
+            first = false;
+        }
+    }
+    try out.append(a, ']');
     if (std.mem.eql(u8, source, "hf"))
     {
         try out.print(a, ",\"helpers\":{s}", .{try helpersJson(a, run, r)});
@@ -4255,39 +4315,11 @@ fn relay(run: *ShareRun) !usize
             }
             if (rank == 0)
             {
-                if (run.local) |j|
-                {
-                    st = try a.dupe(u8, try j.hashRanges(@intCast(fi), st, ranges, &text));
-                }
-                else
-                {
-                    var h = try share.decodeState(st);
-                    const lf = try share.SparseFile.open(try localPath(a, run, @intCast(fi)), f.bytes);
-                    defer lf.close();
-                    try share_node.hashFile(&h, lf, ranges);
-                    st = try a.dupe(u8, share.encodeState(h, &text));
-                }
+                st = try a.dupe(u8, try hashHere(a, run, @intCast(fi), st, ranges, &text));
             }
             else
             {
-                const name = run.nodes[rank - 1];
-                var body: std.ArrayList(u8) = .empty;
-                try body.print(a, "{{\"model\":\"{s}\",\"file\":{d},\"state\":\"{s}\",\"ranges\":[", .{ run.model, fi, st });
-                for (ranges, 0..) |r, k|
-                {
-                    try body.print(a, "{s}[{d},{d}]", .{ if (k == 0) "" else ",", r[0], r[1] });
-                }
-                try body.appendSlice(a, "]}");
-                try sendTo(name, .hash, body.items);
-                const ans = try waitAnswer(a, name, 30 * 60 * 1000);
-                const A = struct { state: ?[]const u8 = null, @"error": ?[]const u8 = null };
-                const got = std.json.parseFromSliceLeaky(A, a, ans, .{ .ignore_unknown_fields = true }) catch return error.BadAnswer;
-                if (got.@"error") |why|
-                {
-                    run.say("node {s} could not hash its bytes of {s}: {s}", .{ name, e.name, why });
-                    return error.NodeFailed;
-                }
-                st = got.state orelse return error.BadAnswer;
+                st = try hashThere(a, run, run.nodes[rank - 1], @intCast(fi), st, ranges);
             }
             hops += 1;
             i = end;
@@ -4303,7 +4335,58 @@ fn relay(run: *ShareRun) !usize
             bad += 1;
         }
     }
+    // Rank 0's copy of the tables has now been checked, so the nodes' copies are compared with it.
+    for (run.parts) |part|
+    {
+        const at = try share_node.fileOf(run.files, part.offset, part.len);
+        var text: [share.state_text_max]u8 = undefined;
+        const start = try a.dupe(u8, share.encodeState(share.Sha256.init(.{}), &text));
+        const ranges = [1][2]u64{.{ at.offset, part.len }};
+        const mine = try a.dupe(u8, try hashHere(a, run, at.file, start, &ranges, &text));
+        const theirs = try hashThere(a, run, run.nodes[part.rank - 1], at.file, start, &ranges);
+        if (!std.mem.eql(u8, mine, theirs))
+        {
+            std.debug.print("dashboard: share: node {s}'s copy of the n-gram tables does NOT match this machine's\n", .{run.nodes[part.rank - 1]});
+            bad += 1;
+        }
+    }
     return bad;
+}
+
+/// Carries a SHA-256 over ranges of this machine's copy of a file.
+fn hashHere(a: std.mem.Allocator, run: *ShareRun, file: u32, start: []const u8, ranges: []const [2]u64, text: *[share.state_text_max]u8) ![]const u8
+{
+    if (run.local) |j|
+    {
+        return j.hashRanges(file, start, ranges, text);
+    }
+    var h = try share.decodeState(start);
+    const lf = try share.SparseFile.open(try localPath(a, run, file), run.files[file].bytes);
+    defer lf.close();
+    try share_node.hashFile(&h, lf, ranges);
+    return share.encodeState(h, text);
+}
+
+/// The same over a node's copy.
+fn hashThere(a: std.mem.Allocator, run: *ShareRun, name: []const u8, file: u32, start: []const u8, ranges: []const [2]u64) ![]const u8
+{
+    var body: std.ArrayList(u8) = .empty;
+    try body.print(a, "{{\"model\":\"{s}\",\"file\":{d},\"state\":\"{s}\",\"ranges\":[", .{ run.model, file, start });
+    for (ranges, 0..) |r, k|
+    {
+        try body.print(a, "{s}[{d},{d}]", .{ if (k == 0) "" else ",", r[0], r[1] });
+    }
+    try body.appendSlice(a, "]}");
+    try sendTo(name, .hash, body.items);
+    const ans = try waitAnswer(a, name, 30 * 60 * 1000);
+    const A = struct { state: ?[]const u8 = null, @"error": ?[]const u8 = null };
+    const got = std.json.parseFromSliceLeaky(A, a, ans, .{ .ignore_unknown_fields = true }) catch return error.BadAnswer;
+    if (got.@"error") |why|
+    {
+        run.say("node {s} could not hash its bytes of {s}: {s}", .{ name, run.entries[file].name, why });
+        return error.NodeFailed;
+    }
+    return got.state orelse error.BadAnswer;
 }
 
 /// Runs the relay; on a mismatch checks every piece against a second source and runs it again; then seals.
@@ -5407,6 +5490,7 @@ fn planRebalance(rb: *Rebalance, req: RebalanceRequest, why: *std.ArrayList(u8))
         size += mfile.entry.bytes;
     }
     var pm: placement.Model = undefined;
+    var table_bytes: u64 = 0;
     {
         const file_h = mf.File.open(model_path) catch return refuse(why, "The engine cannot open {s}.", .{rb.model});
         defer file_h.close();
@@ -5414,6 +5498,7 @@ fn planRebalance(rb: *Rebalance, req: RebalanceRequest, why: *std.ArrayList(u8))
         defer st.deinit(gpa_global);
         rb.units = try share_node.units(a, files, st.model);
         pm = try plannerModel(a, st.model);
+        table_bytes = if (st.gguf_header) |h| tables.total(try tables.find(a, h)) else 0;
     }
     const keys = pm.layers * pm.experts;
     rb.unit_of = try a.alloc(u32, keys);
@@ -5453,6 +5538,8 @@ fn planRebalance(rb: *Rebalance, req: RebalanceRequest, why: *std.ArrayList(u8))
     {
         expert_bytes += b;
     }
+    const base: Base = .{ .bytes = size -| expert_bytes, .tables = table_bytes };
+    var tables_out = false;
     const gpu_run = build_options.gpu and (opts.gpu orelse true);
     // The machines after, rank 0 first, and what each can give.
     const ranks_after = try a.alloc(u8, new_nodes.len + 1);
@@ -5472,9 +5559,25 @@ fn planRebalance(rb: *Rebalance, req: RebalanceRequest, why: *std.ArrayList(u8))
             const name = rb.holders[h];
             const rep_ = reportOf(a, name).?;
             const n = state.find(name).?;
-            mc = .{ .name = name, .mem_available_mb = rep_.mem_available_mb, .gpu = rep_.gpu != null, .tiers = rep_.tiers, .limits = rep_.limits, .rtt_ms = @as(f64, @floatFromInt(n.rtt_us)) / 1000 };
+            mc = .{ .name = name, .mem_available_mb = rep_.mem_available_mb, .gpu = rep_.gpu != null, .tiers = rep_.tiers, .limits = rep_.limits, .rtt_ms = @as(f64, @floatFromInt(n.rtt_us)) / 1000, .tables = tablesOf(rep_, rb.model) };
         }
-        room.* = roomOf(mc, opts.placement, gpu_run, if (r == 0) size -| expert_bytes else 0);
+        if (r == 0)
+        {
+            const in_ram = base.fits(mc, opts.placement, gpu_run);
+            tables_out = !in_ram and mc.tiers.hdd;
+            room.* = base.room(mc, opts.placement, gpu_run, in_ram);
+        }
+        else
+        {
+            room.* = roomOf(mc, opts.placement, gpu_run, 0, 0);
+            for (mc.tables) |t|
+            {
+                if (tables_out)
+                {
+                    placing.lessRoom(room, t[1]);
+                }
+            }
+        }
         if (r > 0 or !rb.whole)
         {
             var held: u64 = 0;
@@ -5523,7 +5626,7 @@ fn planRebalance(rb: *Rebalance, req: RebalanceRequest, why: *std.ArrayList(u8))
             const name = rb.holders[r];
             const rep_ = reportOf(a, name) orelse break :now;
             const n = state.find(name).?;
-            room.* = roomOf(.{ .name = name, .mem_available_mb = rep_.mem_available_mb, .gpu = rep_.gpu != null, .tiers = rep_.tiers, .limits = rep_.limits, .rtt_ms = @as(f64, @floatFromInt(n.rtt_us)) / 1000 }, opts.placement, gpu_run, 0);
+            room.* = roomOf(.{ .name = name, .mem_available_mb = rep_.mem_available_mb, .gpu = rep_.gpu != null, .tiers = rep_.tiers, .limits = rep_.limits, .rtt_ms = @as(f64, @floatFromInt(n.rtt_us)) / 1000 }, opts.placement, gpu_run, 0, 0);
             room.disk = std.math.maxInt(u64);
         }
         const q = placement.plan(a, pm, now_rooms, .{ .policy = policy, .latency_weight = po.latency_weight, .cache_slots = po.cache_slots, .use = use, .owners = rb.old }) catch break :now;

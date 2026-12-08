@@ -15,7 +15,7 @@ One packet carries one token's hidden state to one expert (dispatch) or one expe
 | `0x0010` | 2 | `src_rank` | `u16` | Sending node |
 | `0x0012` | 2 | `layer` | `u16` | Target layer |
 | `0x0014` | 2 | `expert` | `u16` | Target expert (global index) |
-| `0x0016` | 2 | `flags` | `u16` | Payload encoding (bits 0 to 1), chunk (bits 2 to 5), prefetch hint (bit 6), last call of a layer (bit 7) and router marks layers (bit 8); see below. 0 means the default: FP8, one packet |
+| `0x0016` | 2 | `flags` | `u16` | Payload encoding (bits 0 to 1), chunk (bits 2 to 5), prefetch hint (bit 6), last call of a layer (bit 7), router marks layers (bit 8) and table rows (bit 9); see below. 0 means the default: FP8, one packet |
 | `0x0018` | 4 | `gate_weight` | `f32` | Top-k gate weight, applied on combine |
 | `0x001C` | 4 | `payload_len` | `u32` | Valid bytes in `payload` |
 | `0x0020` | 7,168 | `payload` | `fp8_e4m3[7168]` | Hidden state; unused tail bytes are zero |
@@ -58,6 +58,10 @@ The router sets bit 7 on every packet of the last expert call it sends a process
 ### Router marks layers (`flags` bit 8, added Dec 4 for TASK-57)
 
 The router sets bit 8 on every dispatch packet. An expert process that sees it never runs gathered calls on a pause, even before its first bit-7 packet arrives. Without it, a process's first layer could still be cut into GPU jobs by timing, which changed results by placement. Processes older than TASK-57 reject a packet with bit 8 set, as older ones did bit 7, so routers and expert processes must be the same version. The bit does not change how the payload decodes.
+
+### Table rows (`flags` bit 9, added Dec 8 for TASK-61)
+
+A packet with bit 9 set carries no expert call. The router asks an expert process for rows of an n-gram table that the process holds. In the dispatch, `layer` is the bytes in one row, `expert` is how many rows, and the payload lists where each row starts in the model as a `u64`. The process answers with a combine that has bit 9 set, the same `token_id`, and the rows in the order asked. Processes older than this reject the packet.
 
 ## Immediate data (32 bits)
 

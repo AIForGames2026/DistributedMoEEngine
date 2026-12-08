@@ -192,6 +192,52 @@ pub const flag_last: u16 = 1 << 7;
 /// never runs calls on a pause, even before its first marked call; jobs then never depend on timing.
 pub const flag_marks: u16 = 1 << 8;
 
+/// Bit 9 of `flags`: table rows rather than an expert call (`tables.zig`). A dispatch's payload
+/// lists where each row starts, `layer` is a row's bytes and `expert` counts them; the combine
+/// with the same `token_id` holds the rows.
+pub const flag_rows: u16 = 1 << 9;
+
+pub fn isRows(h: Header) bool
+{
+    return h.flags & flag_rows != 0;
+}
+
+/// Rows of `row` bytes one packet can ask for, or 0 if a row is longer than a packet.
+pub fn rowsPer(row: usize) usize
+{
+    return @min(hidden_bytes / @max(row, 1), hidden_bytes / 8);
+}
+
+/// Starts an empty request for rows of `row` bytes.
+pub fn beginRows(pkt: *Packet, id: u64, row: u16) void
+{
+    pkt.header = .{ .token_id = id, .generation = 0, .src_rank = 0, .layer = row, .expert = 0, .flags = flag_rows, .gate_weight = 0, .payload_len = 0 };
+}
+
+pub fn addRow(pkt: *Packet, offset: u64) void
+{
+    const i: usize = pkt.header.expert;
+    std.mem.writeInt(u64, pkt.payload[i * 8 ..][0..8], offset, .little);
+    pkt.header.expert += 1;
+    pkt.header.payload_len += 8;
+}
+
+/// The rows a request lists, after checking its length.
+pub fn rowCount(pkt: *const Packet) error{BadPayload}!usize
+{
+    const n: usize = pkt.header.expert;
+    if (!isRows(pkt.header) or pkt.header.layer == 0 or n == 0 or n > rowsPer(pkt.header.layer) or pkt.header.payload_len != n * 8)
+    {
+        return error.BadPayload;
+    }
+    return n;
+}
+
+pub fn rowOffset(pkt: *const Packet, i: usize) u64
+{
+    return std.mem.readInt(u64, pkt.payload[i * 8 ..][0..8], .little);
+}
+
 pub fn isPrefetch(h: Header) bool
 {
     return h.flags & flag_prefetch != 0;

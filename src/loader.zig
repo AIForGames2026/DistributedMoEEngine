@@ -444,6 +444,16 @@ pub const Plan = struct {
         return region[@intCast(s.mem_offset + (r.offset - s.file_offset))..][0..@intCast(r.len)];
     }
 
+    /// `locate`, or null where the plan does not read all of `r`.
+    pub fn find(self: Plan, region: []const u8, r: Range) ?[]const u8 {
+        for (self.spans) |s| {
+            if (r.offset >= s.file_offset and r.offset + r.len <= s.file_offset + s.len) {
+                return self.locate(region, r);
+            }
+        }
+        return null;
+    }
+
     /// The three part slices of `w`.
     pub fn partsOf(self: Plan, region: []const u8, w: ExpertWeight) [3][]const u8 {
         var out: [3][]const u8 = .{ &.{}, &.{}, &.{} };

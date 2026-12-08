@@ -20,6 +20,9 @@ A new dashboard with its own chat page, and many more models.
 
 **Fixed**
 - Models that nearly fill memory load again.
+- Qwen4, and other models with a multi-token prediction layer, load when shared unevenly across machines.
+- Qwen4's 22 GB n-gram table no longer goes on the GPU. A first machine without the RAM for it reads it from its SSD, or from other machines' memory if its drive is a hard drive.
+- A machine short of memory no longer fails when it streams most of the first layer's experts from disk.
 - The server no longer stops when a client leaves early, or on some longer prompts.
 - The website's recordings play again.
 

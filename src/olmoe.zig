@@ -2051,7 +2051,10 @@ pub const PleLayer = struct {
 /// The n-gram embedding's hashed tables (TASK-31): one table per hash head, stacked
 /// as `offsets` and `sizes` say, and each n-gram position's multiplier.
 pub const Ple = struct {
+    /// Without bytes when its rows are read through `Weights.rows`.
     table: Mat,
+    /// Where it starts in the model's file.
+    at: u64 = 0,
     mult: [Config.max_ngram]u64,
     offsets: [Config.max_ple_heads]u64,
     sizes: [Config.max_ple_heads]u64,
@@ -2073,6 +2076,40 @@ pub const Linear = struct {
     out: Mat,
 };
 
+/// Reads table rows that are not in this process's memory (`tables.zig`): the bytes of each
+/// row starting at one of `offsets` in the model's file, `row` bytes apiece.
+pub const TableRows = struct {
+    ctx: *anyopaque,
+    read: *const fn (ctx: *anyopaque, a: std.mem.Allocator, offsets: []const u64, row: usize, out: []u8) anyerror!void,
+};
+
+/// Rows `ids` of a table that starts at `at` in the model's file, dequantized.
+pub fn tableRows(a: std.mem.Allocator, rows: ?TableRows, table: Mat, at: u64, ids: []const u64, out: []f32) !void
+{
+    const cols = table.cols;
+    if (table.bytes.len > 0)
+    {
+        for (ids, 0..) |id, i|
+        {
+            table.row(@intCast(id), out[i * cols ..][0..cols]);
+        }
+        return;
+    }
+    const src = rows orelse return error.TableNotLoaded;
+    const rb = table.rowBytes();
+    const offsets = try a.alloc(u64, ids.len);
+    for (offsets, ids) |*o, id|
+    {
+        o.* = at + id * rb;
+    }
+    const raw = try a.alloc(u8, ids.len * rb);
+    try src.read(src.ctx, a, offsets, rb, raw);
+    for (0..ids.len) |i|
+    {
+        try quant.dequantize(table.format, raw[i * rb ..][0..rb], out[i * cols ..][0..cols]);
+    }
+}
+
 /// Every weight except the experts, pointing into a region loaded by a plan
 /// (norm vectors are copied out as aligned f32).
 pub const Weights = struct {
@@ -2087,6 +2124,10 @@ pub const Weights = struct {
     /// LongCat's n-gram tables and their projections to the model's width (TASK-53), empty for none.
     ngram_tables: []Mat = &.{},
     ngram_projs: []Mat = &.{},
+    /// Where each starts in the model's file.
+    ngram_at: []u64 = &.{},
+    /// Reads the n-gram tables' rows when they are not in memory.
+    rows: ?TableRows = null,
     /// TASK-49: the output norm's bias and the head's (Phi-3.5-MoE), empty for none.
     out_norm_b: []f32 = &.{},
     head_b: []f32 = &.{},
@@ -2100,11 +2141,11 @@ pub const Weights = struct {
         self.* = undefined;
     }
 
-    /// The non-expert tensors' byte ranges, to add to a load plan.
+    /// The non-expert tensors' byte ranges but the n-gram tables', to add to a load plan.
     pub fn ranges(gpa: std.mem.Allocator, h: gguf.Header) ![]loader.Range {
         var list: std.ArrayList(loader.Range) = .empty;
         for (h.tensors) |t| {
-            if (std.mem.indexOf(u8, t.name, "_exps.") != null) continue;
+            if (std.mem.indexOf(u8, t.name, "_exps.") != null or @import("tables.zig").isTable(t.name)) continue;
             try list.append(gpa, .{ .offset = t.offset, .len = t.bytes });
         }
         return list.toOwnedSlice(gpa);
@@ -2218,8 +2259,12 @@ pub const Weights = struct {
         if (cfg.ple_layer != null)
         {
             const t = try g.info("per_layer_token_embd.weight");
-            var p: Ple = .{ .table = undefined, .mult = @splat(0), .offsets = @splat(0), .sizes = @splat(0) };
-            p.table = try g.mat("per_layer_token_embd.weight", @intCast(t.dims[1]), cfg.ple_row);
+            if (t.dims[0] != cfg.ple_row)
+            {
+                return error.BadShape;
+            }
+            var p: Ple = .{ .table = undefined, .at = t.offset, .mult = @splat(0), .offsets = @splat(0), .sizes = @splat(0) };
+            p.table = .{ .format = t.format, .rows = @intCast(t.dims[1]), .cols = cfg.ple_row, .bytes = plan.find(region, .{ .offset = t.offset, .len = t.bytes }) orelse &.{} };
             // The keys carry the file's architecture as their prefix.
             const arch = h.getString("general.architecture").?;
             var kb: [3][96]u8 = undefined;
@@ -3216,7 +3261,7 @@ pub fn step(gpa: std.mem.Allocator, w: *const Weights, moe: Moe, cache: *KvCache
         var pt = nowNs();
         if (l.ple) |pl|
         {
-            try qwen38.ple(a, cfg, w.ple.?, pl, &hc_bufs, &cache.ple_ctx, cache.ple_conv, tokens, h);
+            try qwen38.ple(a, cfg, w.ple.?, w.rows, pl, &hc_bufs, &cache.ple_ctx, cache.ple_conv, tokens, h);
         }
         var attn_max: f32 = 0;
         // A Nemotron-H layer with only a feed-forward block skips this half (TASK-50).
@@ -4536,9 +4581,21 @@ pub fn generate(gpa: std.mem.Allocator, w: *const Weights, moe: Moe, cache: *KvC
 }
 
 /// Whether a mask marks (layer, expert): one entry per expert for every layer, or one per (layer, expert) (TASK-56).
+/// A file's multi-token prediction layers, which the engine does not run, may add rows.
 pub fn ownsKey(owned: []const bool, cfg: Config, layer: usize, expert: usize) bool
 {
-    return if (owned.len == cfg.layers * cfg.experts and cfg.layers > 1) owned[layer * cfg.experts + expert] else owned[expert];
+    return if (owned.len > cfg.experts) owned[layer * cfg.experts + expert] else owned[expert];
+}
+
+test "a mask with a row for a multi-token prediction layer still gives each layer its own owners" {
+    var cfg: Config = undefined;
+    cfg.layers = 2;
+    cfg.experts = 2;
+    const owned = [_]bool{ true, true, false, true, false, false };
+    try std.testing.expect(ownsKey(&owned, cfg, 0, 0));
+    try std.testing.expect(!ownsKey(&owned, cfg, 1, 0));
+    try std.testing.expect(ownsKey(&owned, cfg, 1, 1));
+    try std.testing.expect(ownsKey(owned[0..2], cfg, 1, 1));
 }
 
 // Experts held in this process, by (layer, expert); null if not owned.

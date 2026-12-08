@@ -1118,6 +1118,8 @@ Every task carries one priority label (`must`, `should`, `could`), one area labe
   - **Real model:** all 128 generated tokens match on the GPU, the CPU and split over three. It decodes at 26.4 tokens/s on the GPU.
   - **Strict check:** on 2,600 tokens, 97.6% of expert choices match (99.5% needed), with 31 of 32 top tokens. One short prompt is over the limit on the CPU. The reference with 1e-6 noise differs from itself as much.
   - **Same results:** 56 of 56 runs match bit for bit.
+  - **Fixed Dec 8:** loading it split by layer. Placements count the MTP block as a 41st layer, so each rank ignored its own and gave every layer to layer 0's owners. Also, a streaming rank no longer fails when layer 0 is larger than its cache, and the n-gram table (21.8 GB, read by the CPU) is no longer copied to a discrete GPU. Each rank's load was checked on the desktop; generating on the lab cluster is not yet.
+  - **N-gram tables, Dec 8:** kept in the router's memory, read from its SSD, or held by nodes when its drive is a hard drive (`src/tables.zig`, `src/placing.zig`). Tiny Qwen4 and LongCat models give the same text each way through a dashboard and two nodes on one machine. Not tested: sharing the parts to nodes, and speed on the lab cluster.
 
 #### [TASK-62] The Remaining GGUF Formats
 - **Milestone**: None (after v1)

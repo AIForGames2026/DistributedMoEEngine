@@ -13,6 +13,7 @@ const budget = @import("budget.zig");
 const telemetry = @import("telemetry.zig");
 const tracker = @import("tracker.zig");
 const ExpertCache = @import("expert_cache.zig").ExpertCache;
+const tables = @import("tables.zig");
 const Want = @import("expert_cache.zig").Want;
 
 /// Processes in one split, rank 0 included (the transport's 6-bit rank).
@@ -608,6 +609,8 @@ pub const SplitMoe = struct {
     credit_waits: u64 = 0,
     /// The longest such wait since the spike test last cleared it.
     stall_recent_ns: u64 = 0,
+    /// Which rank holds which n-gram table rows, when the peers do.
+    parts: []const tables.Part = &.{},
 
     pub fn moe(self: *SplitMoe) olmoe.Moe
     {
@@ -754,6 +757,150 @@ pub const SplitMoe = struct {
             }
         }
         return any;
+    }
+
+    /// The peers as a source of n-gram table rows.
+    pub fn rows(self: *SplitMoe) olmoe.TableRows
+    {
+        return .{ .ctx = self, .read = readRows };
+    }
+
+    fn readRows(ctx: *anyopaque, a: std.mem.Allocator, offsets: []const u64, row_bytes: usize, out: []u8) anyerror!void
+    {
+        const self: *SplitMoe = @ptrCast(@alignCast(ctx));
+        self.askRows(a, offsets, row_bytes, out) catch |err|
+        {
+            return self.explain(err);
+        };
+    }
+
+    /// One packet's rows: which entries of the request they fill.
+    const Ask = struct { rank: u8, first: usize, count: usize };
+
+    /// Asks each rank for the rows it holds, all at once, and waits for every answer.
+    fn askRows(self: *SplitMoe, a: std.mem.Allocator, offsets: []const u64, row_bytes: usize, out: []u8) !void
+    {
+        const per = wire.rowsPer(row_bytes);
+        if (per == 0 or row_bytes > std.math.maxInt(u16))
+        {
+            return error.RowTooLong;
+        }
+        const holder = try a.alloc(u8, offsets.len);
+        for (holder, offsets) |*h, o|
+        {
+            h.* = for (self.parts) |p|
+            {
+                if (o >= p.offset and row_bytes <= p.len and o - p.offset <= p.len - row_bytes)
+                {
+                    break p.rank;
+                }
+            } else return error.RowNotHeld;
+            if (h.* == 0 or h.* > self.peers.len)
+            {
+                return error.RowNotHeld;
+            }
+        }
+        const order = try a.alloc(usize, offsets.len);
+        var asks: std.ArrayList(Ask) = .empty;
+        var n: usize = 0;
+        for (1..self.peers.len + 1) |r|
+        {
+            for (holder, 0..) |h, i|
+            {
+                if (h != r)
+                {
+                    continue;
+                }
+                const last = if (asks.items.len > 0) &asks.items[asks.items.len - 1] else null;
+                if (last != null and last.?.rank == r and last.?.count < per)
+                {
+                    last.?.count += 1;
+                }
+                else
+                {
+                    try asks.append(a, .{ .rank = h, .first = n, .count = 1 });
+                }
+                order[n] = i;
+                n += 1;
+            }
+        }
+        // Ranks take turns, so they all start at once.
+        const at = try a.alloc(usize, self.peers.len);
+        for (at, 1..) |*x, r|
+        {
+            x.* = for (asks.items, 0..) |k, i|
+            {
+                if (k.rank == r)
+                {
+                    break i;
+                }
+            } else asks.items.len;
+        }
+        const answered = try a.alloc(bool, asks.items.len);
+        @memset(answered, false);
+        var sent: usize = 0;
+        var got: usize = 0;
+        while (got < asks.items.len)
+        {
+            var moved = false;
+            for (self.peers, at, 1..) |*p, *x, r|
+            {
+                if (sent < asks.items.len and x.* < asks.items.len and asks.items[x.*].rank == r)
+                {
+                    const k = asks.items[x.*];
+                    wire.beginRows(self.pkt, x.*, @intCast(row_bytes));
+                    for (order[k.first..][0..k.count]) |i|
+                    {
+                        wire.addRow(self.pkt, offsets[i]);
+                    }
+                    if (p.ep.trySend(self.pkt, .dispatch))
+                    {
+                        x.* += 1;
+                        sent += 1;
+                        moved = true;
+                    }
+                    else |err|
+                    {
+                        if (err != error.WouldBlock)
+                        {
+                            return err;
+                        }
+                        try p.ep.flushCredits();
+                    }
+                }
+                while (try p.ep.tryRecv()) |rc|
+                {
+                    const hdr = rc.packet.header;
+                    if (rc.kind != .combine or !wire.isRows(hdr) or hdr.token_id >= asks.items.len)
+                    {
+                        return error.BadCombine;
+                    }
+                    const id: usize = @intCast(hdr.token_id);
+                    const k = asks.items[id];
+                    if (k.rank != r or answered[id] or hdr.payload_len != k.count * row_bytes)
+                    {
+                        return error.BadCombine;
+                    }
+                    for (order[k.first..][0..k.count], 0..) |i, j|
+                    {
+                        @memcpy(out[i * row_bytes ..][0..row_bytes], rc.packet.payload[j * row_bytes ..][0..row_bytes]);
+                    }
+                    try p.ep.release();
+                    answered[id] = true;
+                    got += 1;
+                    moved = true;
+                }
+            }
+            if (!moved)
+            {
+                try self.checkPeers();
+                std.atomic.spinLoopHint();
+            }
+        }
+        for (self.peers) |*p|
+        {
+            try p.ep.flushCredits();
+        }
     }
 
     fn outstanding(self: *const SplitMoe) bool
@@ -1014,6 +1161,25 @@ pub const Server = struct {
     ffn_ns: u64 = 0,
     ffn_max_ns: u64 = 0,
     answered: u64 = 0,
+    /// The n-gram table rows this rank holds for rank 0.
+    tables: ?*tables.Held = null,
+
+    /// Answers a request for table rows.
+    fn sendRows(self: *Server, pkt: *const wire.Packet, out: *wire.Packet) !void
+    {
+        const held = self.tables orelse return error.BadDispatch;
+        const n = try wire.rowCount(pkt);
+        const row_bytes: usize = pkt.header.layer;
+        var offsets: [wire.hidden_bytes / 8]u64 = undefined;
+        for (offsets[0..n], 0..) |*o, i|
+        {
+            o.* = wire.rowOffset(pkt, i);
+        }
+        out.header = .{ .token_id = pkt.header.token_id, .generation = 0, .src_rank = self.ep.rank, .layer = pkt.header.layer, .expert = pkt.header.expert, .flags = wire.flag_rows, .gate_weight = 0, .payload_len = @intCast(n * row_bytes) };
+        try self.ep.release();
+        try held.read(olmoe.big_allocator, offsets[0..n], row_bytes, out.payload[0 .. n * row_bytes]);
+        try self.ep.send(out, .combine);
+    }
 
     /// Runs one call and sends its result back in as many chunks as it came in.
     fn answer(self: *Server, held: ExpertCache.Held, hdr: wire.Header, x: []const f32, y: []f32, out: *wire.Packet) !void
@@ -1107,6 +1273,11 @@ pub const Server = struct {
                 continue;
             };
             const hdr = r.packet.header;
+            if (r.kind == .dispatch and wire.isRows(hdr) and have == 0)
+            {
+                try self.sendRows(r.packet, out);
+                continue;
+            }
             if (r.kind == .dispatch and wire.isPrefetch(hdr) and have == 0)
             {
                 try hints.hint(r.packet, mf.nowNs());
@@ -1253,6 +1424,11 @@ pub const Server = struct {
             };
             idle_since = 0;
             const hdr = r.packet.header;
+            if (r.kind == .dispatch and wire.isRows(hdr) and have == 0)
+            {
+                try self.sendRows(r.packet, out);
+                continue;
+            }
             if (r.kind == .dispatch and wire.isPrefetch(hdr) and have == 0)
             {
                 try hints.hint(r.packet, mf.nowNs());
@@ -1361,6 +1537,7 @@ const TestRank = struct {
     side: *transport.shm.Side,
     ep: transport.Endpoint,
     result: anyerror!void = {},
+    tables: ?*tables.Held = null,
 
     fn run(self: *TestRank, owned: []const bool) void
     {
@@ -1369,17 +1546,26 @@ const TestRank = struct {
 
     fn serve(self: *TestRank, owned: []const bool) !void
     {
-        var server: Server = .{ .ep = &self.ep, .experts = &self.experts, .owned = owned };
+        var server: Server = .{ .ep = &self.ep, .experts = &self.experts, .owned = owned, .tables = self.tables };
         try self.ep.grantCapacity(0);
         try server.serve();
     }
 };
 
 test "a split over 3 processes gives the same bits as one process, with owners that change by layer (tiny OLMoE)" {
+    try checkSplit("olmoe_tiny.gguf");
+}
+
+test "a split whose ranks hold the n-gram table gives the same bits as one process (tiny Qwen3.8)" {
+    try checkSplit("qwen38_tiny.gguf");
+}
+
+fn checkSplit(comptime stem: []const u8) !void
+{
     const gguf = @import("gguf.zig");
     const loader = @import("loader.zig");
     const gpa = std.testing.allocator;
-    const file = @embedFile("olmoe_tiny.gguf");
+    const file = @embedFile(stem);
     var h = try gguf.parse(gpa, file, file.len);
     defer h.deinit(gpa);
     const cfg = try olmoe.Config.fromGguf(h);
@@ -1412,10 +1598,31 @@ test "a split over 3 processes gives the same bits as one process, with owners t
             x.* = own == r;
         }
     }
-    var all: [8]bool = @splat(true);
+    var all: [64]bool = @splat(true);
     var whole_local = try olmoe.LocalExperts.init(a, cfg, m, all[0..cfg.experts], plan, file);
     defer whole_local.deinit();
 
+    // Ranks 1 and 2 hold a third and two thirds of any n-gram table.
+    const list = try tables.find(a, h);
+    const parts: []const tables.Part = if (list.len > 0) try tables.divide(a, list, &.{ 0, 1, 2 }) else &.{};
+    var held: [ranks - 1]tables.Held = undefined;
+    for (&held, 1..) |*x, r|
+    {
+        var mine: std.ArrayList(loader.Range) = .empty;
+        for (parts) |p|
+        {
+            if (p.rank == r)
+            {
+                try mine.append(a, .{ .offset = p.offset, .len = p.len });
+            }
+        }
+        x.* = .{ .parts = mine.items, .plan = plan, .arena = try .init(file.len) };
+        @memcpy(x.arena.?.buf[0..file.len], file);
+    }
+    defer for (&held) |*x|
+    {
+        x.arena.?.deinit();
+    };
     var pairs: [ranks - 1]transport.shm.Pair = undefined;
     for (&pairs) |*p|
     {
@@ -1433,6 +1640,7 @@ test "a split over 3 processes gives the same bits as one process, with owners t
         t.experts = .{ .local = &t.local };
         try t.experts.alloc(a);
         t.ep = transport.Endpoint.init(t.side.backend(), @intCast(r), 64);
+        t.tables = &held[r - 1];
         th.* = try std.Thread.spawn(.{}, TestRank.run, .{ t, owned[r] });
     }
 
@@ -1456,7 +1664,14 @@ test "a split over 3 processes gives the same bits as one process, with owners t
         .enc = .f32,
         .contrib = try a.alloc(f32, Experts.default_max_tokens * cfg.top_k * cfg.expertDim()),
         .pkt = pkt,
+        .parts = parts,
     };
+    var asking = w;
+    if (asking.ple) |*p|
+    {
+        p.table.bytes = &.{};
+    }
+    asking.rows = sm.rows();
     for (&eps) |*ep|
     {
         _ = try ep.awaitCapacity();
@@ -1472,7 +1687,7 @@ test "a split over 3 processes gives the same bits as one process, with owners t
         const want = try a.alloc(f32, n * cfg.vocab);
         const got = try a.alloc(f32, n * cfg.vocab);
         try olmoe.forward(gpa, &w, whole_local.moe(), tokens, want, null);
-        try olmoe.forward(gpa, &w, sm.moe(), tokens, got, null);
+        try olmoe.forward(gpa, &asking, sm.moe(), tokens, got, null);
         try std.testing.expectEqualSlices(u8, std.mem.sliceAsBytes(want), std.mem.sliceAsBytes(got));
     }
     for (&eps) |*ep|

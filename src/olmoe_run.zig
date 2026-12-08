@@ -84,6 +84,7 @@ const plat = @import("plat.zig");
 const Arena = @import("arena.zig").Arena;
 const ExpertCache = @import("expert_cache.zig").ExpertCache;
 const split = @import("split.zig");
+const tables = @import("tables.zig");
 const placement = @import("placement.zig");
 const proc_util = @import("proc.zig");
 const dashboard = @import("dashboard.zig");
@@ -194,6 +195,10 @@ const Options = struct {
     peers: []const PeerAddr = &.{},
     /// Windows `shm-expert` (TASK-40): the shared region rank 0 made for this rank.
     shm_name: ?[]const u8 = null,
+    /// Where rank 0's n-gram table rows come from; on an expert rank, how it holds its own parts.
+    tables: tables.Home = .ram,
+    /// Which rank holds which bytes of the tables.
+    table_parts: []const tables.Part = &.{},
 };
 
 /// Every allocation of this process goes through `proc_heap` (TASK-17), which
@@ -296,6 +301,7 @@ pub fn main(init: std.process.Init) !void {
             \\         --no-verify  (skip the CRC32C pass over loaded experts; agents pass it on trusted nodes)
             \\         --record FILE  (rank 0 records every step for the page to replay)
             \\         --placement FILE  (tfplace 1: each (layer, expert)'s rank and tier, vram|ram|nvme|hdd; TASK-56)
+            \\         --tables ram|disk|nodes  (where n-gram tables are read from)  --table-part RANK:OFFSET:BYTES  (the bytes a rank holds)
             \\         --use-file FILE  (rank 0 adds every expert call to FILE's counts, saved every 30 s; TASK-56)
             \\         --capacity C  --expert-capacity C  --max-step N  --memory-budget MB  --spike F  (TASK-17)
             \\         --kv-format f32|bf16|fp8|bf16_fp8  (TASK-27; f32 by default)
@@ -314,7 +320,7 @@ pub fn main(init: std.process.Init) !void {
         defer if (opts.gpu) gpu.stop();
         var lay = try rankLayout(gpa, opts, 0, true);
         defer lay.deinit(gpa);
-        var l = try Loaded.init(gpa, opts.model, lay.vram, lay.ram, true);
+        var l = try Loaded.init(gpa, opts, lay.vram, lay.ram, true, "local");
         defer l.deinit(gpa);
         try mapTiers(gpa, &l, opts, lay, "local");
         heap_label = "local";
@@ -438,6 +444,7 @@ fn parseArgs(init: std.process.Init) !Options {
     _ = it.next();
     var opts: Options = .{ .mode = it.next() orelse return error.Usage, .model = it.next() orelse return error.Usage };
     var peers: std.ArrayList(PeerAddr) = .empty;
+    var parts: std.ArrayList(tables.Part) = .empty;
     while (it.next()) |arg| {
         if (std.mem.eql(u8, arg, "--gpu")) {
             opts.gpu = true;
@@ -456,6 +463,19 @@ fn parseArgs(init: std.process.Init) !Options {
         const value = it.next() orelse return error.Usage;
         if (std.mem.eql(u8, arg, "--golden")) {
             opts.golden = value;
+        } else if (std.mem.eql(u8, arg, "--tables")) {
+            opts.tables = std.meta.stringToEnum(tables.Home, value) orelse return error.Usage;
+        } else if (std.mem.eql(u8, arg, "--table-part")) {
+            var f = std.mem.splitScalar(u8, value, ':');
+            const rank = try std.fmt.parseInt(u8, f.next().?, 10);
+            const offset = try std.fmt.parseInt(u64, f.next() orelse return error.Usage, 10);
+            const len = try std.fmt.parseInt(u64, f.next() orelse return error.Usage, 10);
+            if (f.next() != null or len == 0 or offset +| len == std.math.maxInt(u64))
+            {
+                return error.Usage;
+            }
+            try parts.append(init.arena.allocator(), .{ .rank = rank, .offset = offset, .len = len });
+            opts.table_parts = parts.items;
         } else if (std.mem.eql(u8, arg, "--placement")) {
             opts.placement = value;
         } else if (std.mem.eql(u8, arg, "--payload")) {
@@ -787,12 +807,15 @@ const Loaded = struct {
     /// The RAM tier's experts (TASK-56), read apart so a GPU can read them in place.
     ram_plan: ?loader.Plan = null,
     ram_arena: ?Arena = null,
+    /// Rank 0's n-gram tables, or an expert rank's parts of them.
+    tables: ?tables.Held = null,
     /// Bytes of host copies given back after a copy to a discrete GPU.
     released: u64 = 0,
 
     /// Reads the `held` experts with rank 0's other weights (if `base`). `loadRam` reads the
     /// `ram` ones, and the rest are left to an expert cache.
-    fn init(gpa: std.mem.Allocator, path: [:0]const u8, held: []const bool, ram: []const bool, base: bool) !Loaded {
+    fn init(gpa: std.mem.Allocator, opts: Options, held: []const bool, ram: []const bool, base: bool, name: []const u8) !Loaded {
+        const path = opts.model;
         const file = try mf.File.open(path);
         errdefer file.close();
         var state = try mf.openModel(gpa, path, file, null);
@@ -844,6 +867,33 @@ const Loaded = struct {
                 }
             }
         }
+        // N-gram tables are only read by the CPU, so they stay out of the region a GPU copies.
+        const list = try tables.find(gpa, h);
+        defer gpa.free(list);
+        var table_ranges: std.ArrayList(loader.Range) = .empty;
+        defer table_ranges.deinit(gpa);
+        if (!base)
+        {
+            for (opts.table_parts) |p|
+            {
+                if (p.rank == opts.rank)
+                {
+                    try table_ranges.append(gpa, .{ .offset = p.offset, .len = p.len });
+                }
+            }
+        }
+        else if (opts.tables != .nodes)
+        {
+            for (list) |t|
+            {
+                try table_ranges.append(gpa, .{ .offset = t.offset, .len = t.len });
+            }
+        }
+        else if (!tables.covered(list, opts.table_parts))
+        {
+            std.debug.print("{s}: the --table-part ranks do not hold every row of the n-gram tables\n", .{name});
+            return error.TablesNotHeld;
+        }
         var plan = try loader.Plan.fromRanges(gpa, ranges.items, mf.alignment, mf.max_gap, file.bytes);
         errdefer plan.deinit(gpa);
         var ram_plan: ?loader.Plan = null;
@@ -872,6 +922,13 @@ const Loaded = struct {
         @memset(region, 0);
         const t0 = mf.nowNs();
         mf.load_total = plan.region_bytes + ram_bytes;
+        if (opts.tables == .ram)
+        {
+            for (table_ranges.items) |r|
+            {
+                mf.load_total += r.len;
+            }
+        }
         _ = try mf.readPlan(path, file, plan, region);
 
         const sum_path = try std.fmt.allocPrint(gpa, "{s}.tfsum", .{path});
@@ -897,8 +954,36 @@ const Loaded = struct {
         errdefer heap.deinit();
         var weights: ?olmoe.Weights = if (base) try olmoe.Weights.init(gpa, h, cfg, plan, region) else null;
         errdefer if (weights) |*w| w.deinit();
+        var table: ?tables.Held = if (table_ranges.items.len > 0) try .init(gpa, path, file, table_ranges.items, opts.tables == .disk) else null;
+        errdefer if (table) |*t| t.deinit(gpa);
+        if (table) |*t|
+        {
+            std.debug.print("{s}: {d:.2} GB of n-gram tables {s}\n", .{ name, @as(f64, @floatFromInt(t.bytes())) / 1e9, if (t.disk != null) "read from disk as needed" else "in memory" });
+            if (weights) |*w|
+            {
+                attachTables(w, t);
+            }
+        }
         const local = try olmoe.LocalExperts.init(heap.allocator(), cfg, m, held, plan, region);
-        return .{ .file = file, .state = state, .cfg = cfg, .plan = plan, .arena = arena, .weights = weights, .local = local, .heap = heap, .ram_plan = ram_plan };
+        return .{ .file = file, .state = state, .cfg = cfg, .plan = plan, .arena = arena, .weights = weights, .local = local, .heap = heap, .ram_plan = ram_plan, .tables = table };
+    }
+
+    /// Points the weights at their n-gram tables.
+    fn attachTables(w: *olmoe.Weights, t: *const tables.Held) void
+    {
+        if (t.disk) |d|
+        {
+            w.rows = d.rows();
+            return;
+        }
+        if (w.ple) |*p|
+        {
+            p.table.bytes = t.locate(.{ .offset = p.at, .len = p.table.rows * p.table.rowBytes() }) orelse &.{};
+        }
+        for (w.ngram_tables, w.ngram_at) |*m, at|
+        {
+            m.bytes = t.locate(.{ .offset = at, .len = m.rows * m.rowBytes() }) orelse &.{};
+        }
     }
 
     /// Reads the `ram` experts given to `init` into their own region.
@@ -1002,6 +1087,7 @@ const Loaded = struct {
         self.local.deinit();
         self.heap.deinit();
         if (self.weights) |*w| w.deinit();
+        if (self.tables) |*t| t.deinit(gpa);
         if (self.ram_arena) |*ra| ra.deinit();
         if (self.ram_plan) |*p| p.deinit(gpa);
         self.arena.deinit();
@@ -1179,7 +1265,7 @@ const CacheBox = struct {
         const pinned = self.cache.stats.loads;
         const on_gpu = opts.gpu and try gpu.mapLive(region);
         try self.cache.start();
-        std.debug.print("{s}: expert cache: {d} slots ({d:.2} GB), {d} loader threads, {d} experts of layers below {d} loaded and kept in {d:.2} s; cached experts run on the {s}\n", .{
+        std.debug.print("{s}: expert cache: {d} slots ({d:.2} GB), {d} loader threads, {d} experts of the first {d} layers loaded and kept in {d:.2} s; cached experts run on the {s}\n", .{
             name, slots, @as(f64, @floatFromInt(region.len)) / 1e9, opts.loaders, pinned, opts.pin, @as(f64, @floatFromInt(mf.nowNs() - t0)) / 1e9, if (on_gpu) "GPU" else "CPU",
         });
         return self;
@@ -1251,7 +1337,9 @@ fn runRank(gpa: std.mem.Allocator, opts: Options, eps: []const *transport.Endpoi
     // After any fork (CUDA state does not survive one), before the weights.
     if (opts.gpu) try gpu.open();
     defer if (opts.gpu) gpu.stop();
-    var l = try Loaded.init(gpa, opts.model, lay.vram, lay.ram, rank == 0);
+    var mine = opts;
+    mine.rank = rank;
+    var l = try Loaded.init(gpa, mine, lay.vram, lay.ram, rank == 0, if (rank != 0) "expert" else name);
     defer l.deinit(gpa);
     // With an expert cache, an expert rank may load nothing at startup.
     const label = if (rank != 0) "expert" else name;
@@ -1279,7 +1367,7 @@ fn runRank(gpa: std.mem.Allocator, opts: Options, eps: []const *transport.Endpoi
         {
             std.debug.print("expert: rank {d} granting rank 0 {d} expert calls per layer\n", .{ rank, grant });
         }
-        var server: split.Server = .{ .ep = eps[0], .experts = &experts, .owned = lay.owned, .check_memory = &checkMemory };
+        var server: split.Server = .{ .ep = eps[0], .experts = &experts, .owned = lay.owned, .check_memory = &checkMemory, .tables = if (l.tables) |*t| t else null };
         const served = server.serve();
         if (box) |b|
         {
@@ -1310,6 +1398,11 @@ fn runRank(gpa: std.mem.Allocator, opts: Options, eps: []const *transport.Endpoi
         .health = if (opts.swarm) |sw| sw.client else null,
     };
     defer gpa.free(sm.contrib);
+    if (opts.tables == .nodes)
+    {
+        sm.parts = opts.table_parts;
+        l.weights.?.rows = sm.rows();
+    }
     var la: olmoe.Lookahead = .{ .horizon = opts.lookahead, .extra = opts.extra, .mispredict = opts.mispredict };
     var moe = sm.moe();
     if (opts.lookahead > 0)

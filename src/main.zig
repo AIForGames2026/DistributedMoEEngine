@@ -68,6 +68,8 @@ test {
     _ = @import("arena.zig");
     _ = @import("budget.zig");
     _ = @import("wire.zig");
+    _ = @import("tables.zig");
+    _ = @import("placing.zig");
     _ = @import("transport.zig");
     _ = @import("tfref.zig");
     _ = @import("moe_ref.zig");

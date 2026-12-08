@@ -37,6 +37,7 @@ const proc = @import("proc.zig");
 const tcp = @import("transport/tcp.zig");
 const indexer = @import("indexer.zig");
 const share_node = @import("share_node.zig");
+const tables = @import("tables.zig");
 const plat = @import("plat.zig");
 const placement = @import("placement.zig");
 const move = @import("move.zig");
@@ -97,6 +98,9 @@ pub const Start = struct {
     cache: ?u32 = null,
     /// The dashboard's plan, `tfplace 1` (TASK-56): which experts this rank holds, and in which tier.
     placement: ?[]const u8 = null,
+    /// Parts of the n-gram tables this rank sends rows of, from its disk if `tables_disk`.
+    tables: []const [2]u64 = &.{},
+    tables_disk: bool = false,
     /// False on a trusted node: the rank skips the CRC pass over what it loads.
     verify: bool = true,
     /// Which load this start belongs to, so a refusal is told apart from an older one.
@@ -1055,6 +1059,16 @@ fn startRank(gpa: std.mem.Allocator, a: std.mem.Allocator, opts: Options, engine
         }
     }
     try checkShare(a, opts.models, s.model, s.rank, s.ranks, s.placement);
+    if (share_node.readRecord(a, opts.models, s.model)) |rec|
+    {
+        for (s.tables) |t|
+        {
+            if (!tables.holds(rec.tables, t))
+            {
+                return error.TablesOutsideShare;
+            }
+        }
+    }
     var argv: std.ArrayList([]const u8) = .empty;
     try argv.appendSlice(a, &.{ engine, if (rdma) "rdma-expert" else "expert", try std.fmt.allocPrint(a, "{s}/{s}", .{ opts.models, s.model }) });
     try argv.appendSlice(a, &.{ "--port", try std.fmt.allocPrint(a, "{d}", .{s.port}), "--rank", try std.fmt.allocPrint(a, "{d}", .{s.rank}), "--ranks", try std.fmt.allocPrint(a, "{d}", .{s.ranks}) });
@@ -1085,6 +1099,14 @@ fn startRank(gpa: std.mem.Allocator, a: std.mem.Allocator, opts: Options, engine
             try argv.appendSlice(a, &.{ "--cache", try std.fmt.allocPrint(a, "{d}", .{n}) });
         }
     }
+    for (s.tables) |t|
+    {
+        try argv.appendSlice(a, &.{ "--table-part", try std.fmt.allocPrint(a, "{d}:{d}:{d}", .{ s.rank, t[0], t[1] }) });
+    }
+    if (s.tables_disk)
+    {
+        try argv.appendSlice(a, &.{ "--tables", "disk" });
+    }
     if (s.placement) |text|
     {
         const ranks = placement.Placement.ranksOf(text) catch return error.BadPlacement;
@@ -1111,6 +1133,7 @@ fn startRank(gpa: std.mem.Allocator, a: std.mem.Allocator, opts: Options, engine
     kept.transport = if (rdma) "rdma" else "tcp";
     kept.dev = null;
     kept.placement = null;
+    kept.tables = &.{};
     rank.* = .{ .start = kept, .child = child };
     std.debug.print("node: started rank {d} of {d} ({s} over {s}, port {d}) as pid {d}, log {s}\n", .{ s.rank, s.ranks, s.model, kept.transport, s.port, child.pid, log_path });
 }
@@ -1490,6 +1513,7 @@ fn sealThread(j: *share_node.Job, asked_bytes: []u8) void
 pub fn writeTiers(a: std.mem.Allocator, out: *std.ArrayList(u8), models: []const u8, l: Limits) !void
 {
     const t = proc.tiers(a, models);
+    try out.appendSlice(a, ",\"table_rows\":true");
     try out.print(a, ",\"tiers\":{{\"vram_total_mb\":{d},\"vram_free_mb\":{d},\"unified\":{},\"commit_free_mb\":{d},\"disk_free_mb\":{d},\"hdd\":{}}}", .{ t.vram_total_mb, t.vram_free_mb, t.unified, t.commit_free_mb, t.disk_free_mb, t.hdd });
     try out.print(a, ",\"limits\":{{\"keep_vram_mb\":{d},\"keep_ram_mb\":{d},\"keep_disk_mb\":{d},\"no_hdd\":{},\"no_stream\":{}}}", .{ l.keep_vram_mb, l.keep_ram_mb, l.keep_disk_mb, l.no_hdd, l.no_stream });
 }

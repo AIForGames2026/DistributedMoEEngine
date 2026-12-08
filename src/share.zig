@@ -147,6 +147,8 @@ pub const Record = struct {
     /// The owner of each (layer, expert) the share was made for (TASK-56), as `placement.encodeOwners`
     /// writes them; empty in older records, made for the even split.
     owners: []const u8 = "",
+    /// Parts of the model's n-gram tables this rank also holds: offset in the model, and length.
+    tables: []const [2]u64 = &.{},
 
     pub fn parse(a: std.mem.Allocator, text: []const u8) !Record
     {
@@ -158,6 +160,7 @@ pub const Record = struct {
         var r: Record = .{ .model = "", .repo = "", .revision = "", .rank = 0, .ranks = 0, .files = &.{}, .pieces = &.{}, .state = .fetching };
         var files: std.ArrayList(FileEntry) = .empty;
         var pieces: std.ArrayList(Piece) = .empty;
+        var held_tables: std.ArrayList([2]u64) = .empty;
         while (lines.next()) |line|
         {
             var w = std.mem.tokenizeScalar(u8, line, ' ');
@@ -206,6 +209,11 @@ pub const Record = struct {
                 }
                 try pieces.append(a, p);
             }
+            else if (std.mem.eql(u8, key, "table"))
+            {
+                const at = try num(u64, w.next());
+                try held_tables.append(a, .{ at, try num(u64, w.next()) });
+            }
             else if (std.mem.eql(u8, key, "owners"))
             {
                 r.owners = w.next() orelse return error.BadRecord;
@@ -217,6 +225,7 @@ pub const Record = struct {
         }
         r.files = files.items;
         r.pieces = pieces.items;
+        r.tables = held_tables.items;
         for (r.pieces) |p|
         {
             if (p.file >= r.files.len or p.offset > r.files[p.file].bytes or p.len > r.files[p.file].bytes - p.offset)
@@ -253,6 +262,10 @@ pub const Record = struct {
         if (self.owners.len > 0)
         {
             try w.print("owners {s}\n", .{self.owners});
+        }
+        for (self.tables) |t|
+        {
+            try w.print("table {d} {d}\n", .{ t[0], t[1] });
         }
         try w.print("state {t}\n", .{self.state});
     }
@@ -830,10 +843,11 @@ test "a share record reads back as written, and knows what it covers" {
         .{ .file = 0, .offset = 10, .len = 30 },
         .{ .file = 1, .offset = 0, .len = 2 },
     };
-    const r: Record = .{ .model = "m-00001-of-00002.gguf", .repo = "o/r", .revision = "abc", .rank = 1, .ranks = 3, .files = &files, .pieces = &pieces, .state = .fetched };
+    const r: Record = .{ .model = "m-00001-of-00002.gguf", .repo = "o/r", .revision = "abc", .rank = 1, .ranks = 3, .files = &files, .pieces = &pieces, .state = .fetched, .tables = &.{.{ 20, 8 }} };
     var out: std.Io.Writer.Allocating = .init(a);
     try r.write(&out.writer);
     const back = try Record.parse(a, out.written());
+    try std.testing.expectEqualSlices([2]u64, &.{.{ 20, 8 }}, back.tables);
     try std.testing.expectEqualStrings("o/r", back.repo);
     try std.testing.expectEqual(@as(u16, 3), back.ranks);
     try std.testing.expectEqual(State.fetched, back.state);

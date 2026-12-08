@@ -1215,13 +1215,19 @@ function renderPlaced(p, s) {
   }
   const words = { tiered: "Tiered", equal: "Equal split", equal_by_tier: "Equal by tier" };
   const cell = (t) => t[0] ? `${t[0]} (${gb(t[1])})` : el("span", { class: "muted" }, "-");
+  const tables = p.tables && `N-gram tables (${gb(p.tables.mb)}): ` + ({
+    ram: "in this machine's memory",
+    disk: p.tables.hdd ? "read from this machine's hard drive, which is slow; sharing the model again lets nodes with memory to spare hold them" : "read from this machine's SSD",
+    nodes: "held by " + p.tables.parts.map((x) => `${p.ranks[x.rank].name} (${gb(x.mb)}${x.disk ? ", on its SSD" : ""})`).join(", "),
+  })[p.tables.home] + ".";
   box.replaceChildren(
     el("p", { class: "muted small" }, (words[p.policy] || p.policy) + (p.use ? ", by use counts" : p.policy === "tiered" ? ", no use counts yet (a calibration run records some for the next load)" : "")),
     el("table", {},
       el("thead", {}, el("tr", {}, ...["Machine", "VRAM", "RAM", "NVMe", "HDD"].map((h) => el("th", {}, h)))),
       el("tbody", {}, ...p.ranks.map((r, i) => el("tr", {},
         el("td", {}, r.name || s.local.name, el("div", { class: "muted" }, i ? `rank ${i}, ${r.rtt_ms.toFixed(2)} ms away` : "rank 0")),
-        el("td", {}, cell(r.vram)), el("td", {}, cell(r.ram)), el("td", {}, cell(r.nvme)), el("td", {}, cell(r.hdd)))))));
+        el("td", {}, cell(r.vram)), el("td", {}, cell(r.ram)), el("td", {}, cell(r.nvme)), el("td", {}, cell(r.hdd)))))),
+    ...(tables ? [el("p", { class: "muted small" }, tables)] : []));
 }
 
 function renderEndpoint(s) {

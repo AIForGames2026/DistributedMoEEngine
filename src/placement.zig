@@ -832,11 +832,12 @@ pub fn parseUse(a: std.mem.Allocator, text: []const u8, layers: usize, experts: 
     var head = std.mem.tokenizeAny(u8, lines.next() orelse return error.BadUse, " \r\t");
     const l = Placement.field(&head, "layers") catch return error.BadUse;
     const e = Placement.field(&head, "experts") catch return error.BadUse;
-    if (l != layers or e != experts)
+    // The engine counts no use for multi-token prediction layers, which the model's file does.
+    if (l > layers or e != experts)
     {
         return error.UseMismatch;
     }
-    const out = try a.alloc(u64, l * e);
+    const out = try a.alloc(u64, layers * e);
     errdefer a.free(out);
     @memset(out, 0);
     while (lines.next()) |raw|
@@ -1053,5 +1054,10 @@ test "use counts round-trip" {
     const back = try parseUse(a, out.written(), 2, 3);
     defer a.free(back);
     try std.testing.expectEqualSlices(u64, &use, back);
+    const longer = try parseUse(a, out.written(), 3, 3);
+    defer a.free(longer);
+    try std.testing.expectEqualSlices(u64, &use, longer[0..6]);
+    try std.testing.expectEqualSlices(u64, &.{ 0, 0, 0 }, longer[6..]);
+    try std.testing.expectError(error.UseMismatch, parseUse(a, out.written(), 1, 3));
     try std.testing.expectError(error.UseMismatch, parseUse(a, out.written(), 3, 2));
 }

@@ -195,7 +195,7 @@ pub fn ngramRows(cfg: Config, p: olmoe.Ple, ctx: []const u32, tokens: []const u3
 
 /// Adds the n-gram embedding (transformers' Qwen4ExpTextPLELayer) to `n` tokens' streams `h`,
 /// and moves on the cache's last tokens `ctx` and convolution inputs `conv_state`.
-pub fn ple(a: std.mem.Allocator, cfg: Config, p: olmoe.Ple, l: olmoe.PleLayer, bufs: *const Buffers, ctx: *[Config.max_ngram]u32, conv_state: []f32, tokens: []const u32, h: []f32) !void
+pub fn ple(a: std.mem.Allocator, cfg: Config, p: olmoe.Ple, rows: ?olmoe.TableRows, l: olmoe.PleLayer, bufs: *const Buffers, ctx: *[Config.max_ngram]u32, conv_state: []f32, tokens: []const u32, h: []f32) !void
 {
     const n = tokens.len;
     const r = cfg.residual();
@@ -207,10 +207,7 @@ pub fn ple(a: std.mem.Allocator, cfg: Config, p: olmoe.Ple, l: olmoe.PleLayer, b
     const ids = try a.alloc(u64, n * heads);
     ngramRows(cfg, p, held_tokens, tokens, ids);
     const emb = try a.alloc(f32, n * e);
-    for (ids, 0..) |id, i|
-    {
-        p.table.row(@intCast(id), emb[i * row ..][0..row]);
-    }
+    try olmoe.tableRows(a, rows, p.table, p.at, ids, emb);
     const key = try a.alloc(f32, n * r);
     const value = try a.alloc(f32, n * d);
     l.key.matmul(emb, n, key, bufs.scratch);

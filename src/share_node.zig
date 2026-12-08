@@ -5,6 +5,7 @@
 //! a SHA-256 per piece, and a `.tfsum` index of only this rank's experts.
 const std = @import("std");
 const share = @import("share.zig");
+const tables = @import("tables.zig");
 const fetch = @import("fetch.zig");
 const swarm = @import("swarm.zig");
 /// Hugging Face requests in flight for a share, and the bytes each asks for (TASK-59).
@@ -82,8 +83,9 @@ fn mergeRuns(runs: *std.ArrayList(Run)) void
 /// Splits `m`'s bytes among `ranks` ranks. Rank r > 0 gets its experts' bytes and
 /// every header and small file; rank 0 (the router) gets every other byte, so each
 /// byte of a relayed file has exactly one holder in the relay. `owner` gives each
-/// (layer, expert)'s rank (TASK-56); without it, the even split by expert index.
-pub fn plan(a: std.mem.Allocator, files: []const PlanFile, m: loader.Model, ranks: u16, owner: ?[]const u8) !Plan
+/// (layer, expert)'s rank (TASK-56); without it, the even split by expert index. `parts` are
+/// copies of n-gram table bytes that ranks hold besides, which the relay leaves to rank 0.
+pub fn plan(a: std.mem.Allocator, files: []const PlanFile, m: loader.Model, ranks: u16, owner: ?[]const u8, parts: []const tables.Part) !Plan
 {
     if (ranks == 0 or ranks > 64)
     {
@@ -145,6 +147,14 @@ pub fn plan(a: std.mem.Allocator, files: []const PlanFile, m: loader.Model, rank
             {
                 try mine.append(a, .{ .offset = 0, .len = @min(f.header, f.bytes) });
                 try mine.appendSlice(a, runs[r][fi].items);
+                for (parts) |t|
+                {
+                    const at = try fileOf(files, t.offset, t.len);
+                    if (t.rank == r and at.file == fi)
+                    {
+                        try mine.append(a, .{ .offset = at.offset, .len = t.len });
+                    }
+                }
             }
             else
             {
@@ -208,7 +218,7 @@ pub fn plan(a: std.mem.Allocator, files: []const PlanFile, m: loader.Model, rank
 }
 
 /// The file holding [offset, offset + len) of the model's offset space, and the offset in it.
-fn fileOf(files: []const PlanFile, offset: u64, len: u64) !struct { file: u32, offset: u64 }
+pub fn fileOf(files: []const PlanFile, offset: u64, len: u64) !struct { file: u32, offset: u64 }
 {
     const base = mf.shardBase(mf.shardOf(offset));
     const fi = for (files, 0..) |f, i|
@@ -381,6 +391,8 @@ pub const Command = struct {
     pieces: []const [3]u64,
     /// The placement's owner of each (layer, expert), as `placement.encodeOwners` writes them (TASK-56).
     owners: []const u8 = "",
+    /// Parts of the n-gram tables among the pieces: offset in the model, and length.
+    tables: []const [2]u64 = &.{},
     /// Nodes on this node's network that fetch from Hugging Face for it (TASK-59).
     helpers: []const peerlink.Source = &.{},
 };
@@ -530,7 +542,7 @@ pub const Job = struct {
             p.* = .{ .file = @intCast(c[0]), .offset = c[1], .len = c[2] };
             self.total += c[2];
         }
-        self.rec = .{ .model = try a.dupe(u8, cmd.model), .repo = try a.dupe(u8, cmd.repo), .revision = try a.dupe(u8, cmd.revision), .rank = cmd.rank, .ranks = cmd.ranks, .files = files, .pieces = pieces, .state = .fetching, .owners = cmd.owners };
+        self.rec = .{ .model = try a.dupe(u8, cmd.model), .repo = try a.dupe(u8, cmd.repo), .revision = try a.dupe(u8, cmd.revision), .rank = cmd.rank, .ranks = cmd.ranks, .files = files, .pieces = pieces, .state = .fetching, .owners = cmd.owners, .tables = cmd.tables };
         self.got = try a.alloc(u64, pieces.len);
         @memset(self.got, 0);
         // The record comes first, so the indexer leaves the files alone while they fill.
@@ -1221,7 +1233,12 @@ pub fn writeSharesJson(a: std.mem.Allocator, models: []const u8, out: *std.Array
         try out.appendSlice(a, if (first) "{\"model\":" else ",{\"model\":");
         first = false;
         try proc.jsonString(a, out, r.model);
-        try out.print(a, ",\"rank\":{d},\"ranks\":{d},\"state\":\"{t}\",\"held\":{d}}}", .{ r.rank, r.ranks, r.state, r.heldBytes() });
+        try out.print(a, ",\"rank\":{d},\"ranks\":{d},\"state\":\"{t}\",\"held\":{d},\"tables\":[", .{ r.rank, r.ranks, r.state, r.heldBytes() });
+        for (r.tables, 0..) |t, i|
+        {
+            try out.print(a, "{s}[{d},{d}]", .{ if (i == 0) "" else ",", t[0], t[1] });
+        }
+        try out.appendSlice(a, "]}");
     }
     try out.append(a, ']');
 }
@@ -1250,7 +1267,7 @@ test "a share plan gives each byte of a file one holder, and each rank its exper
         .{ .base = 0, .bytes = 1000 + 24 * 100 + 50, .header = 1000, .relay = true },
         .{ .base = null, .bytes = 30, .header = 0, .relay = false },
     };
-    const p = try plan(a, &files, m, 2, null);
+    const p = try plan(a, &files, m, 2, null, &.{});
     // Rank 1 owns experts 2 and 3: six runs of 200 bytes, the header, and the small file.
     var r1: u64 = 0;
     for (p.pieces[1]) |pc|
@@ -1297,14 +1314,24 @@ test "a share plan follows owners that change by layer" {
     const files = [_]PlanFile{.{ .base = 0, .bytes = 1000 + 24 * 100, .header = 1000, .relay = true }};
     // Layer 0: rank 1 owns expert 0; layer 1: experts 1 to 3.
     const owner = [_]u8{ 1, 0, 0, 0, 0, 1, 1, 1 };
-    const p = try plan(a, &files, m, 2, &owner);
+    const p = try plan(a, &files, m, 2, &owner, &.{});
     var r1: u64 = 0;
     for (p.pieces[1]) |pc|
     {
         r1 += pc.len;
     }
     try std.testing.expectEqual(@as(u64, 1000 + 4 * 3 * 100), r1);
-    try std.testing.expectError(error.BadOwners, plan(a, &files, m, 2, owner[0..4]));
+    try std.testing.expectError(error.BadOwners, plan(a, &files, m, 2, owner[0..4], &.{}));
+    // A part of rank 0's bytes that rank 1 also holds changes neither rank 0's pieces nor the relay.
+    const q = try plan(a, &files, m, 2, &owner, &.{.{ .rank = 1, .offset = 1100, .len = 100 }});
+    var r1q: u64 = 0;
+    for (q.pieces[1]) |pc|
+    {
+        r1q += pc.len;
+    }
+    try std.testing.expectEqual(r1 + 100, r1q);
+    try std.testing.expectEqualSlices(share.Piece, p.pieces[0], q.pieces[0]);
+    try std.testing.expectEqualSlices(Segment, p.relay[0], q.relay[0]);
     const text = try placement.encodeOwners(a, &owner);
     try std.testing.expectEqualStrings("10000111", text);
     try std.testing.expectEqualSlices(u8, &owner, try placement.decodeOwners(a, text, 2));

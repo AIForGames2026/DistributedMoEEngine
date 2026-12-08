@@ -204,7 +204,7 @@ pub const ExpertCache = struct {
     }
 
     /// Slots in `region` for the `owned` experts, one loader thread per source.
-    /// Layers below `pin_layers` are loaded now and stay loaded. Call `start` next.
+    /// Layers below `pin_layers` are loaded now and stay loaded, if they leave slots to spare. Call `start` next.
     pub fn init(a: std.mem.Allocator, cfg: olmoe.Config, model: loader.Model, owned: []const bool, sources: []const Source, index: ?*const loader.Index, region: []u8, pin_layers: usize) !*ExpertCache
     {
         if (sources.len == 0)
@@ -265,15 +265,20 @@ pub const ExpertCache = struct {
                 continue;
             }
             pin_left -= 1;
+            var count: usize = 0;
+            for (0..cfg.experts) |e|
+            {
+                count += @intFromBool(olmoe.ownsKey(owned, cfg, l, e) and model.exists(@intCast(l), @intCast(e)));
+            }
+            if (pinned + count + @max(1, slot_count / 8) > slot_count)
+            {
+                break;
+            }
             for (0..cfg.experts) |e|
             {
                 if (!olmoe.ownsKey(owned, cfg, l, e) or !model.exists(@intCast(l), @intCast(e)))
                 {
                     continue;
-                }
-                if (pinned + 1 >= slot_count)
-                {
-                    return error.CacheTooSmall;
                 }
                 const key: u32 = @intCast(l * cfg.experts + e);
                 slots[pinned].pinned = true;
@@ -282,7 +287,7 @@ pub const ExpertCache = struct {
                 pinned += 1;
             }
         }
-        if (pinned >= slot_count)
+        if (slot_count == 0)
         {
             return error.CacheTooSmall;
         }
@@ -771,6 +776,32 @@ const Tiny = struct {
         return x;
     }
 };
+
+test "a layer with more experts than the cache has slots is not pinned" {
+    const gpa = std.testing.allocator;
+    var t: Tiny = undefined;
+    try t.init(gpa);
+    defer t.deinit(gpa);
+    const a = t.arena.allocator();
+    const sources = [_]Source{t.mem.source()};
+    const slot_bytes = try ExpertCache.slotBytes(t.m, sources[0].pad, sources[0].alignment);
+    const region = try a.alignedAlloc(u8, .fromByteUnits(64), 2 * slot_bytes);
+    const cache = try ExpertCache.init(a, t.cfg, t.m, t.owned[0..t.cfg.experts], &sources, null, region, 1);
+    try cache.start();
+    defer cache.deinit();
+    try std.testing.expectEqual(@as(u64, 0), cache.stats.loads);
+    const x = try t.input();
+    const want = try a.alloc(f32, t.cfg.d_model);
+    const got = try a.alloc(f32, t.cfg.d_model);
+    for (0..t.cfg.experts) |e|
+    {
+        t.all.get(0, e).?.forward(x, want, t.all.scratch);
+        const held = try cache.acquire(0, e);
+        held.expert.forward(x, got, t.all.scratch);
+        cache.release(held);
+        try std.testing.expectEqualSlices(u8, std.mem.sliceAsBytes(want), std.mem.sliceAsBytes(got));
+    }
+}
 
 test "a cache holds gpt-oss's expert biases" {
     const gpa = std.testing.allocator;

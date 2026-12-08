@@ -15,6 +15,7 @@ const olmoe = @import("olmoe.zig");
 const deepseek = @import("deepseek.zig");
 const gguf = @import("gguf.zig");
 const loader = @import("loader.zig");
+const quant = @import("quant.zig");
 
 const Config = olmoe.Config;
 const Mat = olmoe.Mat;
@@ -97,10 +98,18 @@ pub fn weights(gpa: std.mem.Allocator, h: gguf.Header, cfg: Config, plan: loader
     const dim = cfg.d_model / tables;
     self.ngram_tables = try a.alloc(Mat, tables);
     self.ngram_projs = try a.alloc(Mat, tables);
+    self.ngram_at = try a.alloc(u64, tables);
     for (0..tables) |j|
     {
         var b: [64]u8 = undefined;
-        self.ngram_tables[j] = try deepseek.tensorMat(h, plan, region, std.fmt.bufPrint(&b, "ngram_embd.{d}.weight", .{j}) catch unreachable, tableRows(cfg, j), dim);
+        const t = h.tensor(std.fmt.bufPrint(&b, "ngram_embd.{d}.weight", .{j}) catch unreachable) orelse return error.MissingTensor;
+        // Rows of every table are asked for together, so they must be alike.
+        if (t.dims[0] != dim or t.dims[1] != tableRows(cfg, j) or (j > 0 and t.format != self.ngram_tables[0].format))
+        {
+            return error.BadShape;
+        }
+        self.ngram_at[j] = t.offset;
+        self.ngram_tables[j] = .{ .format = t.format, .rows = tableRows(cfg, j), .cols = dim, .bytes = plan.find(region, .{ .offset = t.offset, .len = t.bytes }) orelse &.{} };
         self.ngram_projs[j] = try deepseek.tensorMat(h, plan, region, std.fmt.bufPrint(&b, "ngram_proj.{d}.weight", .{j}) catch unreachable, cfg.d_model, dim);
     }
     return self;
@@ -152,22 +161,49 @@ pub fn embed(a: std.mem.Allocator, cfg: Config, w: *const olmoe.Weights, hist: [
     const d = cfg.d_model;
     const tables = cfg.ngramTables();
     const dim = d / tables;
-    const rows = try a.alloc(f32, n * dim);
+    const ids = try a.alloc(u64, n * tables);
+    const all = try a.alloc(f32, n * d);
     const proj = try a.alloc(f32, n * d);
     for (0..n) |t|
     {
         w.embed.row(hist[pos0 + t], h[t * d ..][0..d]);
+    }
+    for (0..tables) |index|
+    {
+        for (0..n) |t|
+        {
+            ids[index * n + t] = rowOf(cfg, hist, pos0 + t, 2 + index / cfg.ngram_split, index);
+        }
+    }
+    if (w.ngram_tables[0].bytes.len > 0)
+    {
+        for (0..tables) |index|
+        {
+            try olmoe.tableRows(a, null, w.ngram_tables[index], w.ngram_at[index], ids[index * n ..][0..n], all[index * n * dim ..][0..n * dim]);
+        }
+    }
+    else
+    {
+        // One request for every table's rows, as offsets from the model's start.
+        const rb = w.ngram_tables[0].rowBytes();
+        const src = w.rows orelse return error.TableNotLoaded;
+        const raw = try a.alloc(u8, ids.len * rb);
+        for (ids, 0..) |*id, i|
+        {
+            id.* = w.ngram_at[i / n] + id.* * rb;
+        }
+        try src.read(src.ctx, a, ids, rb, raw);
+        for (0..ids.len) |i|
+        {
+            try quant.dequantize(w.ngram_tables[0].format, raw[i * rb ..][0..rb], all[i * dim ..][0..dim]);
+        }
     }
     for (2..cfg.ngram + 1) |size|
     {
         for (0..cfg.ngram_split) |j|
         {
             const index = (size - 2) * cfg.ngram_split + j;
-            for (0..n) |t|
-            {
-                w.ngram_tables[index].row(@intCast(rowOf(cfg, hist, pos0 + t, size, index)), rows[t * dim ..][0..dim]);
-            }
-            w.ngram_projs[index].matmul(rows, n, proj, scratch);
+            w.ngram_projs[index].matmul(all[index * n * dim ..][0 .. n * dim], n, proj, scratch);
             for (h[0 .. n * d], proj) |*o, v|
             {
                 o.* += v;

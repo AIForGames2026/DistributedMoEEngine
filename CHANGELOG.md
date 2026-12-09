@@ -11,6 +11,7 @@ A new dashboard with its own chat page, and many more models.
 - **Cluster:** update nodes from the operator, hand the operator role to another machine, join with a passphrase, read every machine's logs, and run as a Windows service.
 - **Rebalancing:** it starts from the Run page, shows its progress and recovers from being cut off. The operator can route without running experts.
 - **API:** tool calls and images, with [what stays unchanged in 1.x](docs/API.md) now written down, and an [operator runbook](docs/RUNBOOK.md).
+- **Whitepaper:** [how it works and how fast it is](docs/WHITEPAPER.pdf).
 
 **Models added**
 - **Run for real and checked against a reference:** Qwen3-Next, Qwen4, GLM-4.5-Air, ERNIE 4.5, Ling 2, Granite MoE, Granite 4 hybrid, Phi-3.5-MoE, DeepSeek V2, Nemotron 3.5 Bolt, Llama 4 Scout (text only), Jamba, LongCat-Flash-Lite and Grok-2.

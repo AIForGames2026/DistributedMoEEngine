@@ -1,0 +1,32 @@
+Read on Dec 8 for the whitepaper (TASK-19). Neither machine has rebooted since the dates shown, so these versions cover its December runs.
+
+host GX10-02
+read 2026-12-08T18:15:37Z
+up since 2026-10-23 12:49:02
+kernel 7.0.0-1019-nvidia
+NVRM version: NVIDIA UNIX Open Kernel Module for aarch64  580.178.04  Release Build  (dvs-builder@U22-I3-G08-04-4)  Tue Jul  7 13:36:23 UTC 2026
+hca_id:	rocep1s0f0
+	fw_ver:				28.50.1002
+hca_id:	rocep1s0f1
+	fw_ver:				28.50.1002
+hca_id:	roceP2p1s0f0
+	fw_ver:				28.50.1002
+hca_id:	roceP2p1s0f1
+	fw_ver:				28.50.1002
+
+zig 0.17.0
+cuda 13.0 (/usr/local/cuda-13.0)
+
+host GX10-03
+read 2026-12-08T18:15:39Z
+up since 2026-11-30 23:51:00
+kernel 7.0.0-1019-nvidia
+NVRM version: NVIDIA UNIX Open Kernel Module for aarch64  580.178.04  Release Build  (dvs-builder@U22-I3-G08-04-4)  Tue Jul  7 13:36:23 UTC 2026
+hca_id:	rocep1s0f0
+	fw_ver:				28.50.1002
+hca_id:	rocep1s0f1
+	fw_ver:				28.50.1002
+hca_id:	roceP2p1s0f0
+	fw_ver:				28.50.1002
+hca_id:	roceP2p1s0f1
+	fw_ver:				28.50.1002

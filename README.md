@@ -77,7 +77,7 @@ A Mixture-of-Experts model is made of many small parts called experts, and uses 
 | Use it from your own programs | [API](docs/API.md) |
 | Build for a GPU or RDMA, or see every option | [Build guide](docs/BUILDING.md) |
 | See what changed | [Release notes](CHANGELOG.md) |
-| See how fast it is | [Benchmarks](bench/) |
+| See how it works and how fast it is | [Whitepaper](docs/WHITEPAPER.pdf) and [benchmarks](bench/) |
 | Learn how the project is built | [Project overview](docs/PROJECT.md) and [plan](Plan.md) |
 
 ## License

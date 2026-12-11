@@ -44,7 +44,7 @@ jobs:
         shell: powershell
         run: .\build.ps1 -SkipChecks -Installer -AppVersion "$env:TAG"
       - name: Portable zips, one per engine
-        shell: powershell
+        shell: pwsh # its Compress-Archive writes / in paths; 5.1's writes \
         run: |
           $ErrorActionPreference = 'Stop'
           $ver = (Get-Item dist\TFSwarm-Setup-*.exe).BaseName -replace '^TFSwarm-Setup-', ''

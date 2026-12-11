@@ -1,5 +1,10 @@
 # Release notes
 
+## Unreleased
+
+**Fixed**
+- **Live View:** it stayed on "Waiting for the engine's live feed" for Qwen4 and other models with a skipped MTP layer. The engine now sends the expert map only for the layers it runs.
+
 ## 1.1.0 (Dec 8)
 
 A new dashboard with its own chat page, and many more models.

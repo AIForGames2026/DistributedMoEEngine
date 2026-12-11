@@ -471,7 +471,9 @@ pub fn writeHello(gpa: std.mem.Allocator, out: *std.ArrayList(u8), topo: Topolog
         try openai.writeString(gpa, out, r);
     }
     try out.appendSlice(gpa, "],\"owner\":[");
-    for (topo.owner, 0..) |o, i|
+    // A placement may also cover layers the engine skips (an MTP block); the page wants only the run ones.
+    const owner = if (topo.owner.len > layers * experts) topo.owner[0 .. layers * experts] else topo.owner;
+    for (owner, 0..) |o, i|
     {
         try out.print(gpa, "{s}{d}", .{ if (i == 0) "" else ",", o });
     }
@@ -1082,6 +1084,9 @@ test "the tap records cache statuses and hints only while someone watches" {
     try std.testing.expect(std.mem.indexOf(u8, json.items, "\"cache_ranks\":[0]") != null);
     const hello_json = try std.json.parseFromSlice(std.json.Value, gpa, json.items, .{});
     hello_json.deinit();
+    json.clearRetainingCapacity();
+    try writeHello(gpa, &json, .{ .model = "m", .transport = "local", .ranks = &.{ "a", "b" }, .owner = &.{ 0, 1, 0, 1, 1, 1 }, .cache_ranks = &.{} }, 2, 2, 1, 0, null);
+    try std.testing.expect(std.mem.indexOf(u8, json.items, "\"owner\":[0,1,0,1]") != null);
 }
 
 test "a recording places each note after the steps published before it" {

@@ -316,6 +316,7 @@ button.chatpick:hover:not(:disabled) { background: none; }
 .msgerror { padding: 8px 12px; border-radius: 8px; background: color-mix(in srgb, var(--bad) 10%, transparent); overflow-wrap: anywhere; }
 .think { margin-block: 4px; border-left: 2px solid var(--line); padding-left: 12px; }
 .think .prose { color: var(--muted); font-size: 14px; }
+.prose.thoughts { white-space: pre-wrap; }
 .think.going summary, .waiting .answer::before { animation: pulse 1.2s infinite alternate; }
 .waiting .answer::before { content: ""; display: block; width: 10px; height: 10px; margin: 6px 0; border-radius: 50%; background: var(--muted); }
 .editor { width: 100%; display: flex; flex-direction: column; gap: 8px; }

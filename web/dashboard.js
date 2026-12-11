@@ -914,7 +914,9 @@ function renderNodes(s) {
   let online = 0;
   let waiting = 0;
   const behind = [];
-  for (const n of s.nodes) {
+  // This machine's own node agent would repeat the card above, so it is left out.
+  const others = s.nodes.filter((n) => !isSelf(s, n));
+  for (const n of others) {
     const r = n.report;
     online += n.online ? 1 : 0;
     waiting += n.approved ? 0 : 1;
@@ -948,11 +950,11 @@ function renderNodes(s) {
       n.update && (n.updating || !sameBuild) ? el("div", { class: "small " + (n.update.startsWith("update failed") ? "error" : "muted") }, n.update) : null,
       buttons.length ? el("div", { class: "row" }, ...buttons) : null));
   }
-  if (s.nodes.length === 0 && !s.node) {
+  if (others.length === 0 && !s.node) {
     cards.push(el("section", { class: "card node" }, el("div", { class: "empty" }, el("p", {}, "Add another machine to run larger models."), el("div", { class: "row" }, el("button", { type: "button", onclick: () => $("adddlg").showModal() }, "Add a node")))));
   }
   body.replaceChildren(...cards);
-  $("nodecount").textContent = s.nodes.length ? `${online} of ${s.nodes.length} online` : "";
+  $("nodecount").textContent = others.length ? `${online} of ${others.length} online` : "";
   $("waiting").textContent = s.node ? "" : waiting || "";
   $("updateall").hidden = behind.length < 2;
   $("updateall").onclick = () => updateNodes(behind);

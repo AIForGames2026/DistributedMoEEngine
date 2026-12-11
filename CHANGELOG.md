@@ -4,6 +4,8 @@
 
 **Fixed**
 - **Live View:** it stayed on "Waiting for the engine's live feed" for Qwen4 and other models with a skipped MTP layer. The engine now sends the expert map only for the layers it runs.
+- **Nodes page:** the operator's own node agent no longer shows as a second card for the same machine.
+- **Chat:** a model's thinking is shown as written, so code in it keeps its asterisks instead of turning into italics.
 
 ## 1.1.0 (Dec 8)
 

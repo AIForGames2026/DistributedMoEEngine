@@ -513,9 +513,9 @@ function fillReply(node, m) {
     setText(think.querySelector("summary"), going ? "Thinking..." : r.thought ? `Thought for ${(r.thought / 1000).toFixed(1)} seconds` : "Thoughts");
     think.classList.toggle("going", going);
     if (think.open) {
-      prose(think.querySelector(".prose"), r.reasoning);
+      thoughts(think.querySelector(".prose"), r.reasoning);
     } else {
-      think.addEventListener("toggle", () => prose(think.querySelector(".prose"), r.reasoning), { once: true });
+      think.addEventListener("toggle", () => thoughts(think.querySelector(".prose"), r.reasoning), { once: true });
     }
   }
   prose(node.querySelector(".answer"), r.content);
@@ -577,8 +577,8 @@ function drawSteps(box, steps, busy) {
   for (const s of steps) {
     if (s.reasoning) {
       kids.push(fold("Thoughts", false, () => {
-        const p = el("div", { class: "prose" });
-        prose(p, s.reasoning);
+        const p = el("div", { class: "prose thoughts" });
+        thoughts(p, s.reasoning);
         return p;
       }));
     }
@@ -1438,6 +1438,14 @@ $("c-reset").addEventListener("click", () => {
 
 // Draws Markdown into `box`, keeping the blocks that have not changed so a streaming reply stays selectable.
 // It is a model's text, so nothing in it becomes HTML.
+// Thinking is shown as written: it often holds code outside backticks, where Markdown would eat the asterisks.
+function thoughts(box, text) {
+  box.classList.add("thoughts");
+  if (box.textContent !== text) {
+    box.replaceChildren(text);
+  }
+}
+
 function prose(box, text) {
   const list = splitBlocks(text);
   const old = box.children;

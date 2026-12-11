@@ -10,7 +10,7 @@ extern "C" {
 
 #define TF_VERSION_MAJOR 1
 #define TF_VERSION_MINOR 1
-#define TF_VERSION_PATCH 0
+#define TF_VERSION_PATCH 1
 
 /* Packed as (major << 16) | (minor << 8) | patch. */
 unsigned tf_version(void);

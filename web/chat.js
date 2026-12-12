@@ -147,7 +147,9 @@ function selectChat(chat) {
   }
   drawChats();
   drawChat();
-  $("chatinput").focus();
+  if (!phone.matches) {
+    $("chatinput").focus();
+  }
 }
 
 function newChat() {
@@ -333,6 +335,17 @@ $("chatpaneltoggle").addEventListener("click", () => {
   }
 });
 $("chatpanelclose").addEventListener("click", () => $("chatpaneltoggle").click());
+$("chatsideclose").addEventListener("click", () => $("chatlisttoggle").click());
+// Where the list and the settings lie over the chat, a tap beside them closes them.
+$("chatmain").addEventListener("pointerdown", () => {
+  if (innerWidth < 900) {
+    for (const [name, toggle] of [["list", "chatlisttoggle"], ["panel", "chatpaneltoggle"]]) {
+      if ($("chatview").classList.contains(name)) {
+        $(toggle).click();
+      }
+    }
+  }
+});
 $("chatview").classList.toggle("list", innerWidth >= 900);
 if (innerWidth >= 900 && localStorage.getItem("tfswarm-chat-panel")) {
   $("chatpaneltoggle").click();

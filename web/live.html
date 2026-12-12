@@ -133,14 +133,12 @@ a.ghost { border-radius: 8px; font-size: 13px; text-decoration: none; }
 #pick { padding: 5px 8px; border-radius: 8px; border: 1px solid var(--line); background: var(--bg); color: var(--ink); font: inherit; font-size: 13px; max-width: 360px; }
 .badge { background: var(--user); color: var(--ink); border-radius: 999px; padding: 2px 10px; font-size: 12px; font-weight: 600; }
 .msg.note a { color: rgb(var(--rank0)); }
-@media (max-width: 640px) {
-  header .tools { margin-left: 0; flex-wrap: wrap; }
-  #pick { max-width: 100%; flex: 1 1 100%; }
-}
 #player { display: flex; gap: 10px; align-items: center; padding: 8px 14px; border-top: 1px solid var(--line); background: var(--panel); font-size: 13px; color: var(--muted); flex-wrap: wrap; }
-#player input[type=range] { flex: 1; min-width: 140px; }
+#transport, #speeds { display: contents; }
+#speeds select { order: 1; }
+#player input[type=range] { order: 2; flex: 1; min-width: 140px; }
 #player select { padding: 4px 6px; border-radius: 6px; border: 1px solid var(--line); background: var(--bg); color: var(--ink); }
-#clock { font-variant-numeric: tabular-nums; min-width: 120px; text-align: right; }
+#clock { order: 3; font-variant-numeric: tabular-nums; min-width: 120px; text-align: right; }
 .msg.note { color: var(--muted); font-size: 13px; }
 .msg.status { align-self: flex-start; background: var(--think); color: var(--muted); font-size: 13px; padding: 8px 12px; border-radius: var(--radius); min-width: min(260px, 100%); }
 .msg.status .row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
@@ -154,10 +152,47 @@ a.ghost { border-radius: 8px; font-size: 13px; text-decoration: none; }
 @keyframes blink { 0%, 80%, 100% { opacity: 0.25; } 40% { opacity: 1; } }
 @media (prefers-reduced-motion: reduce) { .msg.status .dots i { animation: none; opacity: 0.6; } }
 body.dragging main { outline: 3px dashed rgb(var(--rank0)); outline-offset: -6px; }
-@media (max-width: 800px) {
-  main { grid-template-columns: 1fr; grid-template-rows: minmax(300px, 1fr) minmax(360px, 1fr); }
-  #chat { border-right: 0; border-bottom: 1px solid var(--line); }
-  #pinned { max-height: 84px; }
+.msg.note .title { display: none; }
+/* Phones, matching `compact` in the script: the whole page scrolls as one, and nothing is cut off. */
+@media (max-width: 800px), (max-height: 500px) {
+  html { scroll-padding-bottom: 72px; }
+  html, body { height: auto; }
+  body { min-height: 100vh; min-height: 100dvh; overflow-wrap: break-word; }
+  header { gap: 6px 12px; padding: 10px 14px; }
+  header .tools { margin-left: 0; width: 100%; flex-wrap: wrap; }
+  header .tools > .ghost { flex: 1 1 auto; justify-content: center; text-align: center; }
+  #pick { max-width: 100%; flex: 1 1 100%; min-width: 0; text-overflow: ellipsis; }
+  #views { display: none; }
+  main { display: flex; flex-direction: column; }
+  #view, #player { display: contents; }
+  #chat { border-right: 0; border-bottom: 1px solid var(--line); height: 64vh; height: 64svh; min-height: 340px; }
+  #stage { flex: none; min-height: 420px; }
+  #speeds { display: flex; flex-wrap: wrap; gap: 8px; padding: 8px 14px; border-top: 1px solid var(--line); background: var(--panel); }
+  #speeds select { flex: 1 1 auto; padding: 4px 6px; border-radius: 6px; border: 1px solid var(--line); background: var(--bg); color: var(--ink); }
+  #stats { grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); }
+  .stat { padding: 10px 12px; }
+  #transport { order: 5; position: sticky; bottom: 0; z-index: 2; display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-top: auto; padding: 8px 14px; border-top: 1px solid var(--line); background: var(--panel); color: var(--muted); font-size: 13px; }
+  #transport #chatNote { order: -1; flex: 1 1 100%; }
+  #player #transport input[type=range] { min-width: 80px; }
+  #clock { min-width: 0; white-space: nowrap; }
+  .msg.note .title { display: block; color: var(--ink); margin-bottom: 4px; }
+  /* The public site has nothing to type, so its diagrams come first and the conversation runs to its full length. */
+  .showcase #chat { order: 1; height: auto; min-height: 0; border-top: 1px solid var(--line); border-bottom: 0; }
+  .showcase #log { overflow: visible; }
+  .showcase #pinned { max-height: none; overflow: visible; }
+  .showcase #stats { order: 2; }
+}
+/* Touch screens: controls a fingertip can hit, and text large enough that focusing a field does not zoom the page. */
+@media (pointer: coarse) {
+  button:not(.skip), select, #pick, .ghost, input[type=range] { min-height: 44px; }
+  a.ghost, label.ghost { display: inline-flex; align-items: center; }
+  select, #pick, #speeds select, textarea, .row input[type=number] { font-size: 16px; }
+  .row label { min-height: 44px; }
+  .row input[type=number] { min-height: 44px; }
+  .row input[type=checkbox] { width: 20px; height: 20px; }
+  .msg.assistant .think summary { padding: 10px 0; }
+  .skip::after { content: ""; position: absolute; inset: -11px -4px; }
+  .msg.status .skip { position: relative; }
 }
 @media (min-width: 801px) and (min-height: 900px) {
   #views { display: none; }
@@ -200,12 +235,16 @@ body.dragging main { outline: 3px dashed rgb(var(--rank0)); outline-offset: -6px
   <section id="view">
     <div id="stage"><canvas id="canvas"></canvas><button type="button" class="skip" id="skipMap" hidden>Skip reading</button><button type="button" class="skip" id="skipFlow" hidden>Skip reading</button><div id="loading" role="status" hidden><div class="card"><div class="spin"></div><span id="loadmsg">Loading the recording...</span></div></div></div>
     <div id="player" hidden>
-      <button id="play" class="ghost" type="button">Pause</button>
-      <select id="speed" aria-label="Chat speed: the replay's speed"></select>
-      <select id="mapSpeed" aria-label="All experts speed, against the engine's own pace"></select>
-      <select id="pace" aria-label="One token speed, in layers per second"></select>
-      <input type="range" id="scrub" min="0" max="1000" value="0" aria-label="replay position">
-      <span id="clock">0.0 / 0.0 s</span>
+      <div id="transport">
+        <button id="play" class="ghost" type="button">Pause</button>
+        <input type="range" id="scrub" min="0" max="1000" value="0" aria-label="replay position">
+        <span id="clock">0.0 / 0.0 s</span>
+      </div>
+      <div id="speeds">
+        <select id="speed" aria-label="Chat speed: the replay's speed"></select>
+        <select id="mapSpeed" aria-label="All experts speed, against the engine's own pace"></select>
+        <select id="pace" aria-label="One token speed, in layers per second"></select>
+      </div>
     </div>
     <div id="stats"></div>
   </section>
@@ -380,6 +419,8 @@ function onStep(f, word = "") {
 // Large windows show both views, All experts above One token; smaller ones pick one, All experts first.
 let view = "heat";
 const bothViews = window.matchMedia("(min-width: 801px) and (min-height: 900px)");
+// Phones show both views too, each as tall as it needs, because there the page scrolls instead of the diagram shrinking.
+const compact = window.matchMedia("(max-width: 800px), (max-height: 500px)");
 // Each view animates steps on its own clock: All experts near the recording's pace, One token at its
 // chosen layers per second. Neither holds the replay back; each skips to the newest step when behind.
 const anim = { cur: null, next: null, recent: null, dropping: 0 };
@@ -671,13 +712,14 @@ function drawFlowIn(W, H) {
   const cellBg = color("--cell"), link = color("--link"), rgbOf = rankRgb;
   const bare = live.cols[0].length === 0; // Rank 0 may only route, with every expert on other machines
   const sw = small ? 26 : Math.max(36, Math.min(56, W * 0.06));
-  const sx = pad, sTop = pad + 60, sBot = H - pad - 54;
+  const caching = live.cacheRanks.size > 0;
+  const under = !small ? 0 : caching ? 54 : 36; // Narrow screens put the key on rows of its own, under the input
+  const sx = pad, sTop = pad + 60, sBot = H - pad - 54 - under;
   const rr = small ? 15 : Math.max(18, Math.min(26, H * 0.045));
   const lane = small ? 10 : 18;
   // A machine with an expert cache gets a strip for its drive, and the key a row for the cache states.
-  const caching = live.cacheRanks.size > 0;
   const driveH = caching ? (small ? 24 : 30) : 0;
-  const top = pad + 26, bot = H - pad - (caching ? 62 : 44), gapB = ranks > 1 ? 26 : 0;
+  const top = pad + 26, bot = H - pad - (small ? under + 12 : caching ? 62 : 44), gapB = ranks > 1 ? 26 : 0;
   const slotH = (bot - top - gapB * (ranks - 1)) / ranks;
   // Machine boxes fit their dots, and the router and blend sit just outside them.
   const areaL = sx + sw + (small ? 24 : 40), areaR = W - pad - 2;
@@ -973,8 +1015,8 @@ function drawFlowIn(W, H) {
   chip(input || "…", cx, sBot + 22, chipW, false);
   const done = c && c.l >= L;
   chip(done ? shownWord(c.word) : "?", cx, outY, chipW, done);
-  const chatAbove = innerWidth <= 800;
-  addText(done ? (chatAbove ? "▲ to the chat" : "◀ to the chat") : "next token", sx - 2, pad + 10, done ? bold : font, done ? "--ink" : "--muted");
+  const toChat = !compact.matches ? "◀ to the chat" : showcase ? "▼ to the chat" : "▲ to the chat";
+  addText(done ? toChat : "next token", sx - 2, pad + 10, done ? bold : font, done ? "--ink" : "--muted");
   addText(c && c.n > 1 ? "prompt" : "input", sx - 2, sBot + 48, font, "--muted");
   if (c && cl < L)
   {
@@ -982,7 +1024,7 @@ function drawFlowIn(W, H) {
   }
 
   ctx.font = font;
-  const room = W - areaL - pad;
+  const keyL = small ? pad : areaL, room = W - keyL - pad;
 
   // A key: what each expert dot's look means, then each machine's color.
   const stateY = H - pad - 22, keyY = H - pad - 4;
@@ -990,8 +1032,12 @@ function drawFlowIn(W, H) {
   const states = [["idle", "idle"], ["picked", "token on its way"], ["working", "working"], ["answered", "answer on its way back"]];
   const short = [["idle", "idle"], ["picked", "picked"], ["working", "working"], ["answered", "answering"]];
   const width = (list) => list.reduce((w, s) => w + 30 + ctx.measureText(s[1]).width, ctx.measureText("Expert:").width + 8);
-  let sxk = areaL + ctx.measureText("Expert:").width + 12;
-  addText("Expert:", areaL, stateY, font, "--muted");
+  const leadW = width(short) <= room ? Math.max(ctx.measureText("Expert:").width, caching ? ctx.measureText("Cache:").width : 0) + 12 : 0;
+  let sxk = keyL + leadW;
+  if (leadW)
+  {
+    addText("Expert:", keyL, stateY, font, "--muted");
+  }
   for (const [state, text] of width(states) <= room ? states : short)
   {
     drawExpert(sxk + 6, stateY - 4, 5, keyRgb, state, 0.7);
@@ -1004,8 +1050,11 @@ function drawFlowIn(W, H) {
     const cstates = [["ready", "prefetched and ready"], ["loading", "loading from the drive"], ["missed", "missed: the token waits on the drive"]];
     const cshort = [["ready", "prefetched"], ["loading", "loading"], ["missed", "missed"]];
     const cwidth = (list) => list.reduce((w, s) => w + 30 + ctx.measureText(s[1]).width, ctx.measureText("Cache:").width + 8);
-    let cx2 = areaL + Math.max(ctx.measureText("Expert:").width, ctx.measureText("Cache:").width) + 12;
-    addText("Cache:", areaL, cacheY, font, "--muted");
+    let cx2 = keyL + leadW;
+    if (leadW)
+    {
+      addText("Cache:", keyL, cacheY, font, "--muted");
+    }
     for (const [state, text] of cwidth(cstates) <= room ? cstates : cshort)
     {
       drawExpert(cx2 + 6, cacheY - 4, 5, keyRgb, state, 0);
@@ -1021,7 +1070,7 @@ function drawFlowIn(W, H) {
     }
     return w <= room || t === "";
   });
-  let kx = areaL;
+  let kx = keyL;
   if (lead)
   {
     addText(lead, kx, keyY, font, "--muted");
@@ -1139,17 +1188,46 @@ function flowHeading(c) {
   }
   const lead = c.n > 1 ? `Reading the ${c.n.toLocaleString()}-token prompt at once · ` : "";
   const skip = c.skipped ? " · skipping tokens to keep up" : "";
-  return [lead + slow + skip, slow + skip, slow];
+  return [lead + slow + skip, slow + skip, slow, slow.replace("Animation about", "About").replace(" than real time", "")];
 }
 
 const canvas = $("canvas");
 const ctx = canvas.getContext("2d");
 let last = performance.now();
 
+// On phones, how tall All experts must be for cells worth looking at, folding wide layers as drawHeat does.
+function heatHeight(W) {
+  const small = W < 560;
+  const shown = live.cols.filter((ids) => ids.length);
+  const across = shown.reduce((n, ids) => n + ids.length, 0);
+  const aw = W - 28 - (small ? 44 : 60) - (small ? 6 : 12) * (shown.length - 1);
+  const limit = Math.max(200, Math.min(520, document.documentElement.clientHeight * 0.6));
+  let grid = (aw / across) * topo.layers;
+  for (let f = 2; f <= 16; f *= 2)
+  {
+    const folded = (aw / Math.ceil(across / f)) * topo.layers * f + topo.layers;
+    if (folded <= limit)
+    {
+      grid = folded;
+    }
+  }
+  return Math.round(Math.max(100, Math.min(limit, grid))) + (small ? 180 : 172);
+}
+
+function flowHeight() {
+  return 330 + 70 * Math.max(2, topo.ranks.length) + (live.cacheRanks.size > 0 ? 50 : 0);
+}
+
 function draw(now) {
   const dt = Math.min(0.1, (now - last) / 1000);
   last = now;
   const dpr = window.devicePixelRatio || 1;
+  const heatH = compact.matches && topo ? heatHeight($("stage").clientWidth) : 0;
+  const tall = heatH ? `${heatH + 1 + flowHeight()}px` : "";
+  if ($("stage").style.height !== tall)
+  {
+    $("stage").style.height = tall;
+  }
   const W = canvas.clientWidth, H = canvas.clientHeight;
   if (canvas.width !== Math.round(W * dpr) || canvas.height !== Math.round(H * dpr)) {
     canvas.width = Math.round(W * dpr);
@@ -1170,9 +1248,9 @@ function draw(now) {
   animTick(dt);
   labels.length = 0;
   showChatNote(rp && loadingFor === null ? stepInFlight() : null);
-  if (bothViews.matches)
+  if (bothViews.matches || heatH)
   {
-    const split = Math.round(H * 0.42);
+    const split = heatH || Math.round(H * 0.42);
     drawHeat(W, split);
     ctx.fillStyle = color("--line");
     ctx.fillRect(0, split, W, 1);
@@ -1471,9 +1549,11 @@ function showChatNote(pending) {
   {
     btn.textContent = label;
   }
-  if (el !== $("log").lastElementChild)
+  // On the public site's phone layout the chat is below the diagrams, so this goes in the pinned play bar instead.
+  const place = showcase && compact.matches ? $("transport") : $("log");
+  if (el !== place.lastElementChild)
   {
-    $("log").appendChild(el);
+    place.appendChild(el);
     toBottom();
   }
   const what = pending.v.n > 1 ? `Reading the ${pending.v.n.toLocaleString()}-token prompt` : "Working on the next token";
@@ -1491,6 +1571,10 @@ function showChatNote(pending) {
 const labels = [];
 const textShift = { x: 0, y: 0 };
 function addText(text, x, y, font, fill, align = "left") {
+  if (!text)
+  {
+    return;
+  }
   labels.push({ text, x: x + textShift.x, y: y + textShift.y, font, fill, align });
 }
 
@@ -1964,6 +2048,7 @@ async function loadTrace(name, blob) {
 
 // The public site's list of recordings, each with a label saying where and how it was recorded.
 async function startShowcase() {
+  document.body.classList.add("showcase");
   document.querySelector("header h1").textContent = "TensorFold-Swarm";
   $("form").hidden = true;
   $("dot").hidden = true;
@@ -2027,6 +2112,13 @@ async function openRecording(rec, chosen) {
 
 function addLabel(label) {
   const el = addMsg("note", label.summary ? label.summary + " " : "", $("pinned"));
+  if (label.title)
+  {
+    const title = document.createElement("strong");
+    title.className = "title"; // Phones only, where the menu cuts long titles short
+    title.textContent = label.title;
+    el.prepend(title);
+  }
   if (label.results) {
     const a = document.createElement("a");
     a.href = label.results;

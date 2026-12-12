@@ -19,6 +19,7 @@ html, body {
 }
 
 .layout {
+  position: relative;
   display: grid;
   grid-template-columns: 320px 1fr;
   height: 100vh;
@@ -135,7 +136,7 @@ button.wide[hidden] { display: none; }
   z-index: 5;
   top: 12px;
   right: 12px;
-  width: min(420px, calc(100% - 24px));
+  width: min(420px, calc(100% - 344px));
   max-height: calc(100% - 24px);
   overflow-y: auto;
   padding: 16px 18px;
@@ -186,24 +187,45 @@ button.wide[hidden] { display: none; }
 @keyframes spot { 50% { outline-color: transparent; } }
 @media (prefers-reduced-motion: reduce) { .spot { animation: none; } }
 
-/* Narrow screens: the animation comes first and the card stays in view. */
-@media (max-width: 760px) {
-  .viewport { order: -1; height: 45vh; }
-  .layout { grid-template-rows: 45vh auto; }
+/* Phones, matching narrow() in mission.js: the page scrolls as one and the animation stays in view. */
+@media (max-width: 760px), (max-height: 500px) {
+  html, body { height: auto; }
+  body { overflow-wrap: break-word; }
+  .layout { height: auto; align-items: start; }
+  .viewport { position: sticky; top: 0; z-index: 4; }
+  .panel { overflow: visible; border-right: 0; }
   .mission {
-    position: fixed;
-    top: auto;
-    right: 8px;
-    bottom: 8px;
-    left: 8px;
+    position: static;
+    z-index: 0;
     width: auto;
-    max-height: 48vh;
+    max-height: none;
+    margin: 12px;
+    box-shadow: none;
   }
-  .panel { padding-bottom: 50vh; }
+  .node-label { padding: 2px 6px; font-size: 11px; }
+  .node-label b { font-size: 12px; }
+  .link-label { width: min-content; min-width: 92px; font-size: 11px; line-height: 1.25; text-align: center; }
+}
+@media (max-width: 760px) {
+  html { scroll-padding-top: 42vh; scroll-padding-top: 42svh; }
+  .layout { grid-template-columns: minmax(0, 1fr); }
+  .viewport { order: -1; height: 42vh; height: 42svh; border-bottom: 1px solid var(--border); }
+  .mission { order: -1; }
+}
+/* A phone on its side: the animation beside the text instead of above it. */
+@media (min-width: 761px) and (max-height: 500px) {
+  .layout { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); grid-template-rows: auto 1fr; }
+  .viewport { grid-area: 1 / 2 / 3 / 3; height: 100vh; height: 100svh; }
+  .mission { grid-area: 1 / 1; }
+  .panel { grid-area: 2 / 1; }
 }
 
-@media (max-width: 760px) {
-  .layout { grid-template-columns: 1fr; grid-template-rows: auto 60vh; height: auto; }
-  .panel { border-right: 0; border-bottom: 1px solid var(--border); }
-  .viewport { height: 60vh; }
+/* Touch screens: controls a fingertip can hit, and text large enough that focusing a field does not zoom the page. */
+@media (pointer: coarse) {
+  button, select, input[type="range"], label.check { min-height: 44px; }
+  select, .mission .code { font-size: 16px; }
+  label.check input { width: 22px; height: 22px; }
+  .mission .link { min-height: 44px; }
+  .sources li, .hint { font-size: 13px; }
+  .sources.real li { margin: 8px 0; }
 }

@@ -238,7 +238,7 @@ function drawList() {
     const [owner, name] = r.id.split("/");
     const on = hub.selected && rowKey(hub.selected) === rowKey(r);
     const bad = runs(r) === "no";
-    return el("div", { class: "hubrow" + (on ? " on" : "") + (bad ? " off" : ""), role: "option", id: on ? "hubon" : null, "aria-selected": on ? "true" : "false", onclick: () => select(r, true) },
+    return el("div", { class: "hubrow" + (on ? " on" : "") + (bad ? " off" : ""), role: "option", id: on ? "hubon" : null, "aria-selected": on ? "true" : "false", onclick: () => openModel(r) },
       el("div", { class: "line" },
         el("b", { title: r.id }, name),
         el("span", { class: "pill", title: "Likes" }, "♥ " + count(r.likes)),
@@ -276,6 +276,18 @@ function more() {
   hub.shown += PAGE;
   hub.probeBudget = PROBE_LIMIT;
   settle();
+}
+
+// Small screens show the list and the picked model one at a time, each with its own address for the back button.
+// The same test as in dashboard.css.
+const onePane = matchMedia("(max-width: 1000px), (max-height: 500px)");
+
+function openModel(r) {
+  select(r, true);
+  if (onePane.matches) {
+    hub.listTop = $("searchview").scrollTop;
+    location.hash = "#hubmodel";
+  }
 }
 
 let pageTimer = null;
@@ -410,7 +422,13 @@ function drawPage() {
   } else if (p.readme) {
     kids.push(markdown(p.readme, p.id));
   }
-  kids.push(el("p", {}, el("button", { type: "button", class: "small", onclick: () => setQuery(owner + "/") }, "More from " + owner)));
+  kids.push(el("p", {}, el("button", { type: "button", class: "small", onclick: () => {
+    hub.listTop = 0;
+    if (location.hash === "#hubmodel") {
+      location.hash = "#search";
+    }
+    setQuery(owner + "/");
+  } }, "More from " + owner)));
   $("hubpage").replaceChildren(...kids);
   drawChoice();
 }
@@ -716,6 +734,7 @@ function drawDownloads(s) {
     share.querySelector(".what").textContent = run.message;
   }
   $("dlcount").textContent = busy + (run ? 1 : 0) || "";
+  $("morecount").textContent = $("dlcount").textContent;
   $("dlempty").hidden = list.length > 0 || !!run;
   $("dlfilter").hidden = list.length === 0;
   $("dlgoing").hidden = !run && !list.some((d) => d.state !== "done");
@@ -742,12 +761,22 @@ function renderSearch(s) {
   drawShare();
 }
 
-function openSearch() {
+function openSearch(reading) {
+  $("searchview").classList.toggle("reading", reading);
   if (!hub.started) {
     search();
   }
-  $("hubquery").focus();
+  if (onePane.matches) {
+    // Not focused here, as that would open the keyboard over the list.
+    $("searchview").scrollTop = reading ? 0 : hub.listTop || 0;
+  } else {
+    $("hubquery").focus();
+  }
 }
+$("hubfilters").addEventListener("click", () => {
+  const on = $("searchview").classList.toggle("filters");
+  $("hubfilters").setAttribute("aria-expanded", String(on));
+});
 
 function setQuery(text) {
   $("hubquery").value = text;

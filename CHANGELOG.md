@@ -1,5 +1,11 @@
 # Release notes
 
+## Unreleased
+
+**Improved**
+- **Website and Live View on phones:** the page scrolls as one, both diagrams show at a readable size, nothing is cut off, and buttons are big enough to tap.
+- **Dashboard on phones and tablets:** labelled page buttons at the bottom of the screen, tables that read as lists, full model names, and Model Search opens a model on its own page with a way back. Node pages get the same layout.
+
 ## 1.1.1 (Dec 11)
 
 **Fixed**

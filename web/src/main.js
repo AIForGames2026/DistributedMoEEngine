@@ -69,6 +69,7 @@ function start() {
   const camera = new THREE.PerspectiveCamera(45, 1, 0.1, 200);
   const controls = new OrbitControls(camera, labels.domElement);
   controls.enableDamping = true;
+  labels.domElement.style.touchAction = 'pan-y'; // Swiping up or down scrolls the page; sideways turns the view
 
   scene.add(new THREE.AmbientLight(0xffffff, 0.6));
   const sun = new THREE.DirectionalLight(0xffffff, 1.2);
@@ -143,7 +144,8 @@ function start() {
         el.append(note);
       }
       const label = new CSS2DObject(el);
-      label.position.copy(nodePos[i]).add(new THREE.Vector3(0, 0.2, 2.2));
+      const behind = viewport.clientWidth < 600 && nodePos[i].z < -1; // On small screens, clear of the link labels in front
+      label.position.copy(nodePos[i]).add(new THREE.Vector3(0, 0.2, behind ? -2.4 : 2.2));
       group.add(label);
     });
 
@@ -189,7 +191,7 @@ function start() {
       const el = document.createElement('div');
       el.className = `link-label ${l.transport}`;
       const info = LINKS[l.transport];
-      el.textContent = info ? `${info.label} · ${info.us.toLocaleString()} µs` : l.transport;
+      el.textContent = info ? `${info.label} · ${info.us.toLocaleString()}\u00a0µs` : l.transport;
       const label = new CSS2DObject(el);
       label.position.copy(pts[0]).lerp(pts[1], 0.5);
       group.add(label);
@@ -371,13 +373,27 @@ function start() {
   }
 
   function frame() {
-    camera.position.copy(topo.view).multiplyScalar(Math.max(1, 1.5 / camera.aspect));
+    if (viewport.clientWidth < 600)
+    {
+      // Small screens look from higher up and closer, which keeps the labels apart
+      camera.position.set(0, 16, 8).multiplyScalar(Math.max(0.85, 1.12 / camera.aspect));
+    }
+    else
+    {
+      camera.position.copy(topo.view).multiplyScalar(Math.max(1, 1.5 / camera.aspect));
+    }
     controls.target.set(0, 0, 0);
     controls.update();
   }
 
+  let sized = { w: 0, h: 0 };
   function resize() {
     const { clientWidth: w, clientHeight: h } = viewport;
+    if (w === sized.w && h === sized.h)
+    {
+      return; // A phone's address bar sliding away must not reset the view
+    }
+    sized = { w, h };
     renderer.setSize(w, h);
     labels.setSize(w, h);
     camera.aspect = w / h;

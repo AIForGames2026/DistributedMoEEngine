@@ -9,6 +9,8 @@ let modelId = null;
 // What the loaded model can be given, from /v1/models.
 let modelInputs = ["text"];
 let modelTools = false;
+// The same test as the phone layout in dashboard.css.
+const phone = matchMedia("(max-width: 760px), (max-height: 500px)");
 
 function el(tag, attrs, ...kids) {
   const e = document.createElement(tag);
@@ -190,16 +192,18 @@ async function showApp() {
 }
 
 // Each page has its own address, so the tray can open Settings directly.
-const views = { "": "app", "#chat": "chatview", "#models": "modelsview", "#search": "searchview", "#nodes": "nodesview", "#live": "liveview", "#logs": "logsview", "#settings": "settingsview" };
+const views = { "": "app", "#chat": "chatview", "#models": "modelsview", "#search": "searchview", "#hubmodel": "searchview", "#nodes": "nodesview", "#live": "liveview", "#logs": "logsview", "#settings": "settingsview" };
 
 function showView() {
-  const barred = last && last.node && (location.hash === "#search" || location.hash === "#live");
+  const barred = last && last.node && ["#search", "#hubmodel", "#live"].includes(location.hash);
   const hash = views[location.hash] && !barred ? location.hash : "";
   for (const id of Object.values(views)) {
     $(id).hidden = id !== views[hash];
   }
+  openMore(false);
+  const tab = hash === "#hubmodel" ? "#search" : hash;
   for (const a of document.querySelectorAll("#tabs a")) {
-    if (a.hash === hash) {
+    if (a.hash === tab) {
       a.setAttribute("aria-current", "page");
     } else {
       a.removeAttribute("aria-current");
@@ -213,13 +217,35 @@ function showView() {
     loadLogs();
   } else if (hash === "#chat") {
     openChat();
-  } else if (hash === "#search") {
-    openSearch();
+  } else if (tab === "#search") {
+    openSearch(hash === "#hubmodel");
   }
   if (last) {
     renderLive(last);
   }
 }
+
+// On a phone, the pages that do not fit in the bar open above it.
+function openMore(on) {
+  $("side").classList.toggle("open", on);
+  $("morebtn").setAttribute("aria-expanded", String(on));
+}
+$("morebtn").addEventListener("click", () => openMore(!$("side").classList.contains("open")));
+$("side").addEventListener("click", (ev) => {
+  if (ev.target.closest("a, #dlbtn, #logout")) {
+    openMore(false);
+  }
+});
+document.addEventListener("pointerdown", (ev) => {
+  if (!ev.target.closest("#side")) {
+    openMore(false);
+  }
+});
+document.addEventListener("keydown", (ev) => {
+  if (ev.key === "Escape") {
+    openMore(false);
+  }
+});
 
 window.addEventListener("hashchange", () => {
   if ($("login").hidden) {
@@ -358,7 +384,7 @@ function fillCaps(caps) {
     const c = caps.find((x) => x.node === name) || {};
     return el("tr", { "data-node": name },
       el("td", {}, name === "" ? el("span", {}, (last && last.local.name) || "this machine", el("span", { class: "muted" }, " (this machine)")) : name),
-      el("td", {}, field(c.vram_mb, "VRAM cap")), el("td", {}, field(c.ram_mb, "RAM cap")), el("td", {}, field(c.disk_mb, "Storage cap")));
+      el("td", { "data-label": "VRAM (GB)" }, field(c.vram_mb, "VRAM cap")), el("td", { "data-label": "RAM (GB)" }, field(c.ram_mb, "RAM cap")), el("td", { "data-label": "Storage (GB)" }, field(c.disk_mb, "Storage cap")));
   }));
 }
 
@@ -653,7 +679,7 @@ function renderModels(s) {
   for (const f of indexing) {
     rows.push(el("tr", {}, el("td", { class: "muted", colspan: 4 }, indexNote(f))));
   }
-  $("modellist").replaceChildren(rows.length ? el("div", { class: "scroll" }, el("table", {},
+  $("modellist").replaceChildren(rows.length ? el("div", { class: "scroll" }, el("table", { class: "models" },
     el("thead", {}, el("tr", {}, ...["Model", "Size", "Stored on"].map((h) => el("th", {}, h)), el("th", { class: "op" }))),
     el("tbody", {}, ...rows))) : s.node ? el("div", { class: "empty" }, nodeNote(s) || "The operator has no models yet.") : el("div", { class: "empty" }, el("p", {}, "No models yet."), el("div", { class: "row" }, el("a", { class: "button", href: "#search" }, "Find a model"))));
 }
@@ -1224,11 +1250,11 @@ function renderPlaced(p, s) {
   })[p.tables.home] + ".";
   box.replaceChildren(
     el("p", { class: "muted small" }, (words[p.policy] || p.policy) + (p.use ? ", by use counts" : p.policy === "tiered" ? ", no use counts yet (a calibration run records some for the next load)" : "")),
-    el("table", {},
+    el("table", { class: "cards" },
       el("thead", {}, el("tr", {}, ...["Machine", "VRAM", "RAM", "NVMe", "HDD"].map((h) => el("th", {}, h)))),
       el("tbody", {}, ...p.ranks.map((r, i) => el("tr", {},
         el("td", {}, r.name || s.local.name, el("div", { class: "muted" }, i ? `rank ${i}, ${r.rtt_ms.toFixed(2)} ms away` : "rank 0")),
-        el("td", {}, cell(r.vram)), el("td", {}, cell(r.ram)), el("td", {}, cell(r.nvme)), el("td", {}, cell(r.hdd)))))),
+        ...[["VRAM", r.vram], ["RAM", r.ram], ["NVMe", r.nvme], ["HDD", r.hdd]].map(([k, t]) => el("td", { "data-label": k }, cell(t))))))),
     ...(tables ? [el("p", { class: "muted small" }, tables)] : []));
 }
 

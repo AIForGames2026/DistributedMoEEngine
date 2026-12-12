@@ -6,7 +6,8 @@ import { MISSION } from './presets.js';
 
 const BENCH = 'https://github.com/AIForGames2026/DistributedMoEEngine/blob/main/bench';
 const tps = (r) => `${r.tps.toFixed(r.tps < 100 ? 1 : 0)} tok/s`;
-const narrow = () => window.matchMedia('(max-width: 760px)').matches; // matches style.css
+const narrow = () => window.matchMedia('(max-width: 760px), (max-height: 500px)').matches; // matches style.css
+const panel = () => (narrow() ? 'the settings below' : 'the left panel');
 
 // The questions in the testing post (TestPlan.md), shown with the result line.
 const QUESTIONS = [
@@ -28,7 +29,7 @@ function platform() {
 const STEPS = [
   {
     title: 'Experiment 1 of 4: watch it work',
-    body: `<p>This is the setup the project is aiming for: three machines joined by a very fast cable. Press <b>Run</b> and watch a batch of 8 words pass through all 16 layers.</p>
+    body: () => `<p>This is the setup the project is aiming for: three machines joined by a very fast cable. Press <b>Run</b> and watch a batch of 8 words pass through all 16 layers.</p>
       <ul class="key">
         <li><i style="background:#7dd3fc"></i>Blue cube: the expert was already in memory</li>
         <li><i style="background:#4ade80"></i>Green cube: it was loaded early, because the system predicted it</li>
@@ -40,9 +41,9 @@ const STEPS = [
   },
   {
     title: 'Experiment 2 of 4: remove the prediction',
-    body: '<p><b>Lookahead prefetch</b> guesses which experts come next and loads them early. Turn it <b>off</b> in the left panel, then press <b>Run</b> and watch the colors.</p>',
+    body: () => `<p><b>Lookahead prefetch</b> guesses which experts come next and loads them early. Turn it <b>off</b> in ${panel()}, then press <b>Run</b> and watch the colors.</p>`,
     spot: ['lookahead'],
-    need: (c) => (c.lookahead ? 'First uncheck Lookahead prefetch in the left panel.' : null),
+    need: (c) => (c.lookahead ? `First uncheck Lookahead prefetch in ${panel()}.` : null),
     result: (r, runs) => `<p>Now <b>${tps(r)}</b> with <b>${r.misses}</b> red cubes. Before: ${tps(runs[0])} with ${runs[0].misses}.</p>`,
     question: {
       ask: 'Why did it get slower?',
@@ -57,7 +58,7 @@ const STEPS = [
   },
   {
     title: 'Experiment 3 of 4: the real situation',
-    body: `<p>Now try a setup the real engine has run on: the model split between one of those machines and a separate desktop. Their traffic goes through a relay on the internet.</p>
+    body: () => `<p>Now try a setup the real engine has run on: the model split between one of those machines and a separate desktop. Their traffic goes through a relay on the internet.</p>
       <p>Turn Lookahead prefetch back <b>on</b>, set <b>Cluster</b> to "${MISSION.relayLabel}", then press <b>Run</b>.</p>`,
     spot: ['preset', 'lookahead'],
     need: (c) => {
@@ -79,7 +80,7 @@ const STEPS = [
   },
   {
     title: 'Final challenge: fix the swarm',
-    body: `<p>Get these two machines to <b>${MISSION.targetTps} tok/s</b> or more. Use the left panel and run as many times as you like, but it has to stay two machines.</p>`,
+    body: () => `<p>Get these two machines to <b>${MISSION.targetTps} tok/s</b> or more. Use ${panel()} and run as many times as you like, but it has to stay two machines.</p>`,
     spot: ['preset', 'lookahead'],
     challenge: true,
     need: (c) => (c.preset === 'today' || c.preset === 'direct' ? null : 'This challenge is for the Spark and the desktop. Pick one of the two "Today" Cluster options.'),
@@ -100,7 +101,7 @@ export function createMission(api) {
   card.setAttribute('aria-label', 'Guided mission');
   card.setAttribute('aria-live', 'polite');
   card.hidden = true;
-  document.getElementById('viewport').append(card);
+  document.querySelector('.layout').append(card);
 
   let step = 0;
   let phase = 'intro'; // intro | ready | running | asking | answered | done
@@ -118,7 +119,14 @@ export function createMission(api) {
   function spotlight(ids = []) {
     clearSpots();
     for (const id of ids) (document.getElementById(id).closest('label.check') ?? document.getElementById(id)).classList.add('spot');
-    if (ids.length && narrow()) document.getElementById(ids[0]).scrollIntoView({ block: 'center' });
+  }
+
+  // On phones the card is part of the page, so it is scrolled to when it has something new to say.
+  function reveal() {
+    if (narrow())
+    {
+      card.scrollIntoView({ block: 'start' });
+    }
   }
 
   function close() {
@@ -181,6 +189,7 @@ export function createMission(api) {
     if (s.enter) api.setConfig(s.enter);
     spotlight(s.spot);
     renderStep();
+    reveal();
   }
 
   function renderStep() {
@@ -189,7 +198,7 @@ export function createMission(api) {
     let bottom = '';
     if (phase === 'ready') {
       bottom = `<p class="need">${blocked ?? '&nbsp;'}</p>
-        <div class="row"><button type="button" class="primary" data-act="run" ${blocked ? 'disabled' : ''}>Run</button></div>`;
+        <div class="row"><button type="button" class="primary" data-act="run" ${blocked ? 'disabled' : ''}>Run</button>${s.spot && narrow() ? '<button type="button" data-act="settings">Go to the settings</button>' : ''}</div>`;
     } else if (phase === 'running') {
       bottom = '<p class="need">Running. Watch the cubes and the packets flying between machines.</p>';
     } else if (phase === 'asking') {
@@ -200,8 +209,11 @@ export function createMission(api) {
       bottom = `${note ? `<p class="good">${note}</p>` : ''}<div class="row"><button type="button" class="primary" data-act="next">${label}</button></div>`;
     }
     const resultHtml = last && phase !== 'running' ? s.result(last, runs, tries) : '';
-    render(`<h2>${s.title}</h2>${phase === 'ready' ? s.body : ''}${resultHtml}${bottom}${footer()}`);
+    render(`<h2>${s.title}</h2>${phase === 'ready' ? s.body() : ''}${resultHtml}${bottom}${footer()}`);
     card.querySelector('[data-act="run"]')?.addEventListener('click', tryRun);
+    card.querySelector('[data-act="settings"]')?.addEventListener('click', () => {
+      document.getElementById(s.spot[0]).scrollIntoView({ block: 'center' });
+    });
     card.querySelector('[data-act="next"]')?.addEventListener('click', () => {
       if (step === STEPS.length - 1) showReport();
       else enterStep(step + 1);
@@ -219,6 +231,7 @@ export function createMission(api) {
       note = q.retry;
     }
     renderStep();
+    reveal();
   }
 
   function tryRun() {
@@ -251,6 +264,7 @@ export function createMission(api) {
     }
     note = '';
     renderStep();
+    reveal();
   }
 
   // Called when a control changes. A run in progress starts over from Ready.
@@ -260,7 +274,14 @@ export function createMission(api) {
       phase = 'ready';
       spotlight(STEPS[step].spot);
     }
-    if (phase === 'ready') renderStep();
+    if (phase === 'ready')
+    {
+      renderStep();
+      if (!STEPS[step].need(api.config()))
+      {
+        reveal(); // Nothing left to set, so bring Run back into view
+      }
+    }
   }
 
   function showReport() {
@@ -286,6 +307,7 @@ export function createMission(api) {
       <ol class="questions">${QUESTIONS.map((q) => `<li>${q}</li>`).join('')}</ol>
       <p>Before question 5, press <b>Exit and explore freely</b> and try one thing you are curious about for 30 seconds. After the answers, add your device and anything else you noticed, with what you did and saw before what you think.</p>
       ${footer()}`);
+    reveal();
     const code = card.querySelector('.code');
     const copy = card.querySelector('[data-act="copy"]');
     copy.addEventListener('click', async () => {

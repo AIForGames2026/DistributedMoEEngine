@@ -64,6 +64,7 @@
       <a class="navitem" href="#logs" title="Logs"><svg class="icon" aria-hidden="true"><use href="#i-logs"/></svg><span class="text">Logs</span></a>
       <a class="navitem" href="#settings" title="Settings"><svg class="icon" aria-hidden="true"><use href="#i-settings"/></svg><span class="text">Settings</span></a>
     </nav>
+    <button id="morebtn" class="navitem" type="button" aria-expanded="false" aria-controls="side"><svg class="icon" aria-hidden="true"><use href="#i-more"/></svg><span class="text">More</span><span class="count" id="morecount"></span></button>
     <div class="grow"></div>
     <div id="nodelink" class="nodeonly small"><span class="dot" id="nodelinkdot"></span><span id="nodelinktext"></span></div>
     <a id="status" href="#"><span class="row"><span class="dot" id="statusdot"></span><span id="statusstate"></span></span><span id="statusmsg"></span><progress id="statusload" class="loadbar" max="100" aria-label="Loading the model" hidden></progress></a>
@@ -154,7 +155,7 @@
 
     <div id="chatview" class="view" hidden>
       <aside id="chatside" aria-label="Chats">
-        <div class="line"><h2>Chats</h2><button id="chatmore" class="ghost" type="button" aria-label="More for all chats"><svg class="icon" aria-hidden="true"><use href="#i-more"/></svg></button><button id="chatnew" class="ghost" type="button" title="New chat" aria-label="New chat"><svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg></button></div>
+        <div class="line"><h2>Chats</h2><button id="chatmore" class="ghost" type="button" aria-label="More for all chats"><svg class="icon" aria-hidden="true"><use href="#i-more"/></svg></button><button id="chatnew" class="ghost" type="button" title="New chat" aria-label="New chat"><svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg></button><button id="chatsideclose" class="ghost" type="button" aria-label="Close the chat list"><svg class="icon" aria-hidden="true"><use href="#i-close"/></svg></button></div>
         <input id="chatfilter" type="search" autocomplete="off" placeholder="Search chats" aria-label="Search chats">
         <div id="chatlist"></div>
         <input id="chatimport" type="file" accept=".json,application/json" hidden>
@@ -254,9 +255,10 @@
           <input id="hubquery" type="text" spellcheck="false" autocomplete="off" placeholder="Search Hugging Face..." aria-label="Search models" aria-controls="hublist">
           <button id="hubclear" class="ghost" type="button" title="Clear" aria-label="Clear" hidden><svg class="icon" aria-hidden="true"><use href="#i-close"/></svg></button>
         </div>
-        <div class="line hubtop"><span id="hubtitle" aria-live="polite">Popular models</span><button id="hubrefresh" class="small" type="button">Refresh</button></div>
+        <div class="line hubtop"><span id="hubtitle" aria-live="polite">Popular models</span><button id="hubfilters" class="small" type="button" aria-expanded="false" aria-controls="hubside">Filters</button><button id="hubrefresh" class="small" type="button">Refresh</button></div>
         <div id="hublist" role="listbox" tabindex="0" aria-label="Models"></div>
       </div>
+      <a id="hubback" class="button" href="#search"><svg class="icon" aria-hidden="true"><use href="#i-left"/></svg>All models</a>
       <div id="hubpage"></div>
     </div>
 
@@ -344,7 +346,7 @@
                 <label class="field">Expert cache slots<input id="s-slots" type="number" min="4" max="65536"></label>
                 <label class="field" title="Memory kept free on each machine for the KV cache and buffers">Reserve per machine (MB)<input id="s-reserve" type="number" min="0"></label>
               </div>
-              <div class="scroll"><table>
+              <div class="scroll"><table class="cards caps">
                 <thead><tr><th>Machine</th><th>VRAM cap (GB)</th><th>RAM cap (GB)</th><th>Storage cap (GB)</th></tr></thead>
                 <tbody id="s-caps"></tbody>
               </table></div>
